@@ -100,6 +100,13 @@ func runGet() error {
 		os.Exit(1)
 	}
 
+	// Record in history
+	var histKV []string
+	for k, v := range values {
+		histKV = append(histKV, k+"="+v)
+	}
+	appendHistory(buildHistoryEntry("get", match.Entity.Type, histKV, nil))
+
 	return writeJSONStdout(ddbcli.ItemToJSON(out.Item))
 }
 

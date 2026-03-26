@@ -62,6 +62,8 @@ func main() {
 		err = runQuery()
 	case "scan":
 		err = runScan()
+	case "history":
+		err = runHistory()
 	case "help", "-h", "--help":
 		printUsage()
 		return
@@ -87,12 +89,13 @@ Usage:
   ddb <command> [flags]
 
 Commands:
-  gen     Generate type-safe key constructors and schema files
-  ui      Start the DynamoDB debug UI
-  schema  Inspect schema definitions (tables, entities, keys)
-  get     Get an item by entity type and key fields
-  query   Query items by entity type and key conditions
-  scan    Scan items by entity type
+  gen      Generate type-safe key constructors and schema files
+  ui       Start the DynamoDB debug UI
+  schema   Inspect schema definitions (tables, entities, keys)
+  get      Get an item by entity type and key fields
+  query    Query items by entity type and key conditions
+  scan     Scan items by entity type
+  history  Show recent query history
 
 Examples:
   # Code generation:
@@ -112,6 +115,10 @@ Examples:
   # Start UI:
   ddb ui --db ./data
   ddb ui --aws
+
+  # History:
+  ddb history
+  ddb history -n 50
 
 Run 'ddb <command> --help' for more information on a command.`)
 }

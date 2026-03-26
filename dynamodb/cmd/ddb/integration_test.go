@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbcli"
@@ -617,4 +618,59 @@ func TestExtractInteractiveAndEntity(t *testing.T) {
 			assert.Equal(t, tt.wantRest, rest)
 		})
 	}
+}
+
+// --- Unit tests for history ---
+
+func TestBuildHistoryEntry(t *testing.T) {
+	entry := buildHistoryEntry("query", "Order", []string{"tenantID=t1", "orderID.begins_with=00"}, []string{"--limit=10"})
+	assert.Equal(t, "query", entry.Command)
+	assert.Equal(t, "Order", entry.Entity)
+	assert.Equal(t, []string{"tenantID=t1", "orderID.begins_with=00", "--limit=10"}, entry.Args)
+	assert.Equal(t, "ddb query Order tenantID=t1 orderID.begins_with=00 --limit=10", entry.RawCmd)
+	assert.False(t, entry.Timestamp.IsZero())
+}
+
+func TestHistory_LoadSave(t *testing.T) {
+	// Use a temp dir instead of ~/.bezos
+	tmpDir := t.TempDir()
+	origHistoryDir := historyDirOverride
+	historyDirOverride = tmpDir
+	t.Cleanup(func() { historyDirOverride = origHistoryDir })
+
+	// Initially empty
+	entries, err := loadHistory()
+	require.NoError(t, err)
+	assert.Nil(t, entries)
+
+	// Append an entry
+	entry := buildHistoryEntry("get", "User", []string{"id=alice"}, nil)
+	appendHistory(entry)
+
+	// Load it back
+	entries, err = loadHistory()
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "get", entries[0].Command)
+	assert.Equal(t, "User", entries[0].Entity)
+	assert.Equal(t, "ddb get User id=alice", entries[0].RawCmd)
+}
+
+func TestHistory_MaxEntries(t *testing.T) {
+	tmpDir := t.TempDir()
+	origHistoryDir := historyDirOverride
+	historyDirOverride = tmpDir
+	t.Cleanup(func() { historyDirOverride = origHistoryDir })
+
+	// Append maxHistoryEntries + 10 entries
+	for i := 0; i < maxHistoryEntries+10; i++ {
+		entry := buildHistoryEntry("query", "Order", []string{fmt.Sprintf("tenantID=t%d", i)}, nil)
+		appendHistory(entry)
+	}
+
+	entries, err := loadHistory()
+	require.NoError(t, err)
+	assert.Len(t, entries, maxHistoryEntries)
+	// First entry should be the 11th (0-indexed: entry 10)
+	assert.Contains(t, entries[0].RawCmd, "tenantID=t10")
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -9,6 +11,43 @@ import (
 	"github.com/acksell/bezos/dynamodb/schema"
 	"github.com/manifoldco/promptui"
 )
+
+// errBack is returned when the user selects "← back" in any interactive prompt.
+var errBack = errors.New("back")
+
+// backLabel is the sentinel item appended to Select menus for navigation.
+const backLabel = "← back"
+
+// selectTemplatesWithBack provides custom rendering that shows the "← back"
+// item in faint/gray to avoid distracting from the real options.
+var selectTemplatesWithBack = &promptui.SelectTemplates{
+	Active:   `{{ if eq . "← back" }}▸ {{ . | faint }}{{ else }}▸ {{ . | underline }}{{ end }}`,
+	Inactive: `{{ if eq . "← back" }}  {{ . | faint }}{{ else }}  {{ . }}{{ end }}`,
+	Selected: `{{ . | faint }}`,
+}
+
+// selectWithBack runs a promptui.Select with a "← back" option appended.
+// Returns errBack if the user selects it.
+func selectWithBack(label string, items []string) (int, string, error) {
+	allItems := make([]string, len(items)+1)
+	copy(allItems, items)
+	allItems[len(items)] = backLabel
+
+	sel := promptui.Select{
+		Label:     label,
+		Items:     allItems,
+		Templates: selectTemplatesWithBack,
+	}
+
+	idx, result, err := sel.Run()
+	if err != nil {
+		return 0, "", err
+	}
+	if result == backLabel {
+		return 0, "", errBack
+	}
+	return idx, result, nil
+}
 
 // promptEntity prompts the user to select an entity type from all schemas.
 // Returns the selected EntityMatch.
@@ -45,12 +84,7 @@ func promptEntity(schemas []schema.Schema) (ddbcli.EntityMatch, error) {
 		names[i] = e.name
 	}
 
-	sel := promptui.Select{
-		Label: "Entity",
-		Items: names,
-	}
-
-	idx, _, err := sel.Run()
+	idx, _, err := selectWithBack("Entity", names)
 	if err != nil {
 		return ddbcli.EntityMatch{}, err
 	}
@@ -102,12 +136,7 @@ func promptIndex(match ddbcli.EntityMatch) (indexChoice, error) {
 		}
 	}
 
-	sel := promptui.Select{
-		Label: "Index",
-		Items: labels,
-	}
-
-	idx, _, err := sel.Run()
+	idx, _, err := selectWithBack("Index", labels)
 	if err != nil {
 		return indexChoice{}, err
 	}
@@ -117,15 +146,29 @@ func promptIndex(match ddbcli.EntityMatch) (indexChoice, error) {
 
 // promptFieldValues prompts for each field value sequentially.
 // Returns a map of field name → user-provided value.
+// If the user enters empty on the first field, returns errBack.
 func promptFieldValues(params []ddbcli.Param) (map[string]string, error) {
 	values := make(map[string]string, len(params))
-	for _, p := range params {
+	for i := 0; i < len(params); i++ {
+		p := params[i]
+		label := p.Name
+		if i == 0 {
+			label += " \033[2m(empty to go back)\033[0m"
+		}
 		prompt := promptui.Prompt{
-			Label: p.Name,
+			Label: label,
 		}
 		val, err := prompt.Run()
 		if err != nil {
 			return nil, err
+		}
+		if val == "" {
+			if i == 0 {
+				return nil, errBack
+			}
+			// Re-prompt non-first required fields
+			i--
+			continue
 		}
 		values[p.Name] = val
 	}
@@ -135,23 +178,33 @@ func promptFieldValues(params []ddbcli.Param) (map[string]string, error) {
 // promptSKFieldValues prompts for sort key field values, supporting partial entry
 // for begins_with mode (user can leave trailing fields blank).
 // Returns the collected values.
+// If the user enters empty on the first field, returns errBack.
 func promptSKFieldValues(params []ddbcli.Param, allowPartial bool) (map[string]string, error) {
 	values := make(map[string]string, len(params))
-	for _, p := range params {
-		prompt := promptui.Prompt{
-			Label: p.Name,
-		}
+	for i, p := range params {
+		label := p.Name
 		if allowPartial {
-			prompt.Label = p.Name + " (enter to skip)"
-			prompt.AllowEdit = true
+			label += " (enter to skip)"
+		}
+		if i == 0 {
+			label += " \033[2m(empty to go back)\033[0m"
+		}
+		prompt := promptui.Prompt{
+			Label:     label,
+			AllowEdit: allowPartial,
 		}
 		val, err := prompt.Run()
 		if err != nil {
 			return nil, err
 		}
-		if val == "" && allowPartial {
-			// Stop at first empty field for prefix building
-			break
+		if val == "" {
+			if i == 0 {
+				return nil, errBack
+			}
+			if allowPartial {
+				// Stop at first empty field for prefix building
+				break
+			}
 		}
 		values[p.Name] = val
 	}
@@ -159,9 +212,10 @@ func promptSKFieldValues(params []ddbcli.Param, allowPartial bool) (map[string]s
 }
 
 // SK operator names for the interactive selector.
+// "begins with" is first (default) since it's the most common query pattern.
 var skOperatorNames = []string{
-	"equals",
 	"begins with",
+	"equals",
 	"greater than or equal (>=)",
 	"greater than (>)",
 	"less than or equal (<=)",
@@ -183,12 +237,7 @@ var skOpFromLabel = map[string]string{
 // promptSKOperator prompts the user to select a sort key operator.
 // Returns the internal operator name.
 func promptSKOperator() (string, error) {
-	sel := promptui.Select{
-		Label: "SK condition",
-		Items: skOperatorNames,
-	}
-
-	_, result, err := sel.Run()
+	_, result, err := selectWithBack("SK condition", skOperatorNames)
 	if err != nil {
 		return "", err
 	}
@@ -203,27 +252,36 @@ func printKeyPreview(label, value string) {
 
 // interactiveGet runs the interactive flow for `ddb get`.
 // Prompts for entity (if not provided), then field values, shows key preview, returns match + values.
+// Supports back navigation from field values to entity selection.
 func interactiveGet(schemas []schema.Schema, entityName string) (ddbcli.EntityMatch, map[string]string, error) {
 	var match ddbcli.EntityMatch
-	var ok bool
+	entityFixed := entityName != ""
 
-	if entityName != "" {
-		match, ok = ddbcli.FindEntity(schemas, entityName)
+selectEntity:
+	if entityFixed {
+		m, ok := ddbcli.FindEntity(schemas, entityName)
 		if !ok {
 			return ddbcli.EntityMatch{}, nil, fmt.Errorf("entity %q not found in schema", entityName)
 		}
+		match = m
 	} else {
-		var err error
-		match, err = promptEntity(schemas)
+		m, err := promptEntity(schemas)
 		if err != nil {
 			return ddbcli.EntityMatch{}, nil, err
 		}
+		match = m
 	}
 
 	// Prompt for all required field values
 	params := ddbcli.RequiredParams(match.Entity)
 	values, err := promptFieldValues(params)
 	if err != nil {
+		if errors.Is(err, errBack) {
+			if entityFixed {
+				return ddbcli.EntityMatch{}, nil, err
+			}
+			goto selectEntity
+		}
 		return ddbcli.EntityMatch{}, nil, err
 	}
 
@@ -245,6 +303,7 @@ func interactiveGet(schemas []schema.Schema, entityName string) (ddbcli.EntityMa
 // interactiveQuery runs the interactive flow for `ddb query`.
 // Prompts for entity, index, PK fields, SK operator + fields, shows key preview.
 // Returns match, index info, PK values, SK conditions.
+// Supports "← back" navigation between entity → index → SK operator steps.
 func interactiveQuery(schemas []schema.Schema, entityName string) (
 	match ddbcli.EntityMatch,
 	idxChoice indexChoice,
@@ -252,7 +311,10 @@ func interactiveQuery(schemas []schema.Schema, entityName string) (
 	skConds []skCondition,
 	err error,
 ) {
-	if entityName != "" {
+	entityFixed := entityName != ""
+
+selectEntity:
+	if entityFixed {
 		var ok bool
 		match, ok = ddbcli.FindEntity(schemas, entityName)
 		if !ok {
@@ -266,9 +328,17 @@ func interactiveQuery(schemas []schema.Schema, entityName string) (
 		}
 	}
 
+selectIndex:
 	// Prompt for index
 	idxChoice, err = promptIndex(match)
 	if err != nil {
+		if errors.Is(err, errBack) {
+			if entityFixed {
+				// Can't go back past the fixed entity — treat as cancel
+				return
+			}
+			goto selectEntity
+		}
 		return
 	}
 
@@ -287,6 +357,9 @@ func interactiveQuery(schemas []schema.Schema, entityName string) (
 	// Prompt for PK values
 	pkValues, err = promptFieldValues(pkParams)
 	if err != nil {
+		if errors.Is(err, errBack) {
+			goto selectIndex
+		}
 		return
 	}
 
@@ -298,25 +371,37 @@ func interactiveQuery(schemas []schema.Schema, entityName string) (
 
 	// If there are SK fields, prompt for operator and values
 	if len(skParams) > 0 {
+		// Reset skConds each time we re-enter operator selection (from back)
+		skConds = nil
 		var op string
+	selectOp:
 		op, err = promptSKOperator()
 		if err != nil {
+			if errors.Is(err, errBack) {
+				goto selectIndex
+			}
 			return
 		}
 
 		switch op {
 		case "between":
 			// Prompt start values
-			fmt.Fprintf(os.Stderr, "Start values:\n")
+			fmt.Fprintf(os.Stderr, "Start from:\n")
 			var startVals map[string]string
 			startVals, err = promptFieldValues(skParams)
 			if err != nil {
+				if errors.Is(err, errBack) {
+					goto selectOp
+				}
 				return
 			}
-			fmt.Fprintf(os.Stderr, "End values:\n")
+			fmt.Fprintf(os.Stderr, "End at:\n")
 			var endVals map[string]string
 			endVals, err = promptFieldValues(skParams)
 			if err != nil {
+				if errors.Is(err, errBack) {
+					goto selectOp
+				}
 				return
 			}
 			// Build conditions using the first SK field's name
@@ -337,6 +422,9 @@ func interactiveQuery(schemas []schema.Schema, entityName string) (
 			var skVals map[string]string
 			skVals, err = promptSKFieldValues(skParams, true)
 			if err != nil {
+				if errors.Is(err, errBack) {
+					goto selectOp
+				}
 				return
 			}
 			if len(skVals) > 0 {
@@ -351,6 +439,9 @@ func interactiveQuery(schemas []schema.Schema, entityName string) (
 			var skVals map[string]string
 			skVals, err = promptFieldValues(skParams)
 			if err != nil {
+				if errors.Is(err, errBack) {
+					goto selectOp
+				}
 				return
 			}
 			field := skParams[0].Name
@@ -509,4 +600,16 @@ func formatExamples(examples []string) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// promptNextPage asks the user whether to fetch the next page of results.
+// Returns true if the user wants to continue, false to stop.
+func promptNextPage() bool {
+	fmt.Fprintf(os.Stderr, "Fetch next page? [Y/n] ")
+	scanner := bufio.NewScanner(os.Stdin)
+	if !scanner.Scan() {
+		return false
+	}
+	answer := strings.TrimSpace(strings.ToLower(scanner.Text()))
+	return answer == "" || answer == "y" || answer == "yes"
 }

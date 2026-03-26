@@ -90,7 +90,8 @@ func runQuery() error {
 	fs := flag.NewFlagSet("query", flag.ContinueOnError)
 	connFlags := RegisterConnectionFlags(fs)
 	gsiName := fs.String("gsi", "", "query a Global Secondary Index")
-	limit := fs.Int("limit", 0, "maximum number of items to return")
+	limit := fs.Int("limit", 25, "max items per page (also limited to 1MB by DynamoDB)")
+	maxPages := fs.Int("max-pages", 1, "max pages to fetch (0 = unlimited)")
 	reverse := fs.Bool("reverse", false, "scan in reverse (descending sort key order)")
 	consistent := fs.Bool("consistent", false, "use strongly consistent read (not supported on GSIs)")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -296,21 +297,80 @@ func runQuery() error {
 	}
 	defer cleanup()
 
-	out, err := client.Query(ctx, input)
-	if err != nil {
-		return fmt.Errorf("Query: %w", err)
+	// Paginated fetch
+	var allItems []map[string]types.AttributeValue
+	var totalCount, totalScanned int32
+	page := 0
+
+	for {
+		out, err := client.Query(ctx, input)
+		if err != nil {
+			return fmt.Errorf("Query: %w", err)
+		}
+
+		page++
+		totalCount += out.Count
+		totalScanned += out.ScannedCount
+		allItems = append(allItems, out.Items...)
+
+		hasMore := len(out.LastEvaluatedKey) > 0
+
+		if interactive && hasMore {
+			fmt.Fprintf(os.Stderr, "→ page %d: %d items (scanned %d)\n", page, out.Count, out.ScannedCount)
+			if !promptNextPage() {
+				break
+			}
+			input.ExclusiveStartKey = out.LastEvaluatedKey
+			continue
+		}
+
+		if !hasMore {
+			break
+		}
+
+		if *maxPages > 0 && page >= *maxPages {
+			break
+		}
+
+		input.ExclusiveStartKey = out.LastEvaluatedKey
 	}
 
-	fmt.Fprintf(os.Stderr, "→ %d items\n", out.Count)
+	fmt.Fprintf(os.Stderr, "→ %d items (scanned %d)\n", totalCount, totalScanned)
+
+	// Record in history
+	var histKV []string
+	for k, v := range pkValues {
+		histKV = append(histKV, k+"="+v)
+	}
+	for _, c := range skConditions {
+		if c.op == "=" {
+			histKV = append(histKV, c.field+"="+c.value)
+		} else {
+			histKV = append(histKV, c.field+"."+c.op+"="+c.value)
+		}
+	}
+	var histFlags []string
+	if indexName != "" {
+		histFlags = append(histFlags, "--gsi", indexName)
+	}
+	if *limit != 25 {
+		histFlags = append(histFlags, fmt.Sprintf("--limit=%d", *limit))
+	}
+	if *reverse {
+		histFlags = append(histFlags, "--reverse")
+	}
+	he := buildHistoryEntry("query", match.Entity.Type, histKV, histFlags)
+	he.Count = &totalCount
+	appendHistory(he)
 
 	result := struct {
 		Count        int32            `json:"count"`
 		ScannedCount int32            `json:"scannedCount"`
 		Items        []map[string]any `json:"items"`
 	}{
-		Count:        out.Count,
-		ScannedCount: out.ScannedCount,
-		Items:        ddbcli.ItemsToJSON(out.Items),
+		Count:        totalCount,
+		ScannedCount: totalScanned,
+		Items:        ddbcli.ItemsToJSON(allItems),
 	}
 
 	return writeJSONStdout(result)
@@ -444,9 +504,10 @@ Sort Key Operators:
   field.start=A field.end=Z  BETWEEN A and Z (inclusive)
 
 Flags:
-  -i, --interactive Use interactive mode (prompts for entity, index, and fields)
+  -i, --interactive Use interactive mode (prompts for entity, index, fields, and page-by-page pagination)
   --gsi NAME        Query a Global Secondary Index
-  --limit N         Maximum number of items to return
+  --limit N         Max items per page (default 25). Also limited to 1MB per page by DynamoDB.
+  --max-pages N     Max pages to fetch (default 1, 0 = unlimited)
   --reverse         Reverse sort key order (descending)
   --consistent      Use strongly consistent read (primary index only)
   --aws             Connect to AWS DynamoDB (default)
@@ -455,6 +516,10 @@ Flags:
   --endpoint URL    Custom DynamoDB endpoint
   --db PATH         Path to local database directory
   --memory          Use in-memory database
+
+Pagination:
+  By default, a single page is fetched. Use --max-pages to fetch multiple
+  pages automatically, or use -i for interactive page-by-page control.
 
 Examples:
 `)
@@ -465,8 +530,9 @@ Examples:
   ddb query Order tenantID=tenant-42 orderID.begins_with=2024
   ddb query Order tenantID=tenant-42 orderID.start=2024-01 orderID.end=2024-12
   ddb query User --gsi GSI1 email=foo@bar.com
+  ddb query Order tenantID=tenant-42 --max-pages 0
 `)
 	}
 	fmt.Println(`
-Tip: use -i for interactive mode`)
+Tip: use -i for interactive mode with page-by-page pagination`)
 }
