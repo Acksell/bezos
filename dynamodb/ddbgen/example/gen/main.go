@@ -15,7 +15,7 @@ func main() {
 		Dir:         ".",
 		PackageName: "example",
 	}); err != nil {
-		fmt.Fprintf(os.Stderr, "ddbgen: %v\n", err)
+		fmt.Fprintf(os.Stderr, "gen: %v\n", err)
 		os.Exit(1)
 	}
 }

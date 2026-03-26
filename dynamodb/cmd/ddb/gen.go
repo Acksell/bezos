@@ -32,7 +32,7 @@ func main() {
 		Dir:         ".",
 		PackageName: "{{.PkgName}}",
 	}); err != nil {
-		fmt.Fprintf(os.Stderr, "ddbgen: %v\n", err)
+		fmt.Fprintf(os.Stderr, "gen %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -111,11 +111,11 @@ func runGenFromGoGenerate(pkgName string) error {
 		if err := os.WriteFile(genMain, buf.Bytes(), 0644); err != nil {
 			return fmt.Errorf("writing gen/main.go: %w", err)
 		}
-		fmt.Printf("ddb gen: created %s\n", genMain)
+		fmt.Printf("created %s\n", genMain)
 	}
 
 	// Run gen/main.go.
-	fmt.Printf("ddb gen: running go run ./gen\n")
+	fmt.Printf("running go run ./gen\n")
 	cmd := exec.Command("go", "run", "./gen")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -152,7 +152,7 @@ To set up code generation:
        go generate ./...`)
 	}
 
-	fmt.Printf("ddb gen: found %d gen file(s)\n", len(genFiles))
+	fmt.Printf("found %d gen file(s)\n", len(genFiles))
 
 	var errs []string
 	for _, genFile := range genFiles {
@@ -160,7 +160,7 @@ To set up code generation:
 		genDir := filepath.Dir(genFile)
 		pkgDir := filepath.Dir(genDir)
 
-		fmt.Printf("ddb gen: running %s\n", genFile)
+		fmt.Printf("running %s\n", genFile)
 		cmd := exec.Command("go", "run", "./gen")
 		cmd.Dir = pkgDir
 		cmd.Stdout = os.Stdout

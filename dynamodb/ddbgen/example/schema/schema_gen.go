@@ -18,6 +18,6 @@ var Schema schema.Schema
 
 func init() {
 	if err := yaml.Unmarshal(schemaYAML, &Schema); err != nil {
-		panic("ddbgen: failed to parse embedded schema: " + err.Error())
+		panic("failed to parse embedded schema: " + err.Error())
 	}
 }

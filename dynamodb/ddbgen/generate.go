@@ -57,7 +57,7 @@ func Generate(opts GenerateOptions) error {
 
 	entries := indices.All()
 	if len(entries) == 0 {
-		fmt.Fprintf(os.Stderr, "ddbgen: no registered indexes found\n")
+		fmt.Fprintf(os.Stderr, "no registered indexes found\n")
 		fmt.Fprintf(os.Stderr, "\n")
 		fmt.Fprintf(os.Stderr, "Register indexes in your package using indices.Add:\n")
 		fmt.Fprintf(os.Stderr, "\n")
@@ -91,7 +91,7 @@ func Generate(opts GenerateOptions) error {
 	if err := os.WriteFile(absOutput, code, 0644); err != nil {
 		return fmt.Errorf("writing output: %w", err)
 	}
-	fmt.Printf("ddbgen: generated %s (%d indexes)\n", absOutput, len(indexInfos))
+	fmt.Printf("generated %s (%d indexes)\n", absOutput, len(indexInfos))
 
 	// Generate schema files.
 	if !opts.NoSchema {
