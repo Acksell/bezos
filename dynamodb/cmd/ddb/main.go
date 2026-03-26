@@ -105,6 +105,7 @@ Examples:
   # Data operations (defaults to AWS):
   ddb get User id=abc123
   ddb query Order tenantID=tenant-42
+  ddb query Order tenantID=t1 orderID.begins_with=2024
   ddb query User --gsi GSI1 email=foo@bar.com
   ddb scan User --limit 10
 

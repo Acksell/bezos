@@ -194,3 +194,95 @@ func TestBuildKey_TimeUnixFromTimestamp(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "TS#1704067200", key)
 }
+
+// --- BuildKeyPrefix tests ---
+
+func TestBuildKeyPrefix_AllFieldsProvided(t *testing.T) {
+	e := schema.Entity{
+		Type:           "Order",
+		SortKeyPattern: "ORDER#{year}#{month}",
+		Fields: []schema.Field{
+			{Name: "Year", Tag: "year", Type: "string"},
+			{Name: "Month", Tag: "month", Type: "string"},
+		},
+	}
+	// Pattern parses as: "ORDER#" + {year} + "#" + {month}
+	prefix, err := BuildKeyPrefix("ORDER#{year}#{month}", e, map[string]string{"year": "2024", "month": "01"})
+	require.NoError(t, err)
+	assert.Equal(t, "ORDER#2024#01", prefix)
+}
+
+func TestBuildKeyPrefix_FirstFieldOnly(t *testing.T) {
+	e := schema.Entity{
+		Type:           "Order",
+		SortKeyPattern: "ORDER#{year}#{month}",
+		Fields: []schema.Field{
+			{Name: "Year", Tag: "year", Type: "string"},
+			{Name: "Month", Tag: "month", Type: "string"},
+		},
+	}
+	// With only year, we get "ORDER#" + "2024" + "#" (literal separator), then stop at missing {month}
+	prefix, err := BuildKeyPrefix("ORDER#{year}#{month}", e, map[string]string{"year": "2024"})
+	require.NoError(t, err)
+	assert.Equal(t, "ORDER#2024#", prefix)
+}
+
+func TestBuildKeyPrefix_NoFieldsProvided(t *testing.T) {
+	e := schema.Entity{
+		Type:           "Order",
+		SortKeyPattern: "ORDER#{year}#{month}",
+		Fields: []schema.Field{
+			{Name: "Year", Tag: "year", Type: "string"},
+			{Name: "Month", Tag: "month", Type: "string"},
+		},
+	}
+	prefix, err := BuildKeyPrefix("ORDER#{year}#{month}", e, map[string]string{})
+	require.NoError(t, err)
+	assert.Equal(t, "ORDER#", prefix)
+}
+
+func TestBuildKeyPrefix_SingleField(t *testing.T) {
+	e := schema.Entity{
+		Type:           "Order",
+		SortKeyPattern: "ORDER#{orderID}",
+		Fields: []schema.Field{
+			{Name: "OrderID", Tag: "orderID", Type: "string"},
+		},
+	}
+	prefix, err := BuildKeyPrefix("ORDER#{orderID}", e, map[string]string{"orderID": "001"})
+	require.NoError(t, err)
+	assert.Equal(t, "ORDER#001", prefix)
+}
+
+func TestBuildKeyPrefix_ConstantPattern(t *testing.T) {
+	e := schema.Entity{
+		Type:           "User",
+		SortKeyPattern: "PROFILE",
+		Fields:         []schema.Field{},
+	}
+	prefix, err := BuildKeyPrefix("PROFILE", e, map[string]string{})
+	require.NoError(t, err)
+	assert.Equal(t, "PROFILE", prefix)
+}
+
+func TestBuildKeyPrefix_EmptyPattern(t *testing.T) {
+	e := schema.Entity{}
+	prefix, err := BuildKeyPrefix("", e, map[string]string{})
+	require.NoError(t, err)
+	assert.Equal(t, "", prefix)
+}
+
+func TestBuildKeyPrefix_MiddleLiteralIncluded(t *testing.T) {
+	// Pattern with literal separator between fields: "A#{x}#B#{y}"
+	// Providing only x should give "A#val#B#" (literal after first field, up to second field ref)
+	e := schema.Entity{
+		Type: "Test",
+		Fields: []schema.Field{
+			{Name: "X", Tag: "x", Type: "string"},
+			{Name: "Y", Tag: "y", Type: "string"},
+		},
+	}
+	prefix, err := BuildKeyPrefix("A#{x}#B#{y}", e, map[string]string{"x": "val"})
+	require.NoError(t, err)
+	assert.Equal(t, "A#val#B#", prefix)
+}

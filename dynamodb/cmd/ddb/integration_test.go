@@ -160,11 +160,13 @@ func TestParseSkCondition(t *testing.T) {
 		isPlain bool
 	}{
 		{"orderID=001", "orderID", "=", "001", true},
-		{"orderID^=00", "orderID", "^=", "00", false},
-		{"orderID>=002", "orderID", ">=", "002", false},
-		{"orderID>002", "orderID", ">", "002", false},
-		{"orderID<=002", "orderID", "<=", "002", false},
-		{"orderID<002", "orderID", "<", "002", false},
+		{"orderID.begins_with=00", "orderID", "begins_with", "00", false},
+		{"orderID.gte=002", "orderID", "gte", "002", false},
+		{"orderID.gt=002", "orderID", "gt", "002", false},
+		{"orderID.lte=002", "orderID", "lte", "002", false},
+		{"orderID.lt=002", "orderID", "lt", "002", false},
+		{"orderID.start=001", "orderID", "start", "001", false},
+		{"orderID.end=003", "orderID", "end", "003", false},
 	}
 
 	for _, tt := range tests {
@@ -289,7 +291,7 @@ func TestIntegration_Query_BeginsWith(t *testing.T) {
 		":pk": makeAttributeValue(pkValue, match.Table.PartitionKey.Kind),
 	}
 	skExpr, err := buildSKExpression(
-		[]skCondition{{field: "orderID", op: "^=", value: "00"}},
+		[]skCondition{{field: "orderID", op: "begins_with", value: "00"}},
 		match.Entity.SortKeyPattern, match.Table.SortKey.Kind,
 		match.Entity, exprValues,
 	)
@@ -363,8 +365,8 @@ func TestIntegration_Query_Between(t *testing.T) {
 	}
 	skExpr, err := buildSKExpression(
 		[]skCondition{
-			{field: "orderID", op: ">=", value: "001"},
-			{field: "orderID", op: "<=", value: "002"},
+			{field: "orderID", op: "start", value: "001"},
+			{field: "orderID", op: "end", value: "002"},
 		},
 		match.Entity.SortKeyPattern, match.Table.SortKey.Kind,
 		match.Entity, exprValues,
@@ -544,4 +546,75 @@ func TestIntegration_Query_GSI(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), out.Count)
 	assert.Equal(t, "bob", out.Items[0]["id"].(*types.AttributeValueMemberS).Value)
+}
+
+// --- Unit tests for extractInteractiveAndEntity ---
+
+func TestExtractInteractiveAndEntity(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		wantInterac bool
+		wantEntity  string
+		wantRest    []string
+	}{
+		{
+			name:        "entity only",
+			args:        []string{"User", "id=abc"},
+			wantInterac: false,
+			wantEntity:  "User",
+			wantRest:    []string{"id=abc"},
+		},
+		{
+			name:        "interactive only",
+			args:        []string{"-i"},
+			wantInterac: true,
+			wantEntity:  "",
+			wantRest:    nil,
+		},
+		{
+			name:        "interactive with entity",
+			args:        []string{"User", "-i"},
+			wantInterac: true,
+			wantEntity:  "User",
+			wantRest:    nil,
+		},
+		{
+			name:        "interactive before entity",
+			args:        []string{"-i", "Order"},
+			wantInterac: true,
+			wantEntity:  "Order",
+			wantRest:    nil,
+		},
+		{
+			name:        "long flag form",
+			args:        []string{"--interactive", "User"},
+			wantInterac: true,
+			wantEntity:  "User",
+			wantRest:    nil,
+		},
+		{
+			name:        "entity with flags",
+			args:        []string{"User", "id=abc", "--memory", "--consistent"},
+			wantInterac: false,
+			wantEntity:  "User",
+			wantRest:    []string{"id=abc", "--memory", "--consistent"},
+		},
+		{
+			name:        "interactive with flags and kvargs",
+			args:        []string{"-i", "User", "id=abc", "--memory"},
+			wantInterac: true,
+			wantEntity:  "User",
+			wantRest:    []string{"id=abc", "--memory"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			interactive, entity, rest := extractInteractiveAndEntity(tt.args)
+			assert.Equal(t, tt.wantInterac, interactive)
+			assert.Equal(t, tt.wantEntity, entity)
+			assert.Equal(t, tt.wantRest, rest)
+		})
+	}
 }

@@ -124,6 +124,56 @@ func BuildKeyFromEntity(pattern string, entity schema.Entity, values map[string]
 	return BuildKey(pattern, fieldTypeMap(entity), values)
 }
 
+// BuildKeyPrefix builds a partial key from a pattern, stopping at the first missing field.
+// Unlike BuildKey, missing fields do not cause an error — the result is the key built
+// up to the point where values were available.
+//
+// This is used for begins_with queries on multi-field sort keys, e.g. with pattern
+// "ORDER#{year}#{month}" and values {"year": "2024"}, it returns "ORDER#2024".
+//
+// Returns ("", nil) if the pattern is empty or if the very first field is missing
+// (in which case only the literal prefix before it is returned).
+func BuildKeyPrefix(pattern string, entity schema.Entity, values map[string]string) (string, error) {
+	if pattern == "" {
+		return "", nil
+	}
+
+	spec, err := val.ParseFmt(pattern)
+	if err != nil {
+		return "", fmt.Errorf("parsing pattern %q: %w", pattern, err)
+	}
+
+	fieldTypes := fieldTypeMap(entity)
+
+	var b strings.Builder
+	for _, part := range spec.Parts {
+		if part.IsLiteral {
+			b.WriteString(part.Value)
+			continue
+		}
+
+		fieldName := part.Value
+		raw, ok := values[fieldName]
+		if !ok {
+			// Stop at first missing field — return what we have so far
+			break
+		}
+
+		fieldType := fieldTypes[fieldName]
+		if fieldType == "" {
+			fieldType = "string"
+		}
+
+		formatted, err := formatValue(raw, fieldType, part)
+		if err != nil {
+			return "", fmt.Errorf("field %q: %w", fieldName, err)
+		}
+		b.WriteString(formatted)
+	}
+
+	return b.String(), nil
+}
+
 // LiteralPrefix extracts the literal prefix from a key pattern (before the first {field}).
 // Returns the full pattern if it contains no field references.
 func LiteralPrefix(pattern string) string {

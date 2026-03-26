@@ -14,19 +14,20 @@ import (
 )
 
 func runGet() error {
-	if len(os.Args) < 2 || os.Args[1] == "--help" || os.Args[1] == "-h" {
+	// Check for -i/--interactive and help before entity extraction
+	interactive, entityName, rest := extractInteractiveAndEntity(os.Args[1:])
+
+	if !interactive && entityName == "" {
 		printGetUsage()
 		return nil
 	}
-
-	entityName := os.Args[1]
-	if entityName == "help" {
+	if entityName == "--help" || entityName == "-h" || entityName == "help" {
 		printGetUsage()
 		return nil
 	}
 
 	// Separate key=value args from flags
-	kvArgs, flagArgs := splitKVAndFlags(os.Args[2:])
+	kvArgs, flagArgs := splitKVAndFlags(rest)
 
 	fs := flag.NewFlagSet("get", flag.ContinueOnError)
 	connFlags := RegisterConnectionFlags(fs)
@@ -35,27 +36,36 @@ func runGet() error {
 		return err
 	}
 
-	// Parse key=value pairs
-	values, err := parseKVArgs(kvArgs)
-	if err != nil {
-		return err
-	}
-
-	// Load schemas and find entity
+	// Load schemas
 	schemas, err := loadSchemas()
 	if err != nil {
 		return err
 	}
 
-	match, ok := ddbcli.FindEntity(schemas, entityName)
-	if !ok {
-		return fmt.Errorf("entity %q not found in schema\n\nRun 'ddb schema entities' to see available entity types", entityName)
-	}
+	var match ddbcli.EntityMatch
+	var values map[string]string
 
-	// Validate all required params are provided
-	params := ddbcli.RequiredParams(match.Entity)
-	if err := validateParams(params, values); err != nil {
-		return err
+	if interactive {
+		match, values, err = interactiveGet(schemas, entityName)
+		if err != nil {
+			return err
+		}
+	} else {
+		var ok bool
+		match, ok = ddbcli.FindEntity(schemas, entityName)
+		if !ok {
+			return fmt.Errorf("entity %q not found in schema\n\nRun 'ddb schema entities' to see available entity types", entityName)
+		}
+
+		values, err = parseKVArgs(kvArgs)
+		if err != nil {
+			return err
+		}
+
+		params := ddbcli.RequiredParams(match.Entity)
+		if err := validateParams(params, values); err != nil {
+			return err
+		}
 	}
 
 	// Build the key
@@ -149,6 +159,25 @@ func splitKVAndFlags(args []string) (kvArgs, flagArgs []string) {
 	return
 }
 
+// extractInteractiveAndEntity scans the args for -i/--interactive and an entity name.
+// Returns (interactive, entityName, remainingArgs).
+// The entity name is the first positional arg that is not -i/--interactive.
+// -i/--interactive is stripped from remaining args.
+func extractInteractiveAndEntity(args []string) (interactive bool, entityName string, rest []string) {
+	for _, arg := range args {
+		if arg == "-i" || arg == "--interactive" {
+			interactive = true
+			continue
+		}
+		if entityName == "" && !strings.HasPrefix(arg, "-") && !strings.Contains(arg, "=") {
+			entityName = arg
+			continue
+		}
+		rest = append(rest, arg)
+	}
+	return
+}
+
 // parseKVArgs parses key=value strings into a map.
 func parseKVArgs(args []string) (map[string]string, error) {
 	values := make(map[string]string, len(args))
@@ -180,12 +209,13 @@ func validateParams(params []ddbcli.Param, values map[string]string) error {
 }
 
 func printGetUsage() {
-	fmt.Println(`ddb get - Get an item by entity type and key fields
+	fmt.Print(`ddb get - Get an item by entity type and key fields
 
 Usage:
   ddb get <EntityType> <field=value> [...] [flags]
 
 Flags:
+  -i, --interactive Use interactive mode (prompts for entity and fields)
   --consistent      Use strongly consistent read
   --aws             Connect to AWS DynamoDB (default)
   --region STRING   AWS region
@@ -195,8 +225,14 @@ Flags:
   --memory          Use in-memory database
 
 Examples:
-  ddb get User id=abc123
+`)
+	if examples := generateGetExamples(); len(examples) > 0 {
+		fmt.Print(formatExamples(examples))
+	} else {
+		fmt.Print(`  ddb get User id=abc123
   ddb get Order tenantID=tenant-42 orderID=order-1
-  ddb get User id=abc123 --consistent
-  ddb get User id=abc123 --memory`)
+`)
+	}
+	fmt.Println(`
+Tip: use -i for interactive mode`)
 }

@@ -13,42 +13,49 @@ import (
 )
 
 func runScan() error {
-	if len(os.Args) < 2 || os.Args[1] == "--help" || os.Args[1] == "-h" {
+	// Check for -i/--interactive and help before entity extraction
+	interactive, entityName, rest := extractInteractiveAndEntity(os.Args[1:])
+
+	if !interactive && entityName == "" {
 		printScanUsage()
 		return nil
 	}
-
-	entityName := os.Args[1]
-	if entityName == "help" {
+	if entityName == "--help" || entityName == "-h" || entityName == "help" {
 		printScanUsage()
 		return nil
 	}
-
-	// Everything after entity name is flags
-	flagArgsScan := os.Args[2:]
 
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	connFlags := RegisterConnectionFlags(fs)
 	limit := fs.Int("limit", 0, "maximum number of items to return")
 	gsiName := fs.String("gsi", "", "scan a Global Secondary Index")
 	consistent := fs.Bool("consistent", false, "use strongly consistent read (not supported on GSIs)")
-	if err := fs.Parse(flagArgsScan); err != nil {
+	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 
-	// Load schemas and find entity
+	// Load schemas
 	schemas, err := loadSchemas()
 	if err != nil {
 		return err
 	}
 
-	match, ok := ddbcli.FindEntity(schemas, entityName)
-	if !ok {
-		return fmt.Errorf("entity %q not found in schema\n\nRun 'ddb schema entities' to see available entity types", entityName)
+	var match ddbcli.EntityMatch
+
+	if interactive {
+		match, err = interactiveScan(schemas, entityName)
+		if err != nil {
+			return err
+		}
+	} else {
+		var ok bool
+		match, ok = ddbcli.FindEntity(schemas, entityName)
+		if !ok {
+			return fmt.Errorf("entity %q not found in schema\n\nRun 'ddb schema entities' to see available entity types", entityName)
+		}
 	}
 
 	// Build a filter expression using the entity's PK prefix.
-	// This ensures we only return items belonging to this entity type.
 	pkPrefix := ddbcli.LiteralPrefix(match.Entity.PartitionKeyPattern)
 
 	var filterExpr *string
@@ -104,6 +111,8 @@ func runScan() error {
 		return fmt.Errorf("Scan: %w", err)
 	}
 
+	fmt.Fprintf(os.Stderr, "→ %d items\n", out.Count)
+
 	result := struct {
 		Count        int32            `json:"count"`
 		ScannedCount int32            `json:"scannedCount"`
@@ -118,7 +127,7 @@ func runScan() error {
 }
 
 func printScanUsage() {
-	fmt.Println(`ddb scan - Scan items by entity type
+	fmt.Print(`ddb scan - Scan items by entity type
 
 Usage:
   ddb scan <EntityType> [flags]
@@ -127,6 +136,7 @@ The scan automatically filters to only return items matching the entity's
 partition key prefix pattern.
 
 Flags:
+  -i, --interactive Use interactive mode (prompts for entity)
   --limit N         Maximum number of items to return
   --gsi NAME        Scan a Global Secondary Index
   --consistent      Use strongly consistent read (primary index only)
@@ -138,9 +148,15 @@ Flags:
   --memory          Use in-memory database
 
 Examples:
-  ddb scan User
+`)
+	if examples := generateScanExamples(); len(examples) > 0 {
+		fmt.Print(formatExamples(examples))
+	} else {
+		fmt.Print(`  ddb scan User
   ddb scan User --limit 10
   ddb scan Order --limit 50
-  ddb scan User --gsi GSI1 --limit 20
-  ddb scan User --memory`)
+`)
+	}
+	fmt.Println(`
+Tip: use -i for interactive mode`)
 }
