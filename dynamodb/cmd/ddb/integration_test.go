@@ -608,6 +608,34 @@ func TestExtractInteractiveAndEntity(t *testing.T) {
 			wantEntity:  "User",
 			wantRest:    []string{"id=abc", "--memory"},
 		},
+		{
+			name:        "value-bearing flag before entity",
+			args:        []string{"-db", "data/groundcontrol", "User", "id=abc"},
+			wantInterac: false,
+			wantEntity:  "User",
+			wantRest:    []string{"-db", "data/groundcontrol", "id=abc"},
+		},
+		{
+			name:        "value-bearing flag after entity",
+			args:        []string{"User", "-db", "data/groundcontrol", "id=abc"},
+			wantInterac: false,
+			wantEntity:  "User",
+			wantRest:    []string{"-db", "data/groundcontrol", "id=abc"},
+		},
+		{
+			name:        "value-bearing flag with equals syntax",
+			args:        []string{"--db=data/groundcontrol", "User", "id=abc"},
+			wantInterac: false,
+			wantEntity:  "User",
+			wantRest:    []string{"--db=data/groundcontrol", "id=abc"},
+		},
+		{
+			name:        "multiple value-bearing flags",
+			args:        []string{"-db", "data/gc", "-gsi", "myindex", "User", "id=abc"},
+			wantInterac: false,
+			wantEntity:  "User",
+			wantRest:    []string{"-db", "data/gc", "-gsi", "myindex", "id=abc"},
+		},
 	}
 
 	for _, tt := range tests {

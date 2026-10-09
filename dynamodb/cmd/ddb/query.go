@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -298,9 +299,12 @@ func runQuery() error {
 	defer cleanup()
 
 	// Paginated fetch
+	// For interactive mode: stream items as NDJSON (one JSON object per line)
+	// For non-interactive: accumulate and output as a single JSON envelope
 	var allItems []map[string]types.AttributeValue
 	var totalCount, totalScanned int32
 	page := 0
+	enc := json.NewEncoder(os.Stdout)
 
 	for {
 		out, err := client.Query(ctx, input)
@@ -311,12 +315,21 @@ func runQuery() error {
 		page++
 		totalCount += out.Count
 		totalScanned += out.ScannedCount
-		allItems = append(allItems, out.Items...)
+
+		if interactive {
+			for _, item := range out.Items {
+				if err := enc.Encode(ddbcli.ItemToJSON(item)); err != nil {
+					return fmt.Errorf("writing item: %w", err)
+				}
+			}
+		} else {
+			allItems = append(allItems, out.Items...)
+		}
 
 		hasMore := len(out.LastEvaluatedKey) > 0
 
 		if interactive && hasMore {
-			fmt.Fprintf(os.Stderr, "→ page %d: %d items (scanned %d)\n", page, out.Count, out.ScannedCount)
+			fmt.Fprintf(os.Stderr, "→ page %d: %d items (scanned %d) | total so far: %d items\n", page, out.Count, out.ScannedCount, totalCount)
 			if !promptNextPage() {
 				break
 			}
@@ -363,17 +376,20 @@ func runQuery() error {
 	he.Count = &totalCount
 	appendHistory(he)
 
-	result := struct {
-		Count        int32            `json:"count"`
-		ScannedCount int32            `json:"scannedCount"`
-		Items        []map[string]any `json:"items"`
-	}{
-		Count:        totalCount,
-		ScannedCount: totalScanned,
-		Items:        ddbcli.ItemsToJSON(allItems),
+	if !interactive {
+		result := struct {
+			Count        int32            `json:"count"`
+			ScannedCount int32            `json:"scannedCount"`
+			Items        []map[string]any `json:"items"`
+		}{
+			Count:        totalCount,
+			ScannedCount: totalScanned,
+			Items:        ddbcli.ItemsToJSON(allItems),
+		}
+		return writeJSONStdout(result)
 	}
 
-	return writeJSONStdout(result)
+	return nil
 }
 
 // buildSKExpression builds the sort key part of a KeyConditionExpression
@@ -504,7 +520,7 @@ Sort Key Operators:
   field.start=A field.end=Z  BETWEEN A and Z (inclusive)
 
 Flags:
-  -i, --interactive Use interactive mode (prompts for entity, index, fields, and page-by-page pagination)
+  -i, --interactive Use interactive mode (prompts for entity, index, fields, streams items, page-by-page pagination)
   --gsi NAME        Query a Global Secondary Index
   --limit N         Max items per page (default 25). Also limited to 1MB per page by DynamoDB.
   --max-pages N     Max pages to fetch (default 1, 0 = unlimited)
@@ -520,6 +536,8 @@ Flags:
 Pagination:
   By default, a single page is fetched. Use --max-pages to fetch multiple
   pages automatically, or use -i for interactive page-by-page control.
+  In -i mode, items stream to stdout as NDJSON (one JSON object per line)
+  and you are prompted between pages.
 
 Examples:
 `)

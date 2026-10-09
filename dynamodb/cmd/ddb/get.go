@@ -153,9 +153,15 @@ func makeAttributeValue(value string, kind string) types.AttributeValue {
 
 // splitKVAndFlags separates key=value positional args from flag args (starting with -).
 func splitKVAndFlags(args []string) (kvArgs, flagArgs []string) {
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
 			flagArgs = append(flagArgs, arg)
+			// If this flag takes a value and the value is the next arg, keep the pair together.
+			if !isBoolFlag(arg) && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
 		} else if strings.Contains(arg, "=") {
 			kvArgs = append(kvArgs, arg)
 		} else {
@@ -166,17 +172,49 @@ func splitKVAndFlags(args []string) (kvArgs, flagArgs []string) {
 	return
 }
 
+// knownBoolFlags is the set of flags that do NOT take a value argument.
+// All other flags starting with - are assumed to take the next arg as a value.
+var knownBoolFlags = map[string]bool{
+	"-i": true, "--interactive": true,
+	"-aws": true, "--aws": true,
+	"-memory": true, "--memory": true,
+	"-reverse": true, "--reverse": true,
+	"-consistent": true, "--consistent": true,
+	"-h": true, "--help": true,
+}
+
+// isBoolFlag returns true if the flag does not consume a following value argument.
+func isBoolFlag(arg string) bool {
+	// Handle --flag=value syntax: always self-contained.
+	if strings.Contains(arg, "=") {
+		return true // value is embedded, no next-arg consumed
+	}
+	return knownBoolFlags[arg]
+}
+
 // extractInteractiveAndEntity scans the args for -i/--interactive and an entity name.
 // Returns (interactive, entityName, remainingArgs).
 // The entity name is the first positional arg that is not -i/--interactive.
 // -i/--interactive is stripped from remaining args.
+// Value-bearing flags (e.g. -db path) are kept as pairs in rest.
 func extractInteractiveAndEntity(args []string) (interactive bool, entityName string, rest []string) {
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "-i" || arg == "--interactive" {
 			interactive = true
 			continue
 		}
-		if entityName == "" && !strings.HasPrefix(arg, "-") && !strings.Contains(arg, "=") {
+		if strings.HasPrefix(arg, "-") {
+			// It's a flag. Pass it through to rest.
+			rest = append(rest, arg)
+			// If it takes a value and the value is the next arg, pass that too.
+			if !isBoolFlag(arg) && i+1 < len(args) {
+				i++
+				rest = append(rest, args[i])
+			}
+			continue
+		}
+		if entityName == "" && !strings.Contains(arg, "=") {
 			entityName = arg
 			continue
 		}

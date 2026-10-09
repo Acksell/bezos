@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 
 	"github.com/acksell/bezos/dynamodb/ddbcli"
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -27,7 +27,7 @@ func runScan() error {
 
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	connFlags := RegisterConnectionFlags(fs)
-	limit := fs.Int("limit", 25, "max items per page (also limited to 1MB by DynamoDB)")
+	limit := fs.Int("limit", 25, "max items to return (applied after filter)")
 	maxPages := fs.Int("max-pages", 1, "max pages to fetch (0 = unlimited)")
 	gsiName := fs.String("gsi", "", "scan a Global Secondary Index")
 	consistent := fs.Bool("consistent", false, "use strongly consistent read (not supported on GSIs)")
@@ -56,26 +56,43 @@ func runScan() error {
 		}
 	}
 
-	// Build a filter expression using the entity's PK prefix.
+	// Build a filter expression using the entity's PK and SK prefixes.
 	pkPrefix := ddbcli.LiteralPrefix(match.Entity.PartitionKeyPattern)
+	skPrefix := ddbcli.LiteralPrefix(match.Entity.SortKeyPattern)
 
-	var filterExpr *string
+	var filterParts []string
 	exprNames := map[string]string{}
 	exprValues := map[string]types.AttributeValue{}
 
 	if pkPrefix != "" {
 		exprNames["#pk"] = match.Table.PartitionKey.Name
 		exprValues[":pkprefix"] = makeAttributeValue(pkPrefix, match.Table.PartitionKey.Kind)
-		expr := "begins_with(#pk, :pkprefix)"
-		filterExpr = &expr
+		filterParts = append(filterParts, "begins_with(#pk, :pkprefix)")
+	}
+
+	if skPrefix != "" && match.Table.SortKey != nil {
+		exprNames["#sk"] = match.Table.SortKey.Name
+		if skPrefix == match.Entity.SortKeyPattern {
+			// Fully literal SK (e.g. "metadata") — use exact match
+			exprValues[":skval"] = makeAttributeValue(skPrefix, match.Table.SortKey.Kind)
+			filterParts = append(filterParts, "#sk = :skval")
+		} else {
+			// Partial prefix (e.g. "chat#" from "chat#{timestamp}#{role}")
+			exprValues[":skprefix"] = makeAttributeValue(skPrefix, match.Table.SortKey.Kind)
+			filterParts = append(filterParts, "begins_with(#sk, :skprefix)")
+		}
 	}
 
 	input := &dynamodb.ScanInput{
 		TableName: &match.Table.Name,
 	}
 
-	if filterExpr != nil {
-		input.FilterExpression = filterExpr
+	if len(filterParts) > 0 {
+		expr := filterParts[0]
+		for _, p := range filterParts[1:] {
+			expr += " AND " + p
+		}
+		input.FilterExpression = &expr
 		input.ExpressionAttributeNames = exprNames
 		input.ExpressionAttributeValues = exprValues
 	}
@@ -88,9 +105,11 @@ func runScan() error {
 		input.IndexName = gsiName
 	}
 
-	if *limit > 0 {
-		input.Limit = aws.Int32(int32(*limit))
-	}
+	// Note: we do NOT set input.Limit here. Scan uses a FilterExpression
+	// (begins_with on PK prefix), and DynamoDB's Limit applies BEFORE the
+	// filter. Setting a small Limit would cause many near-empty pages in
+	// single-table designs. Instead we let DynamoDB return up to 1MB per
+	// page and apply --limit as an application-level cap on returned items.
 
 	if *consistent {
 		if *gsiName != "" {
@@ -108,9 +127,12 @@ func runScan() error {
 	defer cleanup()
 
 	// Paginated fetch
+	// For interactive mode: stream items as NDJSON (one JSON object per line)
+	// For non-interactive: accumulate and output as a single JSON envelope
 	var allItems []map[string]types.AttributeValue
 	var totalCount, totalScanned int32
 	page := 0
+	enc := json.NewEncoder(os.Stdout)
 
 	for {
 		out, err := client.Scan(ctx, input)
@@ -121,12 +143,27 @@ func runScan() error {
 		page++
 		totalCount += out.Count
 		totalScanned += out.ScannedCount
-		allItems = append(allItems, out.Items...)
+
+		if interactive {
+			// Stream items immediately as NDJSON
+			for _, item := range out.Items {
+				if err := enc.Encode(ddbcli.ItemToJSON(item)); err != nil {
+					return fmt.Errorf("writing item: %w", err)
+				}
+			}
+		} else {
+			allItems = append(allItems, out.Items...)
+		}
 
 		hasMore := len(out.LastEvaluatedKey) > 0
 
+		// Check application-level item limit
+		if *limit > 0 && int(totalCount) >= *limit {
+			break
+		}
+
 		if interactive && hasMore {
-			fmt.Fprintf(os.Stderr, "→ page %d: %d items (scanned %d)\n", page, out.Count, out.ScannedCount)
+			fmt.Fprintf(os.Stderr, "→ page %d: %d items (scanned %d) | total so far: %d items\n", page, out.Count, out.ScannedCount, totalCount)
 			if !promptNextPage() {
 				break
 			}
@@ -159,17 +196,20 @@ func runScan() error {
 	he.Count = &totalCount
 	appendHistory(he)
 
-	result := struct {
-		Count        int32            `json:"count"`
-		ScannedCount int32            `json:"scannedCount"`
-		Items        []map[string]any `json:"items"`
-	}{
-		Count:        totalCount,
-		ScannedCount: totalScanned,
-		Items:        ddbcli.ItemsToJSON(allItems),
+	if !interactive {
+		result := struct {
+			Count        int32            `json:"count"`
+			ScannedCount int32            `json:"scannedCount"`
+			Items        []map[string]any `json:"items"`
+		}{
+			Count:        totalCount,
+			ScannedCount: totalScanned,
+			Items:        ddbcli.ItemsToJSON(allItems),
+		}
+		return writeJSONStdout(result)
 	}
 
-	return writeJSONStdout(result)
+	return nil
 }
 
 func printScanUsage() {
@@ -182,8 +222,8 @@ The scan automatically filters to only return items matching the entity's
 partition key prefix pattern.
 
 Flags:
-  -i, --interactive Use interactive mode (prompts for entity, page-by-page pagination)
-  --limit N         Max items per page (default 25). Also limited to 1MB per page by DynamoDB.
+  -i, --interactive Use interactive mode (prompts for entity, streams items, page-by-page pagination)
+  --limit N         Max items to return (default 25). Applied after filter expression.
   --max-pages N     Max pages to fetch (default 1, 0 = unlimited)
   --gsi NAME        Scan a Global Secondary Index
   --consistent      Use strongly consistent read (primary index only)
@@ -195,10 +235,12 @@ Flags:
   --memory          Use in-memory database
 
 Pagination:
-  By default, a single page is fetched. Use --max-pages to fetch multiple
-  pages automatically, or use -i for interactive page-by-page control.
-  Each page reads up to 1MB from DynamoDB. With filter expressions, scanned
-  items may far exceed returned items.
+  Each DynamoDB page reads up to 1MB. With filter expressions (e.g. entity
+  type filtering), scanned items may far exceed returned items. --limit caps
+  the total returned items and may auto-paginate to collect enough matches.
+  --max-pages caps the number of API calls for cost control.
+  In -i mode, items stream to stdout as NDJSON (one JSON object per line)
+  and you are prompted between pages.
 
 Examples:
 `)
