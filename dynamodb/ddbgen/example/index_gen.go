@@ -752,6 +752,478 @@ func (q RandomEntityGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Rand
 }
 
 // =============================================================================
+// Post Index Wrapper
+// =============================================================================
+
+// PostIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type PostIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Post]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *PostIndexUtil) Definition() *index.PrimaryIndex[Post] {
+	idx.o.Do(func() { idx.pi = indices.Get[Post]() })
+	return idx.pi
+}
+
+// PostIndex is the typed wrapper for Post operations.
+var PostIndex PostIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *PostIndexUtil) PrimaryKey(id string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: id,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Post entity.
+func (idx *PostIndexUtil) PrimaryKeyFrom(e *Post) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: e.ID,
+		},
+	}
+}
+
+// GSIKeysFrom creates all GSI keys from a Post entity.
+func (idx *PostIndexUtil) GSIKeysFrom(e *Post) []table.PrimaryKey {
+	return []table.PrimaryKey{
+		{
+			Definition: idx.Definition().Secondary[0].KeyDefinition(),
+			Values: table.PrimaryKeyValues{
+				PartitionKey: "AUTHOR#" + e.Author,
+				SortKey:      e.ID,
+			},
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+func (idx *PostIndexUtil) UnsafePut(e *Post) *ddbsdk.Put {
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithDiscriminator(idx.Definition().Discriminator)
+}
+
+// Get describes the lookup of one Post by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *PostIndexUtil) Get(id string) ddbsdk.GetDef[Post] {
+	return ddbsdk.NewGet[Post](idx.Definition().Table, idx.PrimaryKey(id)).
+		WithDiscriminator(idx.Definition().Discriminator)
+}
+
+// Delete creates a Delete operation.
+func (idx *PostIndexUtil) Delete(id string) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(id))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *PostIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
+		WithDiscriminator(idx.Definition().Discriminator)
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *PostIndexUtil) EnsureExists(id string) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(id),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// ByAuthorKey creates a key for querying the ByAuthor GSI.
+func (idx *PostIndexUtil) ByAuthorKey(author string, id string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Secondary[0].KeyDefinition(),
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "AUTHOR#" + author,
+			SortKey:      id,
+		},
+	}
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// PostPrimaryQuery is a query builder for the primary index.
+type PostPrimaryQuery struct {
+	idx *PostIndexUtil
+	qd  ddbsdk.QueryDef[Post]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q PostPrimaryQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
+
+// Partition creates a query for the given partition key on the primary index.
+func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
+	return PostPrimaryQuery{
+		idx: idx,
+		qd: ddbsdk.QueryPartitionOf[Post](idx.Definition().Table, id).
+			WithDiscriminator(idx.Definition().Discriminator),
+	}
+}
+
+// -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// PostIndexEventual describes reads of Post that may miss a write made
+// just before them, at half the read cost. Get it from
+// PostIndex.EventuallyConsistent().
+type PostIndexEventual struct {
+	idx *PostIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *PostIndexUtil) EventuallyConsistent() PostIndexEventual {
+	return PostIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one Post by its key.
+func (e PostIndexEventual) Get(id string) ddbsdk.GetDef[Post] {
+	return e.idx.Get(id).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e PostIndexEventual) Partition(id string) PostPrimaryQuery {
+	q := e.idx.Partition(id)
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
+
+// -------------------------------------------------------------------------
+// PostIndexByAuthor - Query-only GSI Wrapper
+// -------------------------------------------------------------------------
+
+// PostIndexByAuthorUtil is the ByAuthor GSI of Post.
+//
+// DynamoDB can only read a GSI with eventual consistency: a query may miss a
+// write made just before it. So the queries are reached through
+// EventuallyConsistent(), which is the acknowledgment that this is fine.
+type PostIndexByAuthorUtil struct {
+	primary *PostIndexUtil
+}
+
+// PostIndexByAuthor is the query-only wrapper for the ByAuthor GSI.
+var PostIndexByAuthor = PostIndexByAuthorUtil{primary: &PostIndex}
+
+// PostIndexByAuthorEventual describes the queries on the ByAuthor GSI. Get it
+// from PostIndexByAuthor.EventuallyConsistent().
+type PostIndexByAuthorEventual struct {
+	gsi PostIndexByAuthorUtil
+}
+
+// EventuallyConsistent returns the queries on the ByAuthor GSI. They may miss
+// a write made just before them.
+func (idx PostIndexByAuthorUtil) EventuallyConsistent() PostIndexByAuthorEventual {
+	return PostIndexByAuthorEventual{gsi: idx}
+}
+
+// PostByAuthorQuery is a query builder for the ByAuthor GSI.
+type PostByAuthorQuery struct {
+	idx *PostIndexByAuthorUtil
+	qd  ddbsdk.QueryDef[Post]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q PostByAuthorQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Post] = PostByAuthorQuery{}
+
+// Partition creates a query for the given partition key on the ByAuthor GSI.
+func (e PostIndexByAuthorEventual) Partition(author string) PostByAuthorQuery {
+	return PostByAuthorQuery{
+		idx: &e.gsi,
+		qd: ddbsdk.QueryPartitionOf[Post](e.gsi.primary.Definition().Table, "AUTHOR#"+author).
+			OnIndex("ByAuthor").
+			WithEventualConsistency().
+			WithDiscriminator(e.gsi.primary.Definition().Discriminator),
+	}
+}
+
+// IdEquals adds a sort key equals condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdEquals(id string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.Equals(id))
+}
+
+// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdBeginsWith(prefix string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith(prefix))
+}
+
+// IdBetween adds a sort key between condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.Between(idStart, idEnd))
+}
+
+// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan(id))
+}
+
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual(id))
+}
+
+// IdLessThan adds a sort key < condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdLessThan(id string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan(id))
+}
+
+// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+func (q PostByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Post] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(id))
+}
+
+// =============================================================================
+// Comment Index Wrapper
+// =============================================================================
+
+// CommentIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type CommentIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Comment]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *CommentIndexUtil) Definition() *index.PrimaryIndex[Comment] {
+	idx.o.Do(func() { idx.pi = indices.Get[Comment]() })
+	return idx.pi
+}
+
+// CommentIndex is the typed wrapper for Comment operations.
+var CommentIndex CommentIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *CommentIndexUtil) PrimaryKey(id string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: id,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Comment entity.
+func (idx *CommentIndexUtil) PrimaryKeyFrom(e *Comment) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: e.ID,
+		},
+	}
+}
+
+// GSIKeysFrom creates all GSI keys from a Comment entity.
+func (idx *CommentIndexUtil) GSIKeysFrom(e *Comment) []table.PrimaryKey {
+	return []table.PrimaryKey{
+		{
+			Definition: idx.Definition().Secondary[0].KeyDefinition(),
+			Values: table.PrimaryKeyValues{
+				PartitionKey: "AUTHOR#" + e.Author,
+				SortKey:      e.ID,
+			},
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+func (idx *CommentIndexUtil) UnsafePut(e *Comment) *ddbsdk.Put {
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithDiscriminator(idx.Definition().Discriminator)
+}
+
+// Get describes the lookup of one Comment by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *CommentIndexUtil) Get(id string) ddbsdk.GetDef[Comment] {
+	return ddbsdk.NewGet[Comment](idx.Definition().Table, idx.PrimaryKey(id)).
+		WithDiscriminator(idx.Definition().Discriminator)
+}
+
+// Delete creates a Delete operation.
+func (idx *CommentIndexUtil) Delete(id string) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(id))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *CommentIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
+		WithDiscriminator(idx.Definition().Discriminator)
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *CommentIndexUtil) EnsureExists(id string) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(id),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// ByAuthorKey creates a key for querying the ByAuthor GSI.
+func (idx *CommentIndexUtil) ByAuthorKey(author string, id string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Secondary[0].KeyDefinition(),
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "AUTHOR#" + author,
+			SortKey:      id,
+		},
+	}
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// CommentPrimaryQuery is a query builder for the primary index.
+type CommentPrimaryQuery struct {
+	idx *CommentIndexUtil
+	qd  ddbsdk.QueryDef[Comment]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q CommentPrimaryQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
+
+// Partition creates a query for the given partition key on the primary index.
+func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
+	return CommentPrimaryQuery{
+		idx: idx,
+		qd: ddbsdk.QueryPartitionOf[Comment](idx.Definition().Table, id).
+			WithDiscriminator(idx.Definition().Discriminator),
+	}
+}
+
+// -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// CommentIndexEventual describes reads of Comment that may miss a write made
+// just before them, at half the read cost. Get it from
+// CommentIndex.EventuallyConsistent().
+type CommentIndexEventual struct {
+	idx *CommentIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *CommentIndexUtil) EventuallyConsistent() CommentIndexEventual {
+	return CommentIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one Comment by its key.
+func (e CommentIndexEventual) Get(id string) ddbsdk.GetDef[Comment] {
+	return e.idx.Get(id).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e CommentIndexEventual) Partition(id string) CommentPrimaryQuery {
+	q := e.idx.Partition(id)
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
+
+// -------------------------------------------------------------------------
+// CommentIndexByAuthor - Query-only GSI Wrapper
+// -------------------------------------------------------------------------
+
+// CommentIndexByAuthorUtil is the ByAuthor GSI of Comment.
+//
+// DynamoDB can only read a GSI with eventual consistency: a query may miss a
+// write made just before it. So the queries are reached through
+// EventuallyConsistent(), which is the acknowledgment that this is fine.
+type CommentIndexByAuthorUtil struct {
+	primary *CommentIndexUtil
+}
+
+// CommentIndexByAuthor is the query-only wrapper for the ByAuthor GSI.
+var CommentIndexByAuthor = CommentIndexByAuthorUtil{primary: &CommentIndex}
+
+// CommentIndexByAuthorEventual describes the queries on the ByAuthor GSI. Get it
+// from CommentIndexByAuthor.EventuallyConsistent().
+type CommentIndexByAuthorEventual struct {
+	gsi CommentIndexByAuthorUtil
+}
+
+// EventuallyConsistent returns the queries on the ByAuthor GSI. They may miss
+// a write made just before them.
+func (idx CommentIndexByAuthorUtil) EventuallyConsistent() CommentIndexByAuthorEventual {
+	return CommentIndexByAuthorEventual{gsi: idx}
+}
+
+// CommentByAuthorQuery is a query builder for the ByAuthor GSI.
+type CommentByAuthorQuery struct {
+	idx *CommentIndexByAuthorUtil
+	qd  ddbsdk.QueryDef[Comment]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q CommentByAuthorQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Comment] = CommentByAuthorQuery{}
+
+// Partition creates a query for the given partition key on the ByAuthor GSI.
+func (e CommentIndexByAuthorEventual) Partition(author string) CommentByAuthorQuery {
+	return CommentByAuthorQuery{
+		idx: &e.gsi,
+		qd: ddbsdk.QueryPartitionOf[Comment](e.gsi.primary.Definition().Table, "AUTHOR#"+author).
+			OnIndex("ByAuthor").
+			WithEventualConsistency().
+			WithDiscriminator(e.gsi.primary.Definition().Discriminator),
+	}
+}
+
+// IdEquals adds a sort key equals condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdEquals(id string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.Equals(id))
+}
+
+// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdBeginsWith(prefix string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith(prefix))
+}
+
+// IdBetween adds a sort key between condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.Between(idStart, idEnd))
+}
+
+// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan(id))
+}
+
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual(id))
+}
+
+// IdLessThan adds a sort key < condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdLessThan(id string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan(id))
+}
+
+// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+func (q CommentByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Comment] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(id))
+}
+
+// =============================================================================
 // User Index Wrapper
 // =============================================================================
 

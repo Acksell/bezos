@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -43,6 +44,19 @@ func (u *UnsafeUpdate) AddOp(op UpdateOp) *UnsafeUpdate {
 //	NewUnsafeUpdate(table, pk).RefreshTTL(time.Now().Add(24 * time.Hour))
 func (u *UnsafeUpdate) RefreshTTL(expiry time.Time) *UnsafeUpdate {
 	u.ttlExpiry = &expiry
+	return u
+}
+
+// WithDiscriminator writes the value d declares into the item, because an
+// update creates the item when it does not exist yet. The attribute is set
+// only where it is missing, and the update fails its condition on an item
+// that holds another value: an item of another entity. A nil d writes
+// nothing. Generated code sets it from the index definition.
+//
+// A nested attribute such as "meta.type" can only be set when its parent
+// map exists: DynamoDB rejects an update of a path below a missing map.
+func (u *UnsafeUpdate) WithDiscriminator(d *index.Discriminator) *UnsafeUpdate {
+	u.discriminator = d
 	return u
 }
 
@@ -102,11 +116,22 @@ func (u *UnsafeUpdate) Build() (expression2.Expression, error) {
 			u.u = op.Apply(u.u)
 		}
 	}
-	b := expression2.NewBuilder()
-	if u.c.IsSet() {
-		b = b.WithCondition(u.c)
+	up, cond := u.u, u.c
+	if d := u.discriminator; d != nil {
+		name := expression2.Name(d.Attribute)
+		up = up.Set(name, name.IfNotExists(expression2.Value(d.Equals)))
+		own := expression2.Or(name.AttributeNotExists(), discriminatorCondition(d))
+		if cond.IsSet() {
+			cond = cond.And(own)
+		} else {
+			cond = own
+		}
 	}
-	b = b.WithUpdate(u.u)
+	b := expression2.NewBuilder()
+	if cond.IsSet() {
+		b = b.WithCondition(cond)
+	}
+	b = b.WithUpdate(up)
 	e, err := b.Build()
 	if err != nil {
 		return expression2.Expression{}, fmt.Errorf("build: %w", err)

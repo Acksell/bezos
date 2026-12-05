@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -35,6 +36,11 @@ type GetDef[T any] struct {
 	// EventuallyConsistent allows the read to miss a write made just before
 	// it, at half the read cost. By default a lookup is strongly consistent.
 	EventuallyConsistent bool
+
+	// Discriminator, when set, is checked on the item found: [Client.Get]
+	// returns [ErrOtherEntity] for an item that does not hold its value.
+	// Generated code sets it from the index definition.
+	Discriminator *index.Discriminator
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -57,6 +63,13 @@ func (d GetDef[T]) WithEventualConsistency() GetDef[T] {
 	return d
 }
 
+// WithDiscriminator makes [Client.Get] check that the item found holds the
+// value d declares. A nil d checks nothing. Returns a new GetDef.
+func (d GetDef[T]) WithDiscriminator(disc *index.Discriminator) GetDef[T] {
+	d.Discriminator = disc
+	return d
+}
+
 // Request returns the lookup as a raw [GetItemRequest], for the calls that
 // read several items of different types: [Client.GetItemsBatch] and
 // [Client.GetItemsTx].
@@ -72,8 +85,16 @@ func (d GetDef[T]) Request() GetItemRequest {
 // Get retrieves a single item and decodes it into T. It returns nil if the
 // item does not exist.
 func (c *Client) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
-	item, err := c.GetItem(ctx, def.Request())
+	req := def.Request()
+	if def.Discriminator != nil && len(req.Projection) > 0 {
+		// The check needs the attribute, whatever the caller projects.
+		req.Projection = append(req.Projection[:len(req.Projection):len(req.Projection)], def.Discriminator.Attribute)
+	}
+	item, err := c.GetItem(ctx, req)
 	if err != nil || item == nil {
+		return nil, err
+	}
+	if err := checkDiscriminator(item, def.Discriminator); err != nil {
 		return nil, err
 	}
 	v, err := decodeItem[T](item)

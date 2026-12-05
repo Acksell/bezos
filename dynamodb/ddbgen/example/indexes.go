@@ -156,3 +156,49 @@ var _ = indices.Add(index.PrimaryIndex[RandomEntity]{
 		},
 	},
 })
+
+// FeedTable holds posts and comments under nothing but their ID, as many
+// single-table designs do. Their keys can coincide, so each entity declares
+// a discriminator: an attribute whose value tells its items apart. The SDK
+// writes it on every put, and typed reads check it.
+var FeedTable = table.TableDefinition{
+	Name: "feed",
+	KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+	},
+	GSIs: []table.GSIDefinition{
+		{
+			Name: "ByAuthor",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			},
+		},
+	},
+}
+
+var _ = indices.Add(index.PrimaryIndex[Post]{
+	Table:        FeedTable,
+	PartitionKey: val.Fmt("{id}"),
+	Secondary: []index.SecondaryIndex{
+		{
+			GSI:       FeedTable.GSIs[0],
+			Partition: val.Fmt("AUTHOR#{author}"),
+			Sort:      val.Fmt("{id}").Ptr(),
+		},
+	},
+	Discriminator: &index.Discriminator{Attribute: "type", Equals: "post"},
+})
+
+var _ = indices.Add(index.PrimaryIndex[Comment]{
+	Table:        FeedTable,
+	PartitionKey: val.Fmt("{id}"),
+	Secondary: []index.SecondaryIndex{
+		{
+			GSI:       FeedTable.GSIs[0],
+			Partition: val.Fmt("AUTHOR#{author}"),
+			Sort:      val.Fmt("{id}").Ptr(),
+		},
+	},
+	Discriminator: &index.Discriminator{Attribute: "type", Equals: "comment"},
+})

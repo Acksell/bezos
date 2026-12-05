@@ -72,6 +72,68 @@ func TestPrimaryIndex_Validate(t *testing.T) {
 	}
 }
 
+func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
+	tbl := table.TableDefinition{
+		Name: "TestTable",
+		KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		},
+		GSIs: []table.GSIDefinition{{
+			Name: "GSI1",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			},
+		}},
+	}
+	tests := []struct {
+		name    string
+		d       Discriminator
+		wantErr bool
+	}{
+		{"string", Discriminator{Attribute: "type", Equals: "order"}, false},
+		{"integer", Discriminator{Attribute: "type", Equals: 3}, false},
+		{"nested path", Discriminator{Attribute: "meta.type", Equals: "order"}, false},
+		{"no attribute", Discriminator{Equals: "order"}, true},
+		{"empty path component", Discriminator{Attribute: "meta..type", Equals: "order"}, true},
+		{"no value", Discriminator{Attribute: "type"}, true},
+		{"empty string", Discriminator{Attribute: "type", Equals: ""}, true},
+		{"float", Discriminator{Attribute: "type", Equals: 1.5}, true},
+		{"bool", Discriminator{Attribute: "type", Equals: true}, true},
+		{"table key", Discriminator{Attribute: "pk", Equals: "order"}, true},
+		{"GSI key", Discriminator{Attribute: "gsi1sk", Equals: "order"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			idx := PrimaryIndex[TestEntity]{
+				Table:         tbl,
+				PartitionKey:  val.Fmt("{id}"),
+				Discriminator: &tt.d,
+			}
+			err := idx.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestDiscriminator_Same(t *testing.T) {
+	a := Discriminator{Attribute: "type", Equals: "1"}
+	if a.Same(Discriminator{Attribute: "type", Equals: 1}) {
+		t.Error("the string \"1\" and the number 1 are different values")
+	}
+	if !a.Same(Discriminator{Attribute: "type", Equals: "1"}) {
+		t.Error("equal discriminators should be the same")
+	}
+	if a.Same(Discriminator{Attribute: "kind", Equals: "1"}) {
+		t.Error("different attributes are not the same")
+	}
+	if !(Discriminator{Attribute: "type", Equals: int64(7)}).Same(Discriminator{Attribute: "type", Equals: uint8(7)}) {
+		t.Error("the same number of different Go types should be the same")
+	}
+}
+
 func TestPrimaryIndex_TableName(t *testing.T) {
 	idx := PrimaryIndex[TestEntity]{
 		Table: table.TableDefinition{Name: "MyTable"},

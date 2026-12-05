@@ -180,6 +180,8 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 		EntityType:   idx.EntityType,
 		PartitionKey: pkData,
 		IsVersioned:  idx.IsVersioned,
+
+		HasDiscriminator: idx.Discriminator != nil,
 	}
 
 	if idx.SortKey != nil && !idx.SortKey.IsZero() {

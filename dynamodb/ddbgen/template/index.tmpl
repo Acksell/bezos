@@ -74,9 +74,9 @@ func (idx *{{$idx.Name}}IndexUtil) GSIKeysFrom(e *{{$idx.EntityType}}) []table.P
 // UnsafePut creates a Put operation without optimistic locking.
 func (idx *{{$idx.Name}}IndexUtil) UnsafePut(e *{{$idx.EntityType}}) *ddbsdk.Put {
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}
 	{{- else}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}
 	{{- end}}
 }
 {{if $idx.IsVersioned}}
@@ -85,9 +85,9 @@ func (idx *{{$idx.Name}}IndexUtil) UnsafePut(e *{{$idx.EntityType}}) *ddbsdk.Put
 // If old is non-nil, fails unless the existing item's version matches old's version.
 func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx.EntityType}}) *ddbsdk.PutWithCondition {
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...)
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}
 	{{- else}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new)
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}
 	{{- end}}
 }
 {{end}}
@@ -95,7 +95,8 @@ func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx
 // Get describes the lookup of one {{resultType $idx}} by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *{{$idx.Name}}IndexUtil) Get({{allParams $idx}}) ddbsdk.GetDef[{{resultType $idx}}] {
-	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}}))
+	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{if $idx.HasDiscriminator}}.
+		WithDiscriminator(idx.Definition().Discriminator){{end}}
 }
 
 // Delete creates a Delete operation.
@@ -105,7 +106,8 @@ func (idx *{{$idx.Name}}IndexUtil) Delete({{allParams $idx}}) *ddbsdk.Delete {
 
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *{{$idx.Name}}IndexUtil) UnsafeUpdate({{allParams $idx}}) *ddbsdk.UnsafeUpdate {
-	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}}))
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{if $idx.HasDiscriminator}}.
+		WithDiscriminator(idx.Definition().Discriminator){{end}}
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -158,7 +160,8 @@ func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$
 	return {{$idx.Name}}PrimaryQuery{
 		idx: idx,
 		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
-			WithSKCondition({{.}}){{end}},
+			WithSKCondition({{.}}){{end}}{{if $idx.HasDiscriminator}}.
+			WithDiscriminator(idx.Definition().Discriminator){{end}},
 	}
 }
 {{if and $idx.HasSortKey (not $idx.SortKey.IsConstant)}}
@@ -279,7 +282,8 @@ func (e {{$idx.Name}}Index{{$gsi.Name}}Eventual) Partition({{pkParams $gsi.Parti
 		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](e.gsi.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
 			OnIndex("{{$gsi.Name}}").
 			WithEventualConsistency(){{with entityCondition $gsi.SortKey}}.
-			WithSKCondition({{.}}){{end}},
+			WithSKCondition({{.}}){{end}}{{if $idx.HasDiscriminator}}.
+			WithDiscriminator(e.gsi.primary.Definition().Discriminator){{end}},
 	}
 }
 {{if and $gsi.HasSortKey (not $gsi.SortKey.IsConstant)}}

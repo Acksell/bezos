@@ -8,6 +8,8 @@ import (
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
 	"github.com/acksell/bezos/dynamodb/ddbsdk/ddbtest"
 	"github.com/acksell/bezos/dynamodb/table"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // stranger is some other entity that lives in the partition of a tenant's
@@ -198,4 +200,136 @@ func TestBatchRefusesMixedConsistencyOnOneTable(t *testing.T) {
 	if err != nil || len(items) != 2 {
 		t.Fatalf("got %d items, %v, want 2", len(items), err)
 	}
+}
+
+func seedFeed(t *testing.T) *ddbsdk.Client {
+	t.Helper()
+	db := ddbtest.NewMemoryClient(FeedTable)
+	batch := db.NewWriteBatch(ddbsdk.WithMaxRetries(1))
+	batch.AddAction(
+		PostIndex.UnsafePut(&Post{ID: "p1", Author: "ann", Title: "Hello"}),
+		PostIndex.UnsafePut(&Post{ID: "p2", Author: "ann", Title: "Again"}),
+		CommentIndex.UnsafePut(&Comment{ID: "c1", Author: "ann", Text: "Nice"}),
+		CommentIndex.UnsafePut(&Comment{ID: "c2", Author: "bob", Text: "Agreed"}),
+	)
+	if err := batch.ExecAll(context.Background()); err != nil {
+		t.Fatalf("seeding failed: %v", err)
+	}
+	return db
+}
+
+func TestPutWritesTheDiscriminator(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	post, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: FeedTable, Key: PostIndex.PrimaryKey("p1")})
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	if got := post["type"]; !isString(got, "post") {
+		t.Fatalf("stored post has type %#v, want \"post\"", got)
+	}
+
+	comment, err := db.Get(ctx, CommentIndex.Get("c1"))
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if comment == nil || comment.Type != "comment" {
+		t.Fatalf("got %+v, want a comment whose Type was filled in", comment)
+	}
+
+	err = db.PutItem(ctx, CommentIndex.UnsafePut(&Comment{ID: "c3", Type: "post"}))
+	if !errors.Is(err, ddbsdk.ErrDiscriminatorMismatch) {
+		t.Fatalf("put of a comment holding type \"post\": got %v, want ErrDiscriminatorMismatch", err)
+	}
+}
+
+func TestGetOfAnotherEntityFails(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	post, err := db.Get(ctx, PostIndex.Get("c1"))
+	if !errors.Is(err, ddbsdk.ErrOtherEntity) {
+		t.Fatalf("Get of a comment as a post: got %+v, %v, want ErrOtherEntity", post, err)
+	}
+
+	// The check needs the discriminator even when the caller projects
+	// other attributes only.
+	_, err = db.Get(ctx, PostIndex.Get("c1").Project("title"))
+	if !errors.Is(err, ddbsdk.ErrOtherEntity) {
+		t.Fatalf("projected Get of a comment as a post: got %v, want ErrOtherEntity", err)
+	}
+	found, err := db.Get(ctx, PostIndex.Get("p1").Project("title"))
+	if err != nil || found == nil || found.Title != "Hello" {
+		t.Fatalf("projected Get of a post: got %+v, %v", found, err)
+	}
+}
+
+func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	posts, err := db.NewQuery(PostIndexByAuthor.EventuallyConsistent().Partition("ann")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	var titles []string
+	for _, p := range posts.Items {
+		titles = append(titles, p.Title)
+	}
+	if len(titles) != 2 || titles[0] != "Hello" || titles[1] != "Again" {
+		t.Fatalf("got posts %q, want [Hello Again] and no comment", titles)
+	}
+
+	comments, err := db.NewQuery(CommentIndexByAuthor.EventuallyConsistent().Partition("ann")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(comments.Items) != 1 || comments.Items[0].Text != "Nice" {
+		t.Fatalf("got comments %+v, want only Nice", comments.Items)
+	}
+
+	// A filter of the caller's own applies on top of the discriminator.
+	again, err := db.NewQuery(PostIndexByAuthor.EventuallyConsistent().Partition("ann")).
+		Filter(expression.Name("title").Equal(expression.Value("Again"))).QueryAll(ctx)
+	if err != nil || len(again.Items) != 1 || again.Items[0].ID != "p2" {
+		t.Fatalf("filtered query: got %+v, %v, want only p2", again, err)
+	}
+
+	raw, err := db.NewQuery(ddbsdk.QueryPartition(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor").WithEventualConsistency()).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("raw query failed: %v", err)
+	}
+	if len(raw.Items) != 3 {
+		t.Fatalf("raw query returned %d items, want all 3 of ann", len(raw.Items))
+	}
+}
+
+func TestUpdateWritesTheDiscriminator(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	// An update of a post that does not exist creates it, as a post.
+	if err := db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New"))); err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	post, err := db.Get(ctx, PostIndex.Get("p9"))
+	if err != nil || post == nil || post.Title != "New" {
+		t.Fatalf("got %+v, %v, want the post created by the update", post, err)
+	}
+
+	// An update of a comment through the index of posts is refused.
+	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("c1").AddOp(ddbsdk.SetFieldOp("title", "Hijacked")))
+	if err == nil {
+		t.Fatal("update of a comment as a post succeeded")
+	}
+	comment, err := db.Get(ctx, CommentIndex.Get("c1"))
+	if err != nil || comment == nil || comment.Text != "Nice" {
+		t.Fatalf("comment changed: %+v, %v", comment, err)
+	}
+}
+
+func isString(v types.AttributeValue, want string) bool {
+	s, ok := v.(*types.AttributeValueMemberS)
+	return ok && s.Value == want
 }
