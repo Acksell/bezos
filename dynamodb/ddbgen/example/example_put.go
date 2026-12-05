@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
 )
 
