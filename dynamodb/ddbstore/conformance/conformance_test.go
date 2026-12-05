@@ -103,9 +103,6 @@ var storeKnownGaps = []knownGap{
 		"Query/filter_reports_count_and_scanned_count",
 		"Scan/scan_filter_and_index",
 	}},
-	{"a key condition must name the partition key first", []string{
-		"Query/key_condition_can_name_the_sort_key_first",
-	}},
 	{"Limit is applied after the filter instead of before it", []string{
 		"Query/limit_counts_items_before_the_filter",
 	}},

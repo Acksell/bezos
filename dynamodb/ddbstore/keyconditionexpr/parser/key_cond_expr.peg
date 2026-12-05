@@ -54,11 +54,11 @@ KeyConditionExpression
         return fromPKSK(pk, nil, c.paramsFromStore().TableKeys)
     }
 
+// Whether the attribute really is the partition key is checked once the
+// whole expression has matched, in fromPKSK. Checking it here would fail
+// "sk = :sk AND pk = :pk" before the parser gets to try the other order.
 PKCondition
-  = eq:EqualsCondition {
-        equal := astutil.CastTo[*rawEqualCondition](eq)
-        return equal.toPKCond(c.paramsFromStore().TableKeys)
-    }
+  = EqualsCondition
 
 EqualsCondition
   = '(' _ '(' _ expr:EqualsConditionNoParens _ ')' _ ')' {
