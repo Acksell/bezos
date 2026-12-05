@@ -191,7 +191,7 @@ import (
 var schemaYAML []byte
 
 // Schema contains the DynamoDB table and entity definitions for this package.
-// Pass this to ddbui.NewServer to enable schema-aware debugging UI.
+// Tools can use it to introspect the tables, entities and key patterns.
 var Schema schema.Schema
 
 func init() {
