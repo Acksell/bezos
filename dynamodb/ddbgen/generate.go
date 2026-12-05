@@ -73,6 +73,10 @@ func Generate(opts GenerateOptions) error {
 		indexInfos = append(indexInfos, info)
 	}
 
+	if err := checkKeyOverlaps(indexInfos); err != nil {
+		return err
+	}
+
 	// Generate code.
 	code, err := generateCode(opts.PackageName, indexInfos)
 	if err != nil {
@@ -101,6 +105,12 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	entityType := entry.EntityType
 	entityName := entityType.Name()
 
+	if v, ok := entry.Index.(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return indexInfo{}, err
+		}
+	}
+
 	// Extract PrimaryIndex fields via reflection.
 	rv := reflect.ValueOf(entry.Index)
 	if rv.Kind() == reflect.Ptr {
@@ -111,6 +121,8 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	pkField := rv.FieldByName("PartitionKey")
 	skField := rv.FieldByName("SortKey")
 	secondaryField := rv.FieldByName("Secondary")
+	discriminator, _ := rv.FieldByName("Discriminator").Interface().(*index.Discriminator)
+	allowAmbiguousKeys := rv.FieldByName("AllowAmbiguousKeys").Bool()
 
 	tbl, ok := tableField.Interface().(table.TableDefinition)
 	if !ok {
@@ -167,6 +179,10 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
+	if err := checkDiscriminatorField(discriminator, entityType); err != nil {
+		return indexInfo{}, err
+	}
+
 	// Check if entity implements VersionedDynamoEntity.
 	isVersioned := false
 	zeroVal := reflect.New(entityType).Interface()
@@ -185,7 +201,37 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		GSIs:         gsis,
 		IsVersioned:  isVersioned,
 		Fields:       fields,
+
+		Discriminator:      discriminator,
+		AllowAmbiguousKeys: allowAmbiguousKeys,
 	}, nil
+}
+
+// checkDiscriminatorField checks that an entity field stored in the
+// discriminator attribute, if the entity has one, can hold its value. The
+// entity needs no such field: the SDK writes the value itself.
+func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) error {
+	if d == nil || entityType.Kind() != reflect.Struct || len(d.Path()) != 1 {
+		return nil
+	}
+	for i := 0; i < entityType.NumField(); i++ {
+		f := entityType.Field(i)
+		tag := f.Tag.Get("dynamodbav")
+		if commaIdx := strings.IndexByte(tag, ','); commaIdx != -1 {
+			tag = tag[:commaIdx]
+		}
+		if tag != d.Attribute {
+			continue
+		}
+		k := f.Type.Kind()
+		isString := k == reflect.String
+		isInt := k >= reflect.Int && k <= reflect.Uint64
+		if d.IsNumber() && !isInt || !d.IsNumber() && !isString {
+			return fmt.Errorf("discriminator %q = %v cannot be stored in field %s of type %s",
+				d.Attribute, d.Equals, f.Name, f.Type)
+		}
+	}
+	return nil
 }
 
 // reflectTypeString returns a string representation of a reflect.Type.
