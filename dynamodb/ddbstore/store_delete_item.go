@@ -13,6 +13,8 @@ func (s *Store) DeleteItem(ctx context.Context, params *dynamodb.DeleteItemInput
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.Expected != nil, "Expected", "ConditionExpression"),
 		errLegacyParameter(params.ConditionalOperator != "", "ConditionalOperator", "ConditionExpression"),
@@ -23,6 +25,9 @@ func (s *Store) DeleteItem(ctx context.Context, params *dynamodb.DeleteItemInput
 	case "", types.ReturnValueNone, types.ReturnValueAllOld:
 	default:
 		return nil, validationErrorf("ReturnValues can only be ALL_OLD or NONE")
+	}
+	if err := checkReturnOnFailure(params.ReturnValuesOnConditionCheckFailure); err != nil {
+		return nil, err
 	}
 
 	tabl, err := s.getTable(params.TableName)

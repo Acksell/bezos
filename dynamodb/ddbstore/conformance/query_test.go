@@ -135,6 +135,31 @@ var queryCases = append([]testCase{
 		q.ExpressionAttributeValues[":sk"] = S("b")
 		require.Equal(t, []string{"b"}, strs(e.queryAll(t, q), "sk"))
 	}},
+	{"begins_with_on_a_binary_sort_key", func(t *testing.T, e *env) {
+		table := e.table(tableBinary)
+		for _, sk := range [][]byte{{1}, {1, 0}, {1, 0xff}, {2}, {0xff, 1}} {
+			e.put(t, table, item{"pk": S(e.pk(t)), "sk": B(sk...)})
+		}
+		prefixed := func(prefix ...byte) [][]byte {
+			q := e.partition(t, tableBinary)
+			q.KeyConditionExpression = aws.String("pk = :pk AND begins_with(sk, :p)")
+			q.ExpressionAttributeValues[":p"] = B(prefix...)
+			var sks [][]byte
+			for _, it := range e.queryAll(t, q) {
+				sks = append(sks, it["sk"].(*types.AttributeValueMemberB).Value)
+			}
+			return sks
+		}
+		require.Equal(t, [][]byte{{1}, {1, 0}, {1, 0xff}}, prefixed(1))
+		require.Equal(t, [][]byte{{0xff, 1}}, prefixed(0xff))
+		require.Empty(t, prefixed(3))
+
+		q := e.partition(t, tableBinary)
+		q.KeyConditionExpression = aws.String("pk = :pk AND begins_with(sk, :p)")
+		q.ExpressionAttributeValues[":p"] = S("a")
+		_, err := e.db.Query(ctx(t), q)
+		requireErrCode(t, err, codeValidation)
+	}},
 	{"empty_partition_returns_nothing", func(t *testing.T, e *env) {
 		out, err := e.db.Query(ctx(t), e.partition(t, tableMain))
 		require.NoError(t, err)

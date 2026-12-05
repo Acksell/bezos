@@ -15,6 +15,8 @@ func (s *Store) Query(ctx context.Context, params *dynamodb.QueryInput, optFns .
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.KeyConditions != nil, "KeyConditions", "KeyConditionExpression"),
 		errLegacyParameter(params.QueryFilter != nil, "QueryFilter", "FilterExpression"),
@@ -93,7 +95,7 @@ func (s *Store) Query(ctx context.Context, params *dynamodb.QueryInput, optFns .
 		ScannedCount:     result.scanned,
 		LastEvaluatedKey: result.lastKey,
 	}
-	out.Items, err = selectItems(params.Select, params.ProjectionExpression, params.ExpressionAttributeNames, result.items)
+	out.Items, err = selectItems(params.Select, read.gsi != nil, params.ProjectionExpression, params.ExpressionAttributeNames, result.items)
 	if err != nil {
 		return nil, err
 	}
@@ -154,10 +156,14 @@ func sortKeyRange(cond *ast.SortKeyCondition, def keyDef) (componentRange, error
 		}
 	case cond.BeginsWith != nil:
 		prefix := cond.BeginsWith.Prefix.GetValue()
-		if def.Kind != keyKindS || prefix.Type != ast.STRING {
-			return r, validationErrorf("Invalid KeyConditionExpression: begins_with needs a string sort key and a string prefix")
+		switch {
+		case def.Kind == keyKindS && prefix.Type == ast.STRING:
+			r.prefix = append([]byte{keyTypeString}, escapeBytes([]byte(prefix.Value.(string)))...)
+		case def.Kind == keyKindB && prefix.Type == ast.BINARY:
+			r.prefix = append([]byte{keyTypeBinary}, escapeBytes(prefix.Value.([]byte))...)
+		default:
+			return r, validationErrorf("Invalid KeyConditionExpression: begins_with needs a string or binary sort key and a prefix of the same type")
 		}
-		r.prefix = append([]byte{keyTypeString}, escapeBytes([]byte(prefix.Value.(string)))...)
 	}
 	return r, nil
 }

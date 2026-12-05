@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/dgraph-io/badger/v4"
 )
 
@@ -12,11 +13,21 @@ func (s *Store) UpdateItem(ctx context.Context, params *dynamodb.UpdateItemInput
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.AttributeUpdates != nil, "AttributeUpdates", "UpdateExpression"),
 		errLegacyParameter(params.Expected != nil, "Expected", "ConditionExpression"),
 		errLegacyParameter(params.ConditionalOperator != "", "ConditionalOperator", "ConditionExpression"),
 	); err != nil {
+		return nil, err
+	}
+	switch params.ReturnValues {
+	case "", types.ReturnValueNone, types.ReturnValueAllOld, types.ReturnValueUpdatedOld, types.ReturnValueAllNew, types.ReturnValueUpdatedNew:
+	default:
+		return nil, validationErrorf("ReturnValues must be one of NONE, ALL_OLD, UPDATED_OLD, ALL_NEW or UPDATED_NEW")
+	}
+	if err := checkReturnOnFailure(params.ReturnValuesOnConditionCheckFailure); err != nil {
 		return nil, err
 	}
 	tabl, err := s.getTable(params.TableName)

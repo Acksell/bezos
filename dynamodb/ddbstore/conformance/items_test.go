@@ -108,6 +108,20 @@ var itemCases = []testCase{
 		require.NoError(t, err)
 		requireItem(t, merge(key, item{"v": N("1")}), e.get(t, e.table(tableMain), key))
 	}},
+	{"update_attribute_name_with_a_dot_is_not_a_path", func(t *testing.T, e *env) {
+		key := item{"pk": S(e.pk(t)), "sk": S("a")}
+		e.put(t, e.table(tableMain), merge(key, item{"m": M(item{"a": N("1")})}))
+		// #dotted names the top-level attribute "m.a", which does not
+		// overlap with the path m.a into the map.
+		_, err := e.db.UpdateItem(ctx(t), &dynamodb.UpdateItemInput{
+			TableName: e.table(tableMain), Key: key,
+			UpdateExpression:          aws.String("SET #dotted = :top, m.a = :nested"),
+			ExpressionAttributeNames:  map[string]string{"#dotted": "m.a"},
+			ExpressionAttributeValues: item{":top": S("top"), ":nested": N("2")},
+		})
+		require.NoError(t, err)
+		requireItem(t, merge(key, item{"m.a": S("top"), "m": M(item{"a": N("2")})}), e.get(t, e.table(tableMain), key))
+	}},
 	{"update_set_remove_add_delete", func(t *testing.T, e *env) {
 		key := item{"pk": S(e.pk(t)), "sk": S("a")}
 		e.put(t, e.table(tableMain), merge(key, item{
