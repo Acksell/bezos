@@ -500,7 +500,11 @@ func sizeOf(v AttributeValue) (int, bool) {
 	case STRING:
 		// DynamoDB counts UTF-16 code units: a character outside the
 		// basic plane, such as an emoji, counts as two.
-		return len(utf16.Encode([]rune(v.Value.(string)))), true
+		size := 0
+		for _, r := range v.Value.(string) {
+			size += utf16.RuneLen(r)
+		}
+		return size, true
 	case BINARY:
 		return len(v.Value.([]byte)), true
 	case STRING_SET, NUMBER_SET:

@@ -178,6 +178,7 @@ func (n *touched) extract(av types.AttributeValue) types.AttributeValue {
 		}
 		sort.Ints(indexes)
 		var out []types.AttributeValue
+		// TODO(ai-review): UPDATED_NEW reads list indexes from the updated list, which a REMOVE in the same update has shifted https://github.com/Acksell/bezos/pull/10#discussion_r4812375084
 		for _, i := range indexes {
 			if i < 0 || i >= len(v.Value) {
 				continue

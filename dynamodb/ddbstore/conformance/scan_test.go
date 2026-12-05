@@ -74,7 +74,7 @@ var scanCases = []testCase{
 		if len(out.LastEvaluatedKey) == 0 {
 			return
 		}
-		require.Equal(t, []string{"pk"}, keyNames(out.LastEvaluatedKey))
+		requireItem(t, out.Items[len(out.Items)-1], out.LastEvaluatedKey)
 		scan.ExclusiveStartKey = out.LastEvaluatedKey
 		out, err = e.db.Scan(ctx(t), scan)
 		require.NoError(t, err)
