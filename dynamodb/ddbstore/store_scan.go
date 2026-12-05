@@ -36,6 +36,14 @@ func (s *Store) Scan(ctx context.Context, params *dynamodb.ScanInput, optFns ...
 	if err != nil {
 		return nil, err
 	}
+	var use placeholderUse
+	use.addCondition(read.filter)
+	if err := use.addProjection(params.ProjectionExpression); err != nil {
+		return nil, err
+	}
+	if err := use.check(params.ExpressionAttributeNames, params.ExpressionAttributeValues); err != nil {
+		return nil, err
+	}
 	read.startKey = params.ExclusiveStartKey
 	read.limit = params.Limit
 	read.segment, read.totalSegments = params.Segment, params.TotalSegments

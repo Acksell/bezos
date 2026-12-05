@@ -71,6 +71,15 @@ func (s *Store) Query(ctx context.Context, params *dynamodb.QueryInput, optFns .
 			}
 		}
 	}
+	var use placeholderUse
+	use.add(keyconditionexpr.Placeholders(keyCond))
+	use.addCondition(read.filter)
+	if err := use.addProjection(params.ProjectionExpression); err != nil {
+		return nil, err
+	}
+	if err := use.check(params.ExpressionAttributeNames, params.ExpressionAttributeValues); err != nil {
+		return nil, err
+	}
 	read.backward = params.ScanIndexForward != nil && !*params.ScanIndexForward
 	read.startKey = params.ExclusiveStartKey
 	read.limit = params.Limit

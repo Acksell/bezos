@@ -34,6 +34,13 @@ func (s *Store) getItem(txn *badger.Txn, tableName *string, key map[string]types
 	if err != nil {
 		return nil, err
 	}
+	var use placeholderUse
+	if err := use.addProjection(projection); err != nil {
+		return nil, err
+	}
+	if err := use.check(names, nil); err != nil {
+		return nil, err
+	}
 	if key == nil {
 		return nil, validationErrorf("Key is required")
 	}

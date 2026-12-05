@@ -26,6 +26,19 @@ func Parse(expr string) (*ast.ProjectionExpression, error) {
 	return parser.ParseExpr(expr)
 }
 
+// Placeholders returns the expression attribute names (#name) a projection
+// expression uses.
+func Placeholders(expr *ast.ProjectionExpression) (names []string) {
+	for _, path := range expr.Paths {
+		for _, part := range path.Parts {
+			if part.Identifier != nil && part.Identifier.NameExpression != nil {
+				names = append(names, part.Identifier.NameExpression.Alias)
+			}
+		}
+	}
+	return names
+}
+
 // ApplyInput contains the expression attribute names for resolving aliases.
 type ApplyInput struct {
 	ExpressionNames map[string]string
