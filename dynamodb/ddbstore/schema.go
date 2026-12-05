@@ -148,6 +148,9 @@ func newTableSchema(params *dynamodb.CreateTableInput) (*tableSchema, error) {
 		default:
 			return nil, fmt.Errorf("unsupported attribute type: %s", ad.AttributeType)
 		}
+		if prev, ok := attrTypes[*ad.AttributeName]; ok && prev != ad.AttributeType {
+			return nil, fmt.Errorf("attribute %q is defined with conflicting types %s and %s", *ad.AttributeName, prev, ad.AttributeType)
+		}
 		attrTypes[*ad.AttributeName] = ad.AttributeType
 	}
 
@@ -166,6 +169,9 @@ func newTableSchema(params *dynamodb.CreateTableInput) (*tableSchema, error) {
 	for _, gsi := range params.GlobalSecondaryIndexes {
 		if gsi.IndexName == nil {
 			continue
+		}
+		if _, exists := schema.gsis[*gsi.IndexName]; exists {
+			return nil, fmt.Errorf("duplicate index name: %s", *gsi.IndexName)
 		}
 		gsiKeyDefs, err := parseKeySchema(gsi.KeySchema, attrTypes)
 		if err != nil {

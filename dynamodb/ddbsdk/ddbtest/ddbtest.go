@@ -13,27 +13,31 @@ import (
 )
 
 // NewMemoryClient returns a client backed by an in-memory DynamoDB holding
-// the given tables. The data is gone when the process exits.
+// the given tables. The data lives until the process exits.
 //
 // It panics if the tables cannot be created, which makes it convenient to
 // call from test setup.
 func NewMemoryClient(defs ...table.TableDefinition) *ddbsdk.Client {
-	return newClient(ddbstore.StoreOptions{InMemory: true}, defs)
+	return ddbsdk.NewClient(mustOpen(ddbstore.StoreOptions{InMemory: true}, defs))
 }
 
 // NewDiskClient returns a client backed by a DynamoDB stored on disk at
 // path, holding the given tables. Items survive restarts; pass the same
 // table definitions each time the store is opened.
 //
+// Call closeStore when done. It flushes and releases the store, which holds
+// a lock on path: the same path cannot be opened again until it is closed.
+//
 // It panics if the store cannot be opened or the tables cannot be created.
-func NewDiskClient(path string, defs ...table.TableDefinition) *ddbsdk.Client {
-	return newClient(ddbstore.StoreOptions{Path: path}, defs)
+func NewDiskClient(path string, defs ...table.TableDefinition) (db *ddbsdk.Client, closeStore func() error) {
+	store := mustOpen(ddbstore.StoreOptions{Path: path}, defs)
+	return ddbsdk.NewClient(store), store.Close
 }
 
-func newClient(opts ddbstore.StoreOptions, defs []table.TableDefinition) *ddbsdk.Client {
+func mustOpen(opts ddbstore.StoreOptions, defs []table.TableDefinition) *ddbstore.Store {
 	store, err := ddbstore.New(opts, table.CreateTableInputs(defs...)...)
 	if err != nil {
 		panic(err)
 	}
-	return ddbsdk.NewClient(store)
+	return store
 }
