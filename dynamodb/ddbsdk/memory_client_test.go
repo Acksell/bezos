@@ -11,6 +11,9 @@ import (
 var _ ddbiface.Client = (*ddbstore.Store)(nil)
 
 // NewMemoryClient returns a Client backed by an in-memory DynamoDB.
+//
+// Users get the same thing from the ddbtest package. These tests cannot
+// import it, because ddbtest imports ddbsdk and that would be a cycle.
 func NewMemoryClient(defs ...table.TableDefinition) *Client {
 	store, err := ddbstore.New(ddbstore.StoreOptions{InMemory: true}, table.CreateTableInputs(defs...)...)
 	if err != nil {
