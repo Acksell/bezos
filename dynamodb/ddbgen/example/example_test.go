@@ -73,7 +73,7 @@ func TestQueryReturnsEntities(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	res, err := db.NewQuery(OrderIndex.QueryPartition("t1").OrderIDBeginsWith("2026")).QueryAll(ctx)
+	res, err := db.NewQuery(OrderIndex.Partition("t1").OrderIDBeginsWith("2026")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestQueryReturnsEntities(t *testing.T) {
 		t.Fatalf("got %+v, want the two orders of 2026", orders)
 	}
 
-	page, err := db.NewQuery(OrderIndex.QueryPartition("t1")).Descending().PageSize(1).Next(ctx)
+	page, err := db.NewQuery(OrderIndex.Partition("t1")).Descending().PageSize(1).Next(ctx)
 	if err != nil {
 		t.Fatalf("paged query failed: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestQueryOfAPartitionLeavesOtherEntitiesOut(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	res, err := db.NewQuery(OrderIndex.QueryPartition("t1")).QueryAll(ctx)
+	res, err := db.NewQuery(OrderIndex.Partition("t1")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestQueryOnAGlobalSecondaryIndexReturnsEntities(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	res, err := db.NewQuery(UserIndexGSI1.QueryPartition("ninja@example.com")).QueryAll(ctx)
+	res, err := db.NewQuery(UserIndexGSI1.Partition("ninja@example.com")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}

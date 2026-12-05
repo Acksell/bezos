@@ -101,11 +101,11 @@ func (q OrderPrimaryQuery) Build() ddbsdk.QueryDef[Order] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
+// Partition creates a query for the given partition key on the primary index.
 //
 // The query is limited to the sort keys of Order, so that other
 // entities stored in the same partition are not returned.
-func (idx *OrderIndexUtil) QueryPartition(tenantID string) OrderPrimaryQuery {
+func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Order](idx.Definition().Table, "TENANT#"+tenantID).
@@ -235,11 +235,11 @@ func (q MessagePrimaryQuery) Build() ddbsdk.QueryDef[Message] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
+// Partition creates a query for the given partition key on the primary index.
 //
 // The query is limited to the sort keys of Message, so that other
 // entities stored in the same partition are not returned.
-func (idx *MessageIndexUtil) QueryPartition(chatID string) MessagePrimaryQuery {
+func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Message](idx.Definition().Table, "CHAT#"+chatID).
@@ -369,11 +369,11 @@ func (q EventPrimaryQuery) Build() ddbsdk.QueryDef[Event] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
+// Partition creates a query for the given partition key on the primary index.
 //
 // The query is limited to the sort keys of Event, so that other
 // entities stored in the same partition are not returned.
-func (idx *EventIndexUtil) QueryPartition(eventID string) EventPrimaryQuery {
+func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	return EventPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Event](idx.Definition().Table, "EVENT#"+eventID).
@@ -527,11 +527,11 @@ func (q RandomEntityPrimaryQuery) Build() ddbsdk.QueryDef[RandomEntity] { return
 
 var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
+// Partition creates a query for the given partition key on the primary index.
 //
 // The query is limited to the sort keys of RandomEntity, so that other
 // entities stored in the same partition are not returned.
-func (idx *RandomEntityIndexUtil) QueryPartition() RandomEntityPrimaryQuery {
+func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.Definition().Table, "world").
@@ -562,11 +562,11 @@ func (q RandomEntityGSI1Query) Build() ddbsdk.QueryDef[RandomEntity] { return q.
 
 var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 
-// QueryPartition creates a query for the given partition key on the GSI1 GSI.
+// Partition creates a query for the given partition key on the GSI1 GSI.
 //
 // The query is limited to the sort keys of RandomEntity, so that other
 // entities stored in the same partition are not returned.
-func (idx RandomEntityIndexGSI1Util) QueryPartition() RandomEntityGSI1Query {
+func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").OnIndex("GSI1").
@@ -745,11 +745,11 @@ func (q UserPrimaryQuery) Build() ddbsdk.QueryDef[User] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
+// Partition creates a query for the given partition key on the primary index.
 //
 // The query is limited to the sort keys of User, so that other
 // entities stored in the same partition are not returned.
-func (idx *UserIndexUtil) QueryPartition(id string) UserPrimaryQuery {
+func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[User](idx.Definition().Table, "USER#"+id).
@@ -780,11 +780,11 @@ func (q UserGSI1Query) Build() ddbsdk.QueryDef[User] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[User] = UserGSI1Query{}
 
-// QueryPartition creates a query for the given partition key on the GSI1 GSI.
+// Partition creates a query for the given partition key on the GSI1 GSI.
 //
 // The query is limited to the sort keys of User, so that other
 // entities stored in the same partition are not returned.
-func (idx UserIndexGSI1Util) QueryPartition(email string) UserGSI1Query {
+func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).OnIndex("GSI1").
@@ -850,11 +850,11 @@ func (q UserGSI2Query) Build() ddbsdk.QueryDef[User] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[User] = UserGSI2Query{}
 
-// QueryPartition creates a query for the given partition key on the GSI2 GSI.
+// Partition creates a query for the given partition key on the GSI2 GSI.
 //
 // The query is limited to the sort keys of User, so that other
 // entities stored in the same partition are not returned.
-func (idx UserIndexGSI2Util) QueryPartition(name string) UserGSI2Query {
+func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).OnIndex("GSI2").

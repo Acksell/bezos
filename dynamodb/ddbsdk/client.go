@@ -34,7 +34,7 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 // The items of the result have the type the query was built for. A query
 // from generated code returns entities:
 //
-//	res, err := db.NewQuery(OrderIndex.QueryPartition("t1")).QueryAll(ctx)
+//	res, err := db.NewQuery(OrderIndex.Partition("t1")).QueryAll(ctx)
 //	// res.Items is a []Order
 //
 // and a query built by hand with [QueryPartition] returns raw items.

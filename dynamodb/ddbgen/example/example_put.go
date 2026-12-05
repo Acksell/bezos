@@ -66,7 +66,7 @@ func main() {
 
 	// query - using generated GSI builder, the items are users
 	users, err := db.NewQuery(
-		UserIndexGSI1.QueryPartition("admin@example.com").IdEquals(user.UserID),
+		UserIndexGSI1.Partition("admin@example.com").IdEquals(user.UserID),
 	).Descending().PageSize(20).QueryAll(ctx)
 	if err != nil {
 		panic(fmt.Sprintf("failed to query: %v", err))
@@ -77,7 +77,7 @@ func main() {
 
 	// query - using primary index builder, the items are orders
 	_ = db.NewQuery(
-		OrderIndex.QueryPartition("tenant-123").OrderIDBeginsWith("2024"),
+		OrderIndex.Partition("tenant-123").OrderIDBeginsWith("2024"),
 	).Descending()
 
 	batch := db.NewWriteBatch()
@@ -87,6 +87,6 @@ func main() {
 		UserIndex.Delete(user.UserID))
 
 	_, _ = db.NewQuery(
-		RandomEntityIndex.QueryPartition(),
+		RandomEntityIndex.Partition(),
 	).Descending().Next(ctx)
 }

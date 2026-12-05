@@ -39,7 +39,7 @@ type DynamoKeyValue interface {
 //
 // For example, using code generated from ddbgen:
 //
-//	q := UserIndex.QueryPartition("Ninja123").ProfileBeginsWith("")
+//	q := UserIndex.Partition("Ninja123").ProfileBeginsWith("")
 //	db.NewQuery(q).Descending().PageSize(20)
 //
 // The type parameter T is what each item of the result is decoded into.
