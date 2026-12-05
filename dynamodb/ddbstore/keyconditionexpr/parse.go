@@ -1,8 +1,6 @@
 package keyconditionexpr
 
 import (
-	"fmt"
-
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/ast"
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/parser"
 
@@ -33,23 +31,29 @@ func toParserParams(params ParseParams) *parser.KeyConditionParserParams {
 	}
 }
 
+// toKeyValues keeps the values that can be a key: strings, numbers and
+// binary. ExpressionAttributeValues is shared with the filter expression, so
+// it may hold values of any other type; the key condition cannot use those,
+// and referring to one fails as an unknown value.
 func toKeyValues(attrs map[string]types.AttributeValue) map[string]ast.KeyValue {
 	res := make(map[string]ast.KeyValue)
 	for k, v := range attrs {
-		res[k] = toKeyValue(v)
+		if kv, ok := toKeyValue(v); ok {
+			res[k] = kv
+		}
 	}
 	return res
 }
 
-func toKeyValue(attr types.AttributeValue) ast.KeyValue {
+func toKeyValue(attr types.AttributeValue) (ast.KeyValue, bool) {
 	switch v := attr.(type) {
 	case *types.AttributeValueMemberS:
-		return ast.KeyValue{Value: v.Value, Type: ast.STRING}
+		return ast.KeyValue{Value: v.Value, Type: ast.STRING}, true
 	case *types.AttributeValueMemberN:
-		return ast.KeyValue{Value: v.Value, Type: ast.NUMBER}
+		return ast.KeyValue{Value: v.Value, Type: ast.NUMBER}, true
 	case *types.AttributeValueMemberB:
-		return ast.KeyValue{Value: v.Value, Type: ast.BINARY}
+		return ast.KeyValue{Value: v.Value, Type: ast.BINARY}, true
 	default:
-		panic(fmt.Errorf("unsupported attribute value type %T", attr))
+		return ast.KeyValue{}, false
 	}
 }
