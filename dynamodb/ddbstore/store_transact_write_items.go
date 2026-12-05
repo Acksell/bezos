@@ -21,6 +21,10 @@ func (s *Store) TransactWriteItems(ctx context.Context, params *dynamodb.Transac
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	// TODO(ai-review): ClientRequestToken is ignored, so a retried transaction applies twice https://github.com/Acksell/bezos/pull/7#discussion_r4812381802
+	// TODO(ai-review): the 400 KB item and 4 MB transaction size limits are not enforced https://github.com/Acksell/bezos/pull/7#discussion_r4812381902
 	if len(params.TransactItems) == 0 {
 		return nil, validationErrorf("TransactItems must hold at least one action")
 	}
@@ -34,6 +38,9 @@ func (s *Store) TransactWriteItems(ctx context.Context, params *dynamodb.Transac
 	for i, item := range params.TransactItems {
 		a, err := s.prepareTransactItem(item)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkReturnOnFailure(returnSettingOf(item)); err != nil {
 			return nil, err
 		}
 		if _, dup := targets[string(a.key)]; dup {

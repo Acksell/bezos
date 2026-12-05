@@ -2,6 +2,8 @@ package ddbstore
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -56,4 +58,55 @@ func TestStore_DeleteTable(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, scan.Items, "index entries of the old table must not survive")
 	})
+}
+
+func TestStore_DeleteTable_EmptyName(t *testing.T) {
+	store := newTestStore(t, singleTableDesign)
+	empty := ""
+	_, err := store.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: &empty})
+	require.ErrorContains(t, err, "ValidationException")
+}
+
+// A write that is under way when its table is deleted must not leave items
+// behind for a later table of the same name.
+func TestStore_DeleteTable_WhileWriting(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t, singleTableDesign)
+
+	for round := 0; round < 20; round++ {
+		stop := make(chan struct{})
+		var writers sync.WaitGroup
+		for w := 0; w < 4; w++ {
+			writers.Add(1)
+			go func(w int) {
+				defer writers.Done()
+				for i := 0; ; i++ {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					// The table may be gone; that error is expected.
+					_, _ = store.PutItem(ctx, &dynamodb.PutItemInput{
+						TableName: &singleTableDesign.Name,
+						Item: map[string]types.AttributeValue{
+							"pk": &types.AttributeValueMemberS{Value: fmt.Sprintf("w%d", w)},
+							"sk": &types.AttributeValueMemberS{Value: fmt.Sprintf("%d", i)},
+						},
+					})
+				}
+			}(w)
+		}
+
+		_, err := store.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: &singleTableDesign.Name})
+		require.NoError(t, err)
+		close(stop)
+		writers.Wait()
+
+		_, err = store.CreateTable(ctx, singleTableDesign.Input)
+		require.NoError(t, err)
+		scan, err := store.Scan(ctx, &dynamodb.ScanInput{TableName: &singleTableDesign.Name})
+		require.NoError(t, err)
+		require.Empty(t, scan.Items, "round %d: items of the deleted table survived", round)
+	}
 }

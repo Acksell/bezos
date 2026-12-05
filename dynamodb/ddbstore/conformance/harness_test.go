@@ -108,6 +108,8 @@ const (
 	tableNumeric = "numeric"
 	// tableSimple has only a string partition key pk.
 	tableSimple = "simple"
+	// tableBinary has a string partition key pk and a binary sort key sk.
+	tableBinary = "binary"
 )
 
 func tableInputs() map[string]*dynamodb.CreateTableInput {
@@ -156,6 +158,14 @@ func tableInputs() map[string]*dynamodb.CreateTableInput {
 				attr("pk", types.ScalarAttributeTypeS),
 			},
 			KeySchema: []types.KeySchemaElement{key("pk", types.KeyTypeHash)},
+		},
+		tableBinary: {
+			BillingMode: types.BillingModePayPerRequest,
+			AttributeDefinitions: []types.AttributeDefinition{
+				attr("pk", types.ScalarAttributeTypeS),
+				attr("sk", types.ScalarAttributeTypeB),
+			},
+			KeySchema: []types.KeySchemaElement{key("pk", types.KeyTypeHash), key("sk", types.KeyTypeRange)},
 		},
 	}
 }

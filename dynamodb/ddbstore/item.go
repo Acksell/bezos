@@ -1,8 +1,8 @@
 package ddbstore
 
 import (
-	"bytes"
 	"fmt"
+	"reflect"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/internal/number"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -30,11 +30,19 @@ func normalizeItem(item map[string]types.AttributeValue) (map[string]types.Attri
 }
 
 func normalizeValue(av types.AttributeValue) (types.AttributeValue, error) {
+	// TODO(ai-review): documents nested deeper than 32 levels are accepted https://github.com/Acksell/bezos/pull/7#discussion_r4812381826
+	// A nil pointer of a member type would be dereferenced below.
+	if rv := reflect.ValueOf(av); rv.Kind() == reflect.Pointer && rv.IsNil() {
+		av = nil
+	}
 	switch v := av.(type) {
 	case *types.AttributeValueMemberS, *types.AttributeValueMemberB, *types.AttributeValueMemberBOOL:
 		return av, nil
 	case *types.AttributeValueMemberNULL:
-		return &types.AttributeValueMemberNULL{Value: true}, nil
+		if !v.Value {
+			return nil, fmt.Errorf("Null attribute value types must have the value of true")
+		}
+		return av, nil
 	case *types.AttributeValueMemberN:
 		n, err := number.Parse(v.Value)
 		if err != nil {
@@ -75,12 +83,12 @@ func normalizeValue(av types.AttributeValue) (types.AttributeValue, error) {
 		if len(v.Value) == 0 {
 			return nil, fmt.Errorf("a binary set may not be empty")
 		}
-		for i, b := range v.Value {
-			for _, earlier := range v.Value[:i] {
-				if bytes.Equal(b, earlier) {
-					return nil, fmt.Errorf("input collection contains duplicates")
-				}
+		seen := make(map[string]struct{}, len(v.Value))
+		for _, b := range v.Value {
+			if _, dup := seen[string(b)]; dup {
+				return nil, fmt.Errorf("input collection contains duplicates")
 			}
+			seen[string(b)] = struct{}{}
 		}
 		return av, nil
 	case *types.AttributeValueMemberL:

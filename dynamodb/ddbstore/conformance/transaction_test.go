@@ -92,6 +92,17 @@ var transactionCases = []testCase{
 		})
 		requireErrCode(t, err, codeValidation)
 	}},
+	{"get_cannot_read_one_item_twice", func(t *testing.T, e *env) {
+		table := e.table(tableMain)
+		key := item{"pk": S(e.pk(t)), "sk": S("a")}
+		_, err := e.db.TransactGetItems(ctx(t), &dynamodb.TransactGetItemsInput{
+			TransactItems: []types.TransactGetItem{
+				{Get: &types.Get{TableName: table, Key: key}},
+				{Get: &types.Get{TableName: table, Key: key}},
+			},
+		})
+		requireErrCode(t, err, codeValidation)
+	}},
 	{"get_returns_items_in_request_order", func(t *testing.T, e *env) {
 		table := e.table(tableMain)
 		key := func(sk string) item { return item{"pk": S(e.pk(t)), "sk": S(sk)} }

@@ -93,8 +93,8 @@ type KeyBetween struct {
 }
 
 func NewBeginsWithCondition(key Identifier, prefix Value) *SortKeyCondition {
-	if got, want := prefix.GetValue().Type, STRING; got != want {
-		panic(fmt.Sprintf("BeginsWith prefix must be a string, got %v want %v, for value %v", got, want, prefix.GetValue().Value))
+	if got := prefix.GetValue().Type; got != STRING && got != BINARY {
+		panic(fmt.Sprintf("BeginsWith prefix must be a string or binary, got %v, for value %v", got, prefix.GetValue().Value))
 	}
 	return &SortKeyCondition{BeginsWith: &KeyBeginsWith{key, prefix}}
 }

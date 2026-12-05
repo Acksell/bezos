@@ -182,6 +182,7 @@ func (s *Store) run(r *rangeRead) (*rangeResult, error) {
 				return err
 			}
 
+			// TODO(ai-review): index reads return the whole item whatever the index projects (KEYS_ONLY, INCLUDE) https://github.com/Acksell/bezos/pull/7#discussion_r4812381830
 			result.scanned++
 			keep := true
 			if r.filter != nil {
