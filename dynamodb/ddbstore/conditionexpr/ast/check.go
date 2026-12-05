@@ -72,6 +72,17 @@ func known(e Expression, input Input) (AttributeValue, bool) {
 	return *v, true
 }
 
+// knownType is the type of an operand that does not depend on the item: an
+// expression attribute value has its own type, and size always gives a
+// number.
+func knownType(e Expression, input Input) (AttributeType, bool) {
+	if f, ok := e.(*FunctionCall); ok && f.FunctionName == "size" {
+		return NUMBER, true
+	}
+	v, ok := known(e, input)
+	return v.Type, ok
+}
+
 func incorrectOperand(operator string, typ AttributeType) {
 	invalid("Incorrect operand type for operator or function; operator or function: %s, operand type: %s", operator, typ)
 }
@@ -93,16 +104,19 @@ func requireOrdered(operator string, input Input, operands ...Expression) {
 	}
 }
 
-// checkBounds rejects BETWEEN bounds that can never hold, when both are
-// written in the request.
+// checkBounds rejects BETWEEN bounds that can never hold: bounds whose types
+// are known and differ, and values written in the request in the wrong
+// order.
 func checkBounds(b *BetweenExpr, input Input) {
+	loType, loTyped := knownType(b.Low, input)
+	hiType, hiTyped := knownType(b.High, input)
+	if loTyped && hiTyped && loType != hiType {
+		invalid("The BETWEEN operator requires same data type for lower and upper bounds; lower bound operand type: %s, upper bound operand type: %s", loType, hiType)
+	}
 	lo, loKnown := known(b.Low, input)
 	hi, hiKnown := known(b.High, input)
 	if !loKnown || !hiKnown {
 		return
-	}
-	if lo.Type != hi.Type {
-		invalid("The BETWEEN operator requires same data type for lower and upper bounds; lower bound operand type: %s, upper bound operand type: %s", lo.Type, hi.Type)
 	}
 	if cmp, ok := compare(lo, hi); ok && cmp > 0 {
 		invalid("The BETWEEN operator requires upper bound to be greater than or equal to lower bound")
@@ -132,8 +146,8 @@ func checkFunction(f *FunctionCall, input Input) {
 		}
 	case "begins_with":
 		for _, arg := range f.Args {
-			if v, ok := known(arg, input); ok && v.Type != STRING && v.Type != BINARY {
-				incorrectOperand(f.FunctionName, v.Type)
+			if typ, ok := knownType(arg, input); ok && typ != STRING && typ != BINARY {
+				incorrectOperand(f.FunctionName, typ)
 			}
 		}
 	case "contains":
