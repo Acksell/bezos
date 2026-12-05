@@ -40,7 +40,7 @@ func roundTrip(t *testing.T, db *ddbsdk.Client) {
 
 	require.NoError(t, db.PutItem(ctx, ddbsdk.NewUnsafePut(usersTable, userKey("1"), &user{ID: "1", Name: "Alice"})))
 
-	item, err := db.NewLookup().GetItem(ctx, ddbsdk.GetItemRequest{Table: usersTable, Key: userKey("1")})
+	item, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: usersTable, Key: userKey("1")})
 	require.NoError(t, err)
 
 	var got user
@@ -54,7 +54,7 @@ func TestNewMemoryClient(t *testing.T) {
 
 func getUser(t *testing.T, db *ddbsdk.Client, id string) ddbsdk.Item {
 	t.Helper()
-	item, err := db.NewLookup().GetItem(context.Background(), ddbsdk.GetItemRequest{Table: usersTable, Key: userKey(id)})
+	item, err := db.GetItem(context.Background(), ddbsdk.GetItemRequest{Table: usersTable, Key: userKey(id)})
 	require.NoError(t, err)
 	return item
 }

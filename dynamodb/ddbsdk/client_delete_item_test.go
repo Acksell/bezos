@@ -31,8 +31,7 @@ func TestClient_DeleteItem_Basic(t *testing.T) {
 	}
 
 	// Verify item is gone
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})
@@ -80,8 +79,7 @@ func TestClient_DeleteItem_WithCondition(t *testing.T) {
 	}
 
 	// Verify item is gone
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})
@@ -130,8 +128,7 @@ func TestClient_DeleteItem_ConditionFails(t *testing.T) {
 	}
 
 	// Verify item still exists
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})

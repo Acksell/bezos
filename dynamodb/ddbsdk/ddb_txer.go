@@ -18,8 +18,9 @@ type actionKey struct {
 	primaryKey table.PrimaryKey
 }
 
-func NewTx(ddb ddbiface.ReadWriteClient, opts ...TxOption) Txer {
-	tx := &txer{
+// NewTx creates a transaction on a DynamoDB client. See [Client.NewTx].
+func NewTx(ddb ddbiface.ReadWriteClient, opts ...TxOption) *Tx {
+	tx := &Tx{
 		awsddb:  ddb,
 		actions: make(map[actionKey]Action),
 	}
@@ -29,7 +30,9 @@ func NewTx(ddb ddbiface.ReadWriteClient, opts ...TxOption) Txer {
 	return tx
 }
 
-type txer struct {
+// Tx collects actions and commits them together: all of them take effect, or
+// none does. Create one with [Client.NewTx].
+type Tx struct {
 	awsddb ddbiface.ReadWriteClient
 
 	opts txOpts
@@ -38,7 +41,9 @@ type txer struct {
 	errs    []error // errors from AddAction, checked in Commit
 }
 
-func (tx *txer) AddAction(actions ...Action) {
+// AddAction adds actions to the transaction. A transaction can hold one
+// action per item; a second one is reported by Commit.
+func (tx *Tx) AddAction(actions ...Action) {
 	for _, action := range actions {
 		key := actionKey{tableName: *action.TableName(), primaryKey: action.PrimaryKey()}
 		if _, found := tx.actions[key]; found {
@@ -49,7 +54,9 @@ func (tx *txer) AddAction(actions ...Action) {
 	}
 }
 
-func (tx *txer) Commit(ctx context.Context) error {
+// Commit applies the actions atomically. A transaction with a single action
+// is sent as a plain write.
+func (tx *Tx) Commit(ctx context.Context) error {
 	if len(tx.errs) > 0 {
 		return errors.Join(tx.errs...)
 	}

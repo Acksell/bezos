@@ -28,7 +28,7 @@ func TestBatcher_PutItems(t *testing.T) {
 	ctx := context.Background()
 
 	// Create batch
-	batch := db.NewBatch()
+	batch := db.NewWriteBatch()
 
 	// Add multiple puts
 	items := []testEntity{
@@ -54,10 +54,9 @@ func TestBatcher_PutItems(t *testing.T) {
 	}
 
 	// Verify items were stored
-	getter := db.NewLookup()
 	for _, item := range items {
 		pk := batchTestKey(item.PK, item.SK)
-		retrieved, err := getter.GetItem(ctx, GetItemRequest{
+		retrieved, err := db.GetItem(ctx, GetItemRequest{
 			Table: batchTestTable,
 			Key:   pk,
 		})
@@ -90,7 +89,7 @@ func TestBatcher_DeleteItems(t *testing.T) {
 	}
 
 	// Create batch to delete them
-	batch := db.NewBatch()
+	batch := db.NewWriteBatch()
 
 	for _, item := range items {
 		pk := batchTestKey(item.PK, item.SK)
@@ -109,10 +108,9 @@ func TestBatcher_DeleteItems(t *testing.T) {
 	}
 
 	// Verify items were deleted
-	getter := db.NewLookup()
 	for _, item := range items {
 		pk := batchTestKey(item.PK, item.SK)
-		retrieved, err := getter.GetItem(ctx, GetItemRequest{
+		retrieved, err := db.GetItem(ctx, GetItemRequest{
 			Table: batchTestTable,
 			Key:   pk,
 		})
@@ -152,7 +150,7 @@ func TestBatcher_MixedPutAndDelete(t *testing.T) {
 	}
 
 	// Create batch with mixed operations
-	batch := db.NewBatch()
+	batch := db.NewWriteBatch()
 
 	// Add new item
 	newItem := testEntity{PK: "user#3", SK: "profile#1", Name: "Charlie"}
@@ -174,10 +172,9 @@ func TestBatcher_MixedPutAndDelete(t *testing.T) {
 	}
 
 	// Verify results
-	getter := db.NewLookup()
 
 	// user#1 should be deleted
-	item1, err := getter.GetItem(ctx, GetItemRequest{
+	item1, err := db.GetItem(ctx, GetItemRequest{
 		Table: batchTestTable,
 		Key:   batchTestKey("user#1", "profile#1"),
 	})
@@ -195,7 +192,7 @@ func TestBatcher_MixedPutAndDelete(t *testing.T) {
 	}
 
 	// user#2 should still exist
-	item2, err := getter.GetItem(ctx, GetItemRequest{
+	item2, err := db.GetItem(ctx, GetItemRequest{
 		Table: batchTestTable,
 		Key:   batchTestKey("user#2", "profile#1"),
 	})
@@ -207,7 +204,7 @@ func TestBatcher_MixedPutAndDelete(t *testing.T) {
 	}
 
 	// user#3 should be created
-	item3, err := getter.GetItem(ctx, GetItemRequest{
+	item3, err := db.GetItem(ctx, GetItemRequest{
 		Table: batchTestTable,
 		Key:   newPK,
 	})
@@ -223,7 +220,7 @@ func TestBatcher_DuplicateKey_Fails(t *testing.T) {
 	db := NewMemoryClient(batchTestTable)
 	ctx := context.Background()
 
-	batch := db.NewBatch()
+	batch := db.NewWriteBatch()
 
 	// Add same item twice
 	item := testEntity{PK: "user#1", SK: "profile#1", Name: "Alice"}
@@ -249,7 +246,7 @@ func TestBatcher_EmptyBatch(t *testing.T) {
 	db := NewMemoryClient(batchTestTable)
 	ctx := context.Background()
 
-	batch := db.NewBatch()
+	batch := db.NewWriteBatch()
 
 	// Execute empty batch
 	result, err := batch.ExecChunk(ctx)
@@ -282,14 +279,13 @@ func TestBatcher_GetItemsBatch(t *testing.T) {
 	}
 
 	// Batch get items
-	getter := db.NewLookup()
 	requests := []GetItemRequest{
 		{Table: batchTestTable, Key: batchTestKey("user#1", "profile#1")},
 		{Table: batchTestTable, Key: batchTestKey("user#2", "profile#1")},
 		{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")},
 	}
 
-	results, err := getter.GetItemsBatch(ctx, requests...)
+	results, err := db.GetItemsBatch(ctx, requests)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -329,14 +325,13 @@ func TestBatcher_GetItemsBatch_SomeNotFound(t *testing.T) {
 	}
 
 	// Batch get including non-existent items
-	getter := db.NewLookup()
 	requests := []GetItemRequest{
 		{Table: batchTestTable, Key: batchTestKey("user#1", "profile#1")},
 		{Table: batchTestTable, Key: batchTestKey("user#2", "profile#1")}, // doesn't exist
 		{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")}, // doesn't exist
 	}
 
-	results, err := getter.GetItemsBatch(ctx, requests...)
+	results, err := db.GetItemsBatch(ctx, requests)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -366,7 +361,6 @@ func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
 	}
 
 	// Batch get with projection
-	getter := db.NewLookup()
 	requests := []GetItemRequest{
 		{
 			Table:      batchTestTable,
@@ -380,7 +374,7 @@ func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
 		},
 	}
 
-	results, err := getter.GetItemsBatch(ctx, requests...)
+	results, err := db.GetItemsBatch(ctx, requests)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}

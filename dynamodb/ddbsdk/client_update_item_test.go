@@ -37,8 +37,7 @@ func TestClient_UpdateItem_Basic(t *testing.T) {
 	}
 
 	// Verify update
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})
@@ -85,8 +84,7 @@ func TestClient_UpdateItem_WithCondition(t *testing.T) {
 	}
 
 	// Verify update
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})
@@ -130,8 +128,7 @@ func TestClient_UpdateItem_RefreshTTL(t *testing.T) {
 	}
 
 	// Verify TTL was set
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})
