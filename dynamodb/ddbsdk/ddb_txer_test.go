@@ -416,10 +416,10 @@ func TestTransaction_GetItemsTx(t *testing.T) {
 	}
 
 	// Get items transactionally
-	requests := []GetItemRequest{
-		{Table: txTestTable, Key: txTestKey("user#1", "profile")},
-		{Table: txTestTable, Key: txTestKey("user#2", "profile")},
-		{Table: txTestTable, Key: txTestKey("user#3", "profile")},
+	requests := []Lookup{
+		GetItemRequest{Table: txTestTable, Key: txTestKey("user#1", "profile")},
+		GetItemRequest{Table: txTestTable, Key: txTestKey("user#2", "profile")},
+		GetItemRequest{Table: txTestTable, Key: txTestKey("user#3", "profile")},
 	}
 
 	results, err := db.GetItemsTx(ctx, requests...)
@@ -468,13 +468,13 @@ func TestTransaction_GetItemsTx_WithProjection(t *testing.T) {
 	}
 
 	// Get with projection
-	requests := []GetItemRequest{
-		{
+	requests := []Lookup{
+		GetItemRequest{
 			Table:      txTestTable,
 			Key:        txTestKey("user#1", "profile"),
 			Projection: []string{"pk", "sk", "name"},
 		},
-		{
+		GetItemRequest{
 			Table:      txTestTable,
 			Key:        txTestKey("user#2", "profile"),
 			Projection: []string{"pk", "sk", "name"},
@@ -614,7 +614,7 @@ func TestTransaction_GetItemsTx_TooManyItems(t *testing.T) {
 	ctx := context.Background()
 
 	// Try to get more than 100 items
-	requests := make([]GetItemRequest, 101)
+	requests := make([]Lookup, 101)
 	for i := 0; i < 101; i++ {
 		requests[i] = GetItemRequest{
 			Table: txTestTable,

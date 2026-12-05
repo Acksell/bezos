@@ -279,10 +279,10 @@ func TestBatcher_GetItemsBatch(t *testing.T) {
 	}
 
 	// Batch get items
-	requests := []GetItemRequest{
-		{Table: batchTestTable, Key: batchTestKey("user#1", "profile#1")},
-		{Table: batchTestTable, Key: batchTestKey("user#2", "profile#1")},
-		{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")},
+	requests := []Lookup{
+		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#1", "profile#1")},
+		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#2", "profile#1")},
+		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")},
 	}
 
 	results, err := db.GetItemsBatch(ctx, requests...)
@@ -325,10 +325,10 @@ func TestBatcher_GetItemsBatch_SomeNotFound(t *testing.T) {
 	}
 
 	// Batch get including non-existent items
-	requests := []GetItemRequest{
-		{Table: batchTestTable, Key: batchTestKey("user#1", "profile#1")},
-		{Table: batchTestTable, Key: batchTestKey("user#2", "profile#1")}, // doesn't exist
-		{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")}, // doesn't exist
+	requests := []Lookup{
+		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#1", "profile#1")},
+		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#2", "profile#1")}, // doesn't exist
+		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")}, // doesn't exist
 	}
 
 	results, err := db.GetItemsBatch(ctx, requests...)
@@ -361,13 +361,13 @@ func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
 	}
 
 	// Batch get with projection
-	requests := []GetItemRequest{
-		{
+	requests := []Lookup{
+		GetItemRequest{
 			Table:      batchTestTable,
 			Key:        batchTestKey("user#1", "profile#1"),
 			Projection: []string{"pk", "sk", "name"},
 		},
-		{
+		GetItemRequest{
 			Table:      batchTestTable,
 			Key:        batchTestKey("user#2", "profile#1"),
 			Projection: []string{"pk", "sk", "name"},

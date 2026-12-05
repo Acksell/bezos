@@ -453,14 +453,16 @@ func TestQuery_OnGSI(t *testing.T) {
 	}
 
 	// Query via the GSI - this should use gsi1pk/gsi1sk, not pk/sk
-	// Without the acknowledgment the query is refused before it is sent.
-	_, err := db.NewQuery(QueryPartition(gsiTable, "email#alice@test.com").OnIndex("ByEmail")).QueryAll(ctx)
+	// NewQuery does not take a GSI query; only a QueryDef literal can get
+	// one there, and it is refused before it is sent.
+	literal := QueryDef[Item]{Table: gsiTable, IndexName: ptr("ByEmail"), Partition: "email#alice@test.com"}
+	_, err := db.NewQuery(literal).QueryAll(ctx)
 	if !errors.Is(err, ErrIndexNotStronglyConsistent) {
 		t.Fatalf("got %v, want ErrIndexNotStronglyConsistent", err)
 	}
 
-	qb := QueryPartition(gsiTable, "email#alice@test.com").OnIndex("ByEmail").WithEventualConsistency()
-	querier := db.NewQuery(qb)
+	qb := QueryPartition(gsiTable, "email#alice@test.com").OnIndex("ByEmail")
+	querier := db.NewEventualQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
 	if err != nil {
@@ -480,29 +482,5 @@ func TestQuery_OnGSI(t *testing.T) {
 		if retrieved.Name != "Alice" && retrieved.Name != "Alice2" {
 			t.Errorf("expected Name='Alice' or 'Alice2', got %q", retrieved.Name)
 		}
-	}
-}
-
-func TestQuery_Consistency(t *testing.T) {
-	ctx := context.Background()
-
-	tests := []struct {
-		name string
-		def  QueryDef[Item]
-		want bool
-	}{
-		{"a table query is strongly consistent by default", QueryPartition(queryTestTable, "user#1"), true},
-		{"a table query built as eventually consistent", QueryPartition(queryTestTable, "user#1").WithEventualConsistency(), false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := &recordingClient{ReadWriteClient: NewMemoryClient(queryTestTable).awsddb}
-			if _, err := NewClient(rec).NewQuery(tt.def).QueryAll(ctx); err != nil {
-				t.Fatalf("QueryAll failed: %v", err)
-			}
-			if len(rec.consistentReads) != 1 || rec.consistentReads[0] != tt.want {
-				t.Fatalf("ConsistentRead sent = %v, want one read with %v", rec.consistentReads, tt.want)
-			}
-		})
 	}
 }

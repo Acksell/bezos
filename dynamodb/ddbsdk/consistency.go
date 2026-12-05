@@ -2,27 +2,17 @@ package ddbsdk
 
 import "errors"
 
-// How fresh a read must be is part of what is read, so it is decided where
-// the read is described: on a [GetDef], a [GetItemRequest] or a [QueryDef].
-// Generated code sets it through the index, UserIndex.EventuallyConsistent().
+// Consistency is decided by the call that reads: [Client.Get],
+// [Client.GetItem], [Client.GetItemsBatch] and [Client.NewQuery] read with
+// strong consistency, and their Eventual variants with eventual
+// consistency. A transaction is always strongly consistent.
 //
-// A read is strongly consistent unless it says otherwise, and the SDK never
-// changes that choice on its own. Where DynamoDB cannot do what was asked,
-// the read fails with one of the errors below instead.
+// One call has one consistency. A batch that should read some tables
+// strongly and others eventually takes two calls; DynamoDB could do it in
+// one, but the SDK leaves that out on purpose.
 
-// ErrIndexNotStronglyConsistent is returned for a query on a global
-// secondary index that was not built as eventually consistent. DynamoDB can
-// only read such an index with eventual consistency, so the query may miss
-// a write made just before it. Saying so explicitly is the acknowledgment
-// that this is fine for the caller.
+// ErrIndexNotStronglyConsistent is returned for a strongly consistent query
+// on a global secondary index, which DynamoDB cannot do. Queries built with
+// [QueryDef.OnIndex] or by generated code cannot get there: [Client.NewQuery]
+// does not take them. Only a [QueryDef] literal that sets IndexName can.
 var ErrIndexNotStronglyConsistent = errors.New("a global secondary index cannot be read with strong consistency")
-
-// ErrMixedConsistency is returned for a batch of lookups that asks for both
-// strongly and eventually consistent reads of the same table. DynamoDB reads
-// a table in a batch one way or the other.
-var ErrMixedConsistency = errors.New("lookups of one table in a batch must agree on consistency")
-
-// ErrTransactionNotEventuallyConsistent is returned for a transactional
-// lookup that asks for an eventually consistent read. A transaction is
-// always strongly consistent.
-var ErrTransactionNotEventuallyConsistent = errors.New("a transactional read cannot be eventually consistent")

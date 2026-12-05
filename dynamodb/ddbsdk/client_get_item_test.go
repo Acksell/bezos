@@ -2,7 +2,6 @@ package ddbsdk
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
@@ -194,32 +193,48 @@ func (r *recordingClient) BatchGetItem(ctx context.Context, in *dynamodb.BatchGe
 	return r.ReadWriteClient.BatchGetItem(ctx, in, optFns...)
 }
 
-func TestGetter_ConsistencyOption(t *testing.T) {
+func TestGetter_Consistency(t *testing.T) {
 	ctx := context.Background()
 	pk := getterTestKey("user#1", "profile")
 	req := GetItemRequest{Table: getterTestTable, Key: pk}
-	eventual := GetItemRequest{Table: getterTestTable, Key: pk, EventuallyConsistent: true}
+	def := NewGet[testEntity](getterTestTable, pk)
 
 	tests := []struct {
 		name string
 		read func(db *Client) (found bool, err error)
 		want bool
 	}{
-		{"GetItem is strongly consistent by default", func(db *Client) (bool, error) {
+		{"GetItem is strongly consistent", func(db *Client) (bool, error) {
 			item, err := db.GetItem(ctx, req)
 			return item != nil, err
 		}, true},
-		{"GetItem with eventual consistency", func(db *Client) (bool, error) {
-			item, err := db.GetItem(ctx, eventual)
+		{"GetItemEventual", func(db *Client) (bool, error) {
+			item, err := db.GetItemEventual(ctx, req)
 			return item != nil, err
 		}, false},
-		{"GetItemsBatch is strongly consistent by default", func(db *Client) (bool, error) {
+		{"Get is strongly consistent", func(db *Client) (bool, error) {
+			e, err := db.Get(ctx, def)
+			return e != nil, err
+		}, true},
+		{"GetEventual", func(db *Client) (bool, error) {
+			e, err := db.GetEventual(ctx, def)
+			return e != nil, err
+		}, false},
+		{"GetItemsBatch is strongly consistent", func(db *Client) (bool, error) {
 			items, err := db.GetItemsBatch(ctx, req)
 			return len(items) == 1, err
 		}, true},
-		{"GetItemsBatch with eventual consistency", func(db *Client) (bool, error) {
-			items, err := db.GetItemsBatch(ctx, eventual)
+		{"GetItemsBatchEventual", func(db *Client) (bool, error) {
+			items, err := db.GetItemsBatchEventual(ctx, def)
 			return len(items) == 1, err
+		}, false},
+		{"NewQuery is strongly consistent", func(db *Client) (bool, error) {
+			res, err := db.NewQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
+			return err == nil && len(res.Items) == 1, err
+		}, true},
+		{"NewEventualQuery", func(db *Client) (bool, error) {
+			res, err := db.NewEventualQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
+			return err == nil && len(res.Items) == 1, err
 		}, false},
 	}
 	for _, tt := range tests {
@@ -250,30 +265,35 @@ func (r *recordingClient) Query(ctx context.Context, in *dynamodb.QueryInput, op
 	return r.ReadWriteClient.Query(ctx, in, optFns...)
 }
 
-func TestGetter_GetItemsBatch_MixedConsistencyOnOneTable(t *testing.T) {
-	rec := &recordingClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb}
-	db := NewClient(rec)
-
-	_, err := db.GetItemsBatch(context.Background(),
-		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
-		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#2", "profile"), EventuallyConsistent: true},
-	)
-	if !errors.Is(err, ErrMixedConsistency) {
-		t.Fatalf("got %v, want ErrMixedConsistency", err)
-	}
-	if len(rec.consistentReads) != 0 {
-		t.Fatalf("the batch was sent although it was refused")
-	}
-}
-
-func TestGetter_GetItemsTx_RefusesEventualConsistency(t *testing.T) {
+func TestGetter_LookupsOfDifferentTypesInOneCall(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
+	ctx := context.Background()
+	for _, e := range []*testEntity{{PK: "user#1", SK: "profile", Name: "Alice"}, {PK: "user#2", SK: "profile", Name: "Bob"}} {
+		if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, getterTestKey(e.PK, e.SK), e)); err != nil {
+			t.Fatalf("PutItem failed: %v", err)
+		}
+	}
 
-	_, err := db.GetItemsTx(context.Background(),
-		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile"), EventuallyConsistent: true},
-	)
-	if !errors.Is(err, ErrTransactionNotEventuallyConsistent) {
-		t.Fatalf("got %v, want ErrTransactionNotEventuallyConsistent", err)
+	// A typed lookup, one of another type, and a raw request, without
+	// converting any of them.
+	typed := NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile"))
+	other := NewGet[Item](getterTestTable, getterTestKey("user#2", "profile"))
+	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")}
+
+	items, err := db.GetItemsTx(ctx, typed, other, raw)
+	if err != nil {
+		t.Fatalf("GetItemsTx failed: %v", err)
+	}
+	if len(items) != 3 || items[0] == nil || items[1] == nil || items[2] != nil {
+		t.Fatalf("got %v, want user#1, user#2 and nil for the missing user#3", items)
+	}
+
+	batch, err := db.GetItemsBatch(ctx, typed, other, raw)
+	if err != nil {
+		t.Fatalf("GetItemsBatch failed: %v", err)
+	}
+	if len(batch) != 2 {
+		t.Fatalf("got %d items, want 2", len(batch))
 	}
 }
 
@@ -297,10 +317,10 @@ func TestGetter_GetItemsBatch_AllFound(t *testing.T) {
 	}
 
 	// Batch get all items
-	requests := []GetItemRequest{
-		{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
-		{Table: getterTestTable, Key: getterTestKey("user#2", "profile")},
-		{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
+	requests := []Lookup{
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#2", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
 	results, err := db.GetItemsBatch(ctx, requests...)
@@ -348,10 +368,10 @@ func TestGetter_GetItemsBatch_PartiallyFound(t *testing.T) {
 	}
 
 	// Batch get including non-existent item
-	requests := []GetItemRequest{
-		{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
-		{Table: getterTestTable, Key: getterTestKey("user#2", "profile")}, // doesn't exist
-		{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
+	requests := []Lookup{
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#2", "profile")}, // doesn't exist
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
 	results, err := db.GetItemsBatch(ctx, requests...)
@@ -399,10 +419,10 @@ func TestGetter_GetItemsTx_AllFound(t *testing.T) {
 	}
 
 	// Transactional get all items
-	requests := []GetItemRequest{
-		{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
-		{Table: getterTestTable, Key: getterTestKey("user#2", "profile")},
-		{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
+	requests := []Lookup{
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#2", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
 	results, err := db.GetItemsTx(ctx, requests...)
@@ -425,9 +445,9 @@ func TestGetter_GetItemsTx_MissingItemIsNil(t *testing.T) {
 		t.Fatalf("PutItem failed: %v", err)
 	}
 
-	results, err := db.GetItemsTx(ctx, []GetItemRequest{
-		{Table: getterTestTable, Key: getterTestKey("user#404", "profile")},
-		{Table: getterTestTable, Key: pk},
+	results, err := db.GetItemsTx(ctx, []Lookup{
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#404", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: pk},
 	}...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
@@ -462,7 +482,7 @@ func TestGetter_GetItemsTx_ExceedsLimit(t *testing.T) {
 	ctx := context.Background()
 
 	// Try to get more than 100 items (DynamoDB limit)
-	requests := make([]GetItemRequest, 101)
+	requests := make([]Lookup, 101)
 	for i := 0; i < 101; i++ {
 		requests[i] = GetItemRequest{
 			Table: getterTestTable,
@@ -495,13 +515,13 @@ func TestGetter_GetItemsBatch_WithDifferentProjections(t *testing.T) {
 	}
 
 	// Batch get with different projections per item
-	requests := []GetItemRequest{
-		{
+	requests := []Lookup{
+		GetItemRequest{
 			Table:      getterTestTable,
 			Key:        getterTestKey("user#1", "profile"),
 			Projection: []string{"pk", "sk", "name"},
 		},
-		{
+		GetItemRequest{
 			Table:      getterTestTable,
 			Key:        getterTestKey("user#2", "profile"),
 			Projection: []string{"pk", "sk", "email"},
@@ -539,13 +559,13 @@ func TestGetter_GetItemsTx_WithDifferentProjections(t *testing.T) {
 	}
 
 	// Transactional get with different projections per item
-	requests := []GetItemRequest{
-		{
+	requests := []Lookup{
+		GetItemRequest{
 			Table:      getterTestTable,
 			Key:        getterTestKey("user#1", "profile"),
 			Projection: []string{"pk", "sk", "name"},
 		},
-		{
+		GetItemRequest{
 			Table:      getterTestTable,
 			Key:        getterTestKey("user#2", "profile"),
 			Projection: []string{"pk", "sk", "email"},

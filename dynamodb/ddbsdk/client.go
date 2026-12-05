@@ -40,6 +40,18 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 // and a query built by hand with [QueryPartition] returns raw items.
 //
 // See [QueryBuilder] for how to build queries.
+//
+// The query reads with strong consistency. A query on a global secondary
+// index cannot, so NewQuery does not take one: use [Client.NewEventualQuery].
 func (c *Client) NewQuery[T any](qb QueryBuilder[T]) *Querier[T] {
 	return NewQuerier(c.awsddb, qb)
+}
+
+// NewEventualQuery is [Client.NewQuery] with eventually consistent reads: the
+// query may miss a write made just before it, at half the read cost. It
+// takes any query, and is the only way to query a global secondary index:
+//
+//	res, err := db.NewEventualQuery(UserIndexGSI1.Partition("ninja@example.com")).QueryAll(ctx)
+func (c *Client) NewEventualQuery[T any](qb EventualQueryBuilder[T]) *Querier[T] {
+	return NewEventualQuerier(c.awsddb, qb)
 }

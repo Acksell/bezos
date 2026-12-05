@@ -65,8 +65,10 @@ func main() {
 	}
 
 	// query - using generated GSI builder, the items are users
-	users, err := db.NewQuery(
-		UserIndexGSI1.EventuallyConsistent().Partition("admin@example.com").IdEquals(user.UserID),
+	// A GSI can only be read eventually consistently, so only
+	// NewEventualQuery takes its queries.
+	users, err := db.NewEventualQuery(
+		UserIndexGSI1.Partition("admin@example.com").IdEquals(user.UserID),
 	).Descending().PageSize(20).QueryAll(ctx)
 	if err != nil {
 		panic(fmt.Sprintf("failed to query: %v", err))
