@@ -455,9 +455,9 @@ func TestPathOverlapValidation(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "same clause same path - allowed",
+			name:    "same clause same path",
 			expr:    "SET foo = :val1, foo = :val2",
-			wantErr: false,
+			wantErr: true,
 		},
 		{
 			name:    "expression attr name resolves to overlap",
