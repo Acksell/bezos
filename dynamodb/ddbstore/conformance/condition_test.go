@@ -156,7 +156,7 @@ var conditionRows = []conditionRow{
 	{name: "between_list_values_is_rejected", expr: "num BETWEEN :lo AND :hi", values: item{":lo": L(N("1")), ":hi": L(N("9"))}, errCode: codeValidation},
 	{name: "between_values_out_of_order_is_rejected", expr: "num BETWEEN :lo AND :hi", values: item{":lo": N("9"), ":hi": N("1")}, errCode: codeValidation},
 	{name: "between_values_of_different_types_is_rejected", expr: "num BETWEEN :lo AND :hi", values: item{":lo": N("1"), ":hi": S("z")}, errCode: codeValidation},
-	{name: "between_size_and_a_string_value_is_rejected", expr: "num BETWEEN size(str) AND :hi", values: item{":hi": S("z")}, errCode: codeValidation},
+	{name: "between_size_and_a_string_value_is_false", expr: "num BETWEEN size(str) AND :hi", values: item{":hi": S("z")}, want: false},
 	{name: "between_attribute_bounds_out_of_order_is_false", expr: "num BETWEEN big AND :hi", values: item{":hi": N("1")}, want: false},
 	{name: "between_attribute_bound_of_another_type_is_false", expr: "num BETWEEN m.n AND :hi", values: item{":hi": S("z")}, want: false},
 	{name: "between_list_attributes_is_false", expr: "num BETWEEN lst AND m.l", want: false},

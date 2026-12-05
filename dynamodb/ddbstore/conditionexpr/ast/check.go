@@ -104,19 +104,17 @@ func requireOrdered(operator string, input Input, operands ...Expression) {
 	}
 }
 
-// checkBounds rejects BETWEEN bounds that can never hold: bounds whose types
-// are known and differ, and values written in the request in the wrong
-// order.
+// checkBounds rejects BETWEEN bounds that can never hold, when both are
+// values written in the request. DynamoDB does not extend this to size():
+// "a BETWEEN size(b) AND :string" is accepted and is simply false.
 func checkBounds(b *BetweenExpr, input Input) {
-	loType, loTyped := knownType(b.Low, input)
-	hiType, hiTyped := knownType(b.High, input)
-	if loTyped && hiTyped && loType != hiType {
-		invalid("The BETWEEN operator requires same data type for lower and upper bounds; lower bound operand type: %s, upper bound operand type: %s", loType, hiType)
-	}
 	lo, loKnown := known(b.Low, input)
 	hi, hiKnown := known(b.High, input)
 	if !loKnown || !hiKnown {
 		return
+	}
+	if lo.Type != hi.Type {
+		invalid("The BETWEEN operator requires same data type for lower and upper bounds; lower bound operand type: %s, upper bound operand type: %s", lo.Type, hi.Type)
 	}
 	if cmp, ok := compare(lo, hi); ok && cmp > 0 {
 		invalid("The BETWEEN operator requires upper bound to be greater than or equal to lower bound")
