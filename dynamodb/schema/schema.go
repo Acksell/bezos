@@ -1,5 +1,5 @@
 // Package schema defines the data types for DynamoDB table and entity schemas.
-// These types are used by ddbui for introspecting entities, indices and tables.
+// These types describe tables, entities and key patterns for tools to introspect.
 //
 // Could also be used for detecting breaking changes / schema management,
 // although we'd probably want to use a more conventional schema format then.

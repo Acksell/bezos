@@ -1,4 +1,4 @@
-// ddb is a unified CLI for DynamoDB development tools.
+// ddb is the command line tool for the DynamoDB SDK's code generator.
 //
 // # Installation
 //
@@ -7,7 +7,6 @@
 // # Commands
 //
 //	ddb gen    Generate type-safe key constructors and schema files
-//	ddb ui     Start the local debugging UI
 //
 // # Quick Start
 //
@@ -24,11 +23,6 @@
 // Or regenerate all packages from CLI:
 //
 //	ddb gen
-//
-// Start the UI:
-//
-//	ddb ui --db ./data
-//	ddb ui --memory
 package main
 
 import (
@@ -52,16 +46,6 @@ func main() {
 	switch cmd {
 	case "gen", "generate":
 		err = runGen()
-	case "ui", "serve":
-		err = runUI()
-	case "schema":
-		err = runSchema()
-	case "get":
-		err = runGet()
-	case "query":
-		err = runQuery()
-	case "scan":
-		err = runScan()
 	case "help", "-h", "--help":
 		printUsage()
 		return
@@ -88,29 +72,9 @@ Usage:
 
 Commands:
   gen     Generate type-safe key constructors and schema files
-  ui      Start the DynamoDB debug UI
-  schema  Inspect schema definitions (tables, entities, keys)
-  get     Get an item by entity type and key fields
-  query   Query items by entity type and key conditions
-  scan    Scan items by entity type
 
 Examples:
-  # Code generation:
   ddb gen
-
-  # Schema introspection:
-  ddb schema tables
-  ddb schema describe User
-
-  # Data operations (defaults to AWS):
-  ddb get User id=abc123
-  ddb query Order tenantID=tenant-42
-  ddb query User --gsi GSI1 email=foo@bar.com
-  ddb scan User --limit 10
-
-  # Start UI:
-  ddb ui --db ./data
-  ddb ui --aws
 
 Run 'ddb <command> --help' for more information on a command.`)
 }
