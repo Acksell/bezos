@@ -12,8 +12,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-func NewBatcher(ddb ddbiface.ReadWriteClient, opts ...BatchOption) *batcher {
-	b := &batcher{
+// NewWriteBatch creates a batch of writes on a DynamoDB client. See
+// [Client.NewWriteBatch].
+func NewWriteBatch(ddb ddbiface.ReadWriteClient, opts ...BatchOption) *WriteBatch {
+	b := &WriteBatch{
 		awsddb:  ddb,
 		pending: make(map[string][]types.WriteRequest),
 	}
@@ -27,7 +29,10 @@ func NewBatcher(ddb ddbiface.ReadWriteClient, opts ...BatchOption) *batcher {
 	return b
 }
 
-type batcher struct {
+// WriteBatch collects puts and deletes and sends them with BatchWriteItem.
+// A batch is not atomic, and its actions cannot carry conditions. Create one
+// with [Client.NewWriteBatch].
+type WriteBatch struct {
 	awsddb ddbiface.ReadWriteClient
 	opts   batchOpts
 
@@ -36,13 +41,11 @@ type batcher struct {
 	retries int
 }
 
-var _ Batcher = &batcher{}
-
 // AddAction adds BatchActions (Put or Delete) to the batch.
 // Any errors are accumulated and returned by [ExecChunk] or [ExecAll].
 //
 // Note: Batch operations do not support conditions, nor Update actions.
-func (b *batcher) AddAction(actions ...BatchAction) {
+func (b *WriteBatch) AddAction(actions ...BatchAction) {
 	for _, a := range actions {
 		tableName := *a.TableName()
 
@@ -79,7 +82,7 @@ func (b *batcher) AddAction(actions ...BatchAction) {
 // ExecChunk sends the next batch of items (up to 25 per table).
 // Returns [ExecResult] with any remaining pending items for the next chunk.
 // Most callers should use [ExecAll] instead.
-func (b *batcher) ExecChunk(ctx context.Context) (ExecResult, error) {
+func (b *WriteBatch) ExecChunk(ctx context.Context) (ExecResult, error) {
 	if len(b.errs) > 0 {
 		return ExecResult{Unprocessed: b.pending, Retries: b.retries}, errors.Join(b.errs...)
 	}
@@ -130,14 +133,14 @@ func (b *batcher) ExecChunk(ctx context.Context) (ExecResult, error) {
 //
 // Example:
 //
-//	batch := client.NewBatch(
+//	batch := client.NewWriteBatch(
 //		ddbsdk.WithMaxRetries(5),
 //	    ddbsdk.WithTimeout(5*time.Second))
 //	batch.AddAction(putUser, putOrder, deleteOldItem)
 //	if err := batch.ExecAll(ctx); err != nil {
 //	    return err
 //	}
-func (b *batcher) ExecAll(ctx context.Context) error {
+func (b *WriteBatch) ExecAll(ctx context.Context) error {
 	if b.opts.maxRetries == 0 && b.opts.timeout == 0 {
 		return fmt.Errorf("ExecAll requires WithMaxRetries or WithTimeout to be configured")
 	}

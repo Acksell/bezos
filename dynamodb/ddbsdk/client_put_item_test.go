@@ -30,8 +30,7 @@ func TestClient_PutItem_Basic(t *testing.T) {
 	}
 
 	// Verify item was stored
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})
@@ -71,8 +70,7 @@ func TestClient_PutItem_WithTTL(t *testing.T) {
 	}
 
 	// Verify TTL was set
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: clientTestTable,
 		Key:   pk,
 	})

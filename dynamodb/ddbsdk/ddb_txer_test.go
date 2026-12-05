@@ -46,8 +46,7 @@ func TestTransaction_SinglePut(t *testing.T) {
 	}
 
 	// Verify item was stored
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: txTestTable,
 		Key:   pk,
 	})
@@ -82,10 +81,9 @@ func TestTransaction_MultiplePuts(t *testing.T) {
 	}
 
 	// Verify all items were stored
-	getter := db.NewLookup()
 	for _, item := range items {
 		pk := txTestKey(item.PK, item.SK)
-		retrieved, err := getter.GetItem(ctx, GetItemRequest{
+		retrieved, err := db.GetItem(ctx, GetItemRequest{
 			Table: txTestTable,
 			Key:   pk,
 		})
@@ -123,10 +121,9 @@ func TestTransaction_PutAndDelete(t *testing.T) {
 	}
 
 	// Verify results
-	getter := db.NewLookup()
 
 	// Old item should be deleted
-	item1, err := getter.GetItem(ctx, GetItemRequest{
+	item1, err := db.GetItem(ctx, GetItemRequest{
 		Table: txTestTable,
 		Key:   existingPK,
 	})
@@ -144,7 +141,7 @@ func TestTransaction_PutAndDelete(t *testing.T) {
 	}
 
 	// New item should exist
-	item2, err := getter.GetItem(ctx, GetItemRequest{
+	item2, err := db.GetItem(ctx, GetItemRequest{
 		Table: txTestTable,
 		Key:   newPK,
 	})
@@ -179,8 +176,7 @@ func TestTransaction_Update(t *testing.T) {
 	}
 
 	// Verify update
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: txTestTable,
 		Key:   pk,
 	})
@@ -223,8 +219,7 @@ func TestTransaction_WithConditions(t *testing.T) {
 	}
 
 	// Verify update
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: txTestTable,
 		Key:   pk,
 	})
@@ -269,8 +264,7 @@ func TestTransaction_ConditionFails(t *testing.T) {
 	}
 
 	// Verify item was not updated
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{
+	item, err := db.GetItem(ctx, GetItemRequest{
 		Table: txTestTable,
 		Key:   pk,
 	})
@@ -363,10 +357,9 @@ func TestTransaction_MixedOperations(t *testing.T) {
 	}
 
 	// Verify all operations
-	getter := db.NewLookup()
 
 	// user#1 should be updated
-	item1, err := getter.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: pk1})
+	item1, err := db.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: pk1})
 	if err != nil {
 		t.Fatalf("GetItem failed: %v", err)
 	}
@@ -379,7 +372,7 @@ func TestTransaction_MixedOperations(t *testing.T) {
 	}
 
 	// user#2 should be deleted
-	item2, err := getter.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: pk2})
+	item2, err := db.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: pk2})
 	// ddbstore returns error for not found
 	if err != nil {
 		if item2 != nil {
@@ -394,7 +387,7 @@ func TestTransaction_MixedOperations(t *testing.T) {
 	}
 
 	// user#3 should exist
-	item3, err := getter.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: newPK})
+	item3, err := db.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: newPK})
 	if err != nil {
 		t.Fatalf("GetItem failed: %v", err)
 	}
@@ -423,14 +416,13 @@ func TestTransaction_GetItemsTx(t *testing.T) {
 	}
 
 	// Get items transactionally
-	getter := db.NewLookup()
 	requests := []GetItemRequest{
 		{Table: txTestTable, Key: txTestKey("user#1", "profile")},
 		{Table: txTestTable, Key: txTestKey("user#2", "profile")},
 		{Table: txTestTable, Key: txTestKey("user#3", "profile")},
 	}
 
-	results, err := getter.GetItemsTx(ctx, requests...)
+	results, err := db.GetItemsTx(ctx, requests)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -476,7 +468,6 @@ func TestTransaction_GetItemsTx_WithProjection(t *testing.T) {
 	}
 
 	// Get with projection
-	getter := db.NewLookup()
 	requests := []GetItemRequest{
 		{
 			Table:      txTestTable,
@@ -490,7 +481,7 @@ func TestTransaction_GetItemsTx_WithProjection(t *testing.T) {
 		},
 	}
 
-	results, err := getter.GetItemsTx(ctx, requests...)
+	results, err := db.GetItemsTx(ctx, requests)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -536,8 +527,7 @@ func TestTransaction_ConditionCheck_WithPut_Success(t *testing.T) {
 	}
 
 	// Verify the project was created
-	getter := db.NewLookup()
-	item, err := getter.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: projectPK})
+	item, err := db.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: projectPK})
 	if err != nil {
 		t.Fatalf("GetItem failed: %v", err)
 	}
@@ -571,8 +561,7 @@ func TestTransaction_ConditionCheck_WithPut_Failure(t *testing.T) {
 	}
 
 	// Verify the project was NOT created (transaction should have rolled back)
-	getter := db.NewLookup()
-	item, getErr := getter.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: projectPK})
+	item, getErr := db.GetItem(ctx, GetItemRequest{Table: txTestTable, Key: projectPK})
 	if getErr != nil {
 		// not found error is acceptable
 		if item != nil {
@@ -625,7 +614,6 @@ func TestTransaction_GetItemsTx_TooManyItems(t *testing.T) {
 	ctx := context.Background()
 
 	// Try to get more than 100 items
-	getter := db.NewLookup()
 	requests := make([]GetItemRequest, 101)
 	for i := 0; i < 101; i++ {
 		requests[i] = GetItemRequest{
@@ -634,7 +622,7 @@ func TestTransaction_GetItemsTx_TooManyItems(t *testing.T) {
 		}
 	}
 
-	_, err := getter.GetItemsTx(ctx, requests...)
+	_, err := db.GetItemsTx(ctx, requests)
 	if err == nil {
 		t.Fatal("expected error for >100 items in transaction")
 	}

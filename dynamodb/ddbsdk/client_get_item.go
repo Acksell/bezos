@@ -4,31 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	dynamodbv2 "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
-
-type getter struct {
-	awsddb ddbiface.ReadWriteClient
-
-	opts getOpts
-}
-
-var _ Getter = &getter{}
-
-func NewGetter(ddb ddbiface.ReadWriteClient, opts ...GetOption) *getter {
-	g := &getter{
-		awsddb: ddb,
-	}
-	for _, opt := range opts {
-		opt(&g.opts)
-	}
-	return g
-}
 
 // GetItemRequest identifies an item to retrieve with optional projection.
 // Projection is per-item since different items may have different schemas.
@@ -38,19 +19,23 @@ type GetItemRequest struct {
 	Projection []string // Optional: limits which attributes are returned
 }
 
-// GetItem retrieves a single item from DynamoDB using GetItem.
-func (g *getter) GetItem(ctx context.Context, item GetItemRequest) (Item, error) {
+// GetItem retrieves a single item from DynamoDB using GetItem. It returns
+// nil if the item does not exist.
+//
+// Options: [WithEventualConsistency]
+func (c *Client) GetItem(ctx context.Context, item GetItemRequest, opts ...GetOption) (Item, error) {
+	o := applyGetOptions(opts)
 	input := &dynamodbv2.GetItemInput{
 		TableName:      &item.Table.Name,
 		Key:            item.Key.DDB(),
-		ConsistentRead: ptr(!g.opts.eventuallyConsistent),
+		ConsistentRead: ptr(!o.eventuallyConsistent),
 	}
 
 	if err := applyProjectionToGetInput(input, item.Projection); err != nil {
 		return nil, fmt.Errorf("failed to apply projection: %w", err)
 	}
 
-	res, err := g.awsddb.GetItem(ctx, input)
+	res, err := c.awsddb.GetItem(ctx, input)
 	if err != nil {
 		return nil, fmt.Errorf("get item failed: %w", err)
 	}
@@ -63,10 +48,15 @@ func (g *getter) GetItem(ctx context.Context, item GetItemRequest) (Item, error)
 }
 
 // GetItemsTx retrieves multiple items transactionally using TransactGetItems.
-// All items are retrieved atomically - either all succeed or all fail.
+// All items are read as of one moment - either all succeed or all fail. The
+// result has one entry per request, in the same order; the entry of an item
+// that does not exist is nil.
 // Maximum 100 items per transaction (DynamoDB limit).
 // Each item can have its own projection since items may have different schemas.
-func (g *getter) GetItemsTx(ctx context.Context, items ...GetItemRequest) ([]Item, error) {
+//
+// A transaction is always strongly consistent, so there is no consistency
+// option to give.
+func (c *Client) GetItemsTx(ctx context.Context, items []GetItemRequest) ([]Item, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
@@ -89,7 +79,7 @@ func (g *getter) GetItemsTx(ctx context.Context, items ...GetItemRequest) ([]Ite
 		transactItems = append(transactItems, types.TransactGetItem{Get: get})
 	}
 
-	res, err := g.awsddb.TransactGetItems(ctx, &dynamodbv2.TransactGetItemsInput{
+	res, err := c.awsddb.TransactGetItems(ctx, &dynamodbv2.TransactGetItemsInput{
 		TransactItems: transactItems,
 	})
 	if err != nil {
@@ -99,9 +89,21 @@ func (g *getter) GetItemsTx(ctx context.Context, items ...GetItemRequest) ([]Ite
 	return extractItemsFromResponses(res.Responses), nil
 }
 
-// Todo1 improve retrying API
-// Todo2: also improve the projection api: BatchGetItem applies projection per-table, so all items from the same table use the projection from the first item encountered for that table.
-func (g *getter) GetItemsBatch(ctx context.Context, items ...GetItemRequest) ([]Item, error) {
+// GetItemsBatch retrieves multiple items using BatchGetItem. Items that do
+// not exist are left out of the result, and the order of the result is not
+// the order of the request.
+// Maximum 100 items per batch (DynamoDB limit).
+//
+// The batch is not isolated as a whole: each item is read on its own. Use
+// [Client.GetItemsTx] when the items must be consistent with each other.
+//
+// Options: [WithEventualConsistency]
+//
+// TODO: improve the retrying API.
+// TODO: improve the projection API. BatchGetItem applies a projection per
+// table, so all items of a table use the projection of the first item
+// given for that table.
+func (c *Client) GetItemsBatch(ctx context.Context, items []GetItemRequest, opts ...GetOption) ([]Item, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
@@ -110,7 +112,7 @@ func (g *getter) GetItemsBatch(ctx context.Context, items ...GetItemRequest) ([]
 		return nil, fmt.Errorf("batch get items limited to 100 items, got %d", len(items))
 	}
 
-	requestItems, err := g.buildBatchRequestItems(items)
+	requestItems, err := buildBatchRequestItems(items, applyGetOptions(opts))
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +120,7 @@ func (g *getter) GetItemsBatch(ctx context.Context, items ...GetItemRequest) ([]
 	var allItems []Item
 
 	for len(requestItems) > 0 {
-		res, err := g.awsddb.BatchGetItem(ctx, &dynamodbv2.BatchGetItemInput{
+		res, err := c.awsddb.BatchGetItem(ctx, &dynamodbv2.BatchGetItemInput{
 			RequestItems: requestItems,
 		})
 		if err != nil {
@@ -135,7 +137,7 @@ func (g *getter) GetItemsBatch(ctx context.Context, items ...GetItemRequest) ([]
 	return allItems, nil
 }
 
-func (g *getter) buildBatchRequestItems(items []GetItemRequest) (map[string]types.KeysAndAttributes, error) {
+func buildBatchRequestItems(items []GetItemRequest, o getOpts) (map[string]types.KeysAndAttributes, error) {
 	requestItems := make(map[string]types.KeysAndAttributes)
 
 	for _, item := range items {
@@ -144,7 +146,7 @@ func (g *getter) buildBatchRequestItems(items []GetItemRequest) (map[string]type
 		keysAndAttrs, exists := requestItems[tableName]
 		if !exists {
 			keysAndAttrs = types.KeysAndAttributes{
-				ConsistentRead: ptr(!g.opts.eventuallyConsistent),
+				ConsistentRead: ptr(!o.eventuallyConsistent),
 			}
 
 			// For BatchGetItem, projection is per-table, use first item's projection
@@ -230,18 +232,24 @@ func extractItemsFromResponses(responses []types.ItemResponse) []Item {
 	return items
 }
 
-// GetOption configures the getter behavior.
-// Options apply to all getter methods: GetItem, GetItemsTx, and GetItemsBatch.
+// GetOption configures a lookup by key: [Client.GetItem] and
+// [Client.GetItemsBatch]. GetItemsTx takes none.
 type GetOption func(*getOpts)
 
 type getOpts struct {
-	// Note: TransactGetItems always uses serializable isolation.
 	eventuallyConsistent bool
 }
 
-// WithEventualConsistency enables eventually consistent reads for lookups.
-// By default, reads are strongly consistent.
-// Note: This option has no effect on GetItemsTx, which always uses serializable isolation.
+func applyGetOptions(opts []GetOption) getOpts {
+	var o getOpts
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
+
+// WithEventualConsistency makes a lookup eventually consistent.
+// By default, lookups are strongly consistent.
 func WithEventualConsistency() GetOption {
 	return func(o *getOpts) {
 		o.eventuallyConsistent = true

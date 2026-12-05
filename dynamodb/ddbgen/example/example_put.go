@@ -64,7 +64,7 @@ func main() {
 		OrderIndex.QueryPartition("tenant-123").OrderIDBeginsWith("2024"),
 	).Descending()
 
-	batch := db.NewBatch()
+	batch := db.NewWriteBatch()
 	batch.AddAction(
 		UserIndex.UnsafePut(user),
 		UserIndex.UnsafePut(user),

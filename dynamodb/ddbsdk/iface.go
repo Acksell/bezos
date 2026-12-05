@@ -6,61 +6,52 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// IO reads and writes. [Client] implements it.
 type IO interface {
 	Writer
 	Reader
 }
 
+// Writer changes items: one at a time, several atomically in a transaction,
+// or many in a batch without atomicity.
 type Writer interface {
-	NewTx(...TxOption) Txer
-	NewBatch(...BatchOption) Batcher
+	// NewTx starts a transaction. Add actions to it and commit them
+	// together.
+	NewTx(...TxOption) *Tx
+	// NewWriteBatch starts a batch of puts and deletes. A batch is not
+	// atomic, and its actions cannot carry conditions.
+	NewWriteBatch(...BatchOption) *WriteBatch
 
 	PutItem(context.Context, PutItemAction) error
 	UpdateItem(context.Context, UpdateItemAction) error
 	DeleteItem(context.Context, DeleteItemAction) error
 }
 
+// Reader looks items up by key and queries them.
+//
+// Lookups are strongly consistent unless [WithEventualConsistency] is given.
 type Reader interface {
+	// NewQuery prepares a query of one partition of a table or index.
 	NewQuery(QueryBuilder) *Querier
-	NewLookup(...GetOption) Getter
-}
 
-type Txer interface {
-	AddAction(...Action)
-	Commit(context.Context) error
-}
-
-type Batcher interface {
-	// AddAction appends one or more actions to the batch.
-	// Batch only supports Put and Delete actions, without conditions.
-	AddAction(...BatchAction)
-	ExecChunk(context.Context) (ExecResult, error)
-	ExecAll(context.Context) error
-}
-
-// ConsistentReads are enabled by default.
-// To use EventuallyConsistent reads, add the WithEventualConsistency option.
-type Getter interface {
-	// GetItem retrieves a single item from DynamoDB.
-	// Serializable isolation.
-	GetItem(context.Context, GetItemRequest) (Item, error)
-	// GetItemsTx retrieves multiple items.
-	// Serializable isolation.
+	// GetItem retrieves a single item. It returns nil if there is none.
+	GetItem(context.Context, GetItemRequest, ...GetOption) (Item, error)
+	// GetItemsTx retrieves several items in one transaction, so they are
+	// read as of one moment (serializable isolation). It takes no
+	// consistency option: a transaction is always strongly consistent.
+	//
 	// Maximum 100 items per transaction (DynamoDB limit).
 	// Each item can have its own projection since items may have different schemas.
-	GetItemsTx(context.Context, ...GetItemRequest) ([]Item, error)
-	// GetItemsBatch retrieves multiple items using BatchGetItem.
+	GetItemsTx(context.Context, []GetItemRequest) ([]Item, error)
+	// GetItemsBatch retrieves several items using BatchGetItem.
 	//
-	// As a batch unit, not serializable isolation. Only read-committed isolation.
-	// On a per-item basis, it is serializable.
-	// Translation:
-	// If there's a concurrent transaction write request in-flight,
-	// it's possible that you'll be able to read the new state of
-	// some of the items and the old state of the other items.
-	// If you need better isolation guarantees, use GetItemsTx.
+	// The batch as a whole is not isolated: each item is read on its own.
+	// If a transaction is writing some of the items at the same time, the
+	// result can hold the new state of some and the old state of others.
+	// Use GetItemsTx when the items must be consistent with each other.
 	//
 	// Maximum 100 items per batch (DynamoDB limit).
-	GetItemsBatch(context.Context, ...GetItemRequest) ([]Item, error)
+	GetItemsBatch(context.Context, []GetItemRequest, ...GetOption) ([]Item, error)
 }
 
 // Item represents a raw DynamoDB item as returned from Get operations.
