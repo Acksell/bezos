@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -244,7 +245,26 @@ var conditionCases = func() []testCase {
 	for _, row := range conditionRows {
 		cases = append(cases, testCase{row.name, func(t *testing.T, e *env) { runConditionRow(t, e, row) }})
 	}
-	return cases
+	return append(cases, testCase{"size_of_a_string_counts_utf16_units", func(t *testing.T, e *env) {
+		// One character outside the basic plane: 1 code point, 2 UTF-16
+		// units, 4 bytes of UTF-8.
+		key := item{"pk": S(e.pk(t)), "sk": S("a")}
+		e.put(t, e.table(tableMain), merge(key, item{"astral": S("\U0001F600"), "accent": S("h\u00e9")}))
+		sizeOf := func(attr string) int {
+			for n := 0; n <= 8; n++ {
+				q := e.partition(t, tableMain)
+				q.FilterExpression = aws.String("size(" + attr + ") = :n")
+				q.ExpressionAttributeValues[":n"] = N(strconv.Itoa(n))
+				if len(e.queryAll(t, q)) == 1 {
+					return n
+				}
+			}
+			t.Fatalf("size(%s) is not between 0 and 8", attr)
+			return -1
+		}
+		require.Equal(t, 2, sizeOf("accent"))
+		require.Equal(t, 2, sizeOf("astral"))
+	}})
 }()
 
 // runConditionRow evaluates the row twice: as the ConditionExpression of a

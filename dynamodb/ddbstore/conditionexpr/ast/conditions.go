@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/astutil"
 	"github.com/acksell/bezos/dynamodb/ddbstore/internal/number"
@@ -498,7 +498,13 @@ func (f *FunctionCall) GetValue(input Input, doc map[string]AttributeValue) (*Op
 func sizeOf(v AttributeValue) (int, bool) {
 	switch v.Type {
 	case STRING:
-		return utf8.RuneCountInString(v.Value.(string)), true
+		// DynamoDB counts UTF-16 code units: a character outside the
+		// basic plane, such as an emoji, counts as two.
+		size := 0
+		for _, r := range v.Value.(string) {
+			size += utf16.RuneLen(r)
+		}
+		return size, true
 	case BINARY:
 		return len(v.Value.([]byte)), true
 	case STRING_SET, NUMBER_SET:

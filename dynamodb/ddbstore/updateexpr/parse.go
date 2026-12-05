@@ -3,6 +3,7 @@ package updateexpr
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/internal/number"
@@ -122,45 +123,113 @@ func Apply(expr *ast.UpdateExpression, input EvalInput, oldItem map[string]types
 	}, nil
 }
 
-// extractUpdatedAttributes returns only the top-level attributes that were modified.
-// DynamoDB returns the entire top-level attribute, not just the nested path that changed.
+// touched is the set of document paths an update expression changes, as a
+// tree: a path is a walk from the root, and a leaf marks where one ends.
+type touched struct {
+	leaf    bool
+	names   map[string]*touched
+	indexes map[int]*touched
+}
+
+func (n *touched) add(path *ast.AttributePath, names map[string]string) {
+	for _, part := range path.Parts {
+		var next *touched
+		switch {
+		case part.Index != nil:
+			if n.indexes == nil {
+				n.indexes = map[int]*touched{}
+			}
+			if next = n.indexes[*part.Index]; next == nil {
+				next = &touched{}
+				n.indexes[*part.Index] = next
+			}
+		case part.Identifier != nil:
+			name := part.Identifier.GetName(names)
+			if n.names == nil {
+				n.names = map[string]*touched{}
+			}
+			if next = n.names[name]; next == nil {
+				next = &touched{}
+				n.names[name] = next
+			}
+		default:
+			continue
+		}
+		n = next
+	}
+	n.leaf = true
+}
+
+// extract returns the part of a value that the touched paths lead to, or nil
+// when they lead nowhere. A map keeps only its touched entries, and a list
+// only its touched elements, in order.
+func (n *touched) extract(av types.AttributeValue) types.AttributeValue {
+	if n.leaf {
+		return av
+	}
+	switch v := av.(type) {
+	case *types.AttributeValueMemberM:
+		if out := n.extractMap(v.Value); len(out) > 0 {
+			return &types.AttributeValueMemberM{Value: out}
+		}
+	case *types.AttributeValueMemberL:
+		indexes := make([]int, 0, len(n.indexes))
+		for i := range n.indexes {
+			indexes = append(indexes, i)
+		}
+		sort.Ints(indexes)
+		var out []types.AttributeValue
+		// TODO(ai-review): UPDATED_NEW reads list indexes from the updated list, which a REMOVE in the same update has shifted https://github.com/Acksell/bezos/pull/10#discussion_r4812375084
+		for _, i := range indexes {
+			if i < 0 || i >= len(v.Value) {
+				continue
+			}
+			if element := n.indexes[i].extract(v.Value[i]); element != nil {
+				out = append(out, element)
+			}
+		}
+		if len(out) > 0 {
+			return &types.AttributeValueMemberL{Value: out}
+		}
+	}
+	return nil
+}
+
+func (n *touched) extractMap(doc map[string]types.AttributeValue) map[string]types.AttributeValue {
+	out := map[string]types.AttributeValue{}
+	for name, child := range n.names {
+		av, ok := doc[name]
+		if !ok {
+			continue
+		}
+		if part := child.extract(av); part != nil {
+			out[name] = part
+		}
+	}
+	return out
+}
+
+// extractUpdatedAttributes returns the parts of an item that the update
+// expression changes: what UPDATED_OLD and UPDATED_NEW return. An update of
+// a.b returns only b inside a, not the rest of a.
 func extractUpdatedAttributes(expr *ast.UpdateExpression, names map[string]string, item map[string]types.AttributeValue) map[string]types.AttributeValue {
 	if item == nil {
 		return nil
 	}
-
-	// Collect all top-level attribute names that were touched
-	touched := make(map[string]struct{})
-
+	root := &touched{}
 	for _, action := range expr.SetActions {
-		if name := getTopLevelName(action.Path, names); name != "" {
-			touched[name] = struct{}{}
-		}
+		root.add(action.Path, names)
 	}
 	for _, action := range expr.RemoveActions {
-		if name := getTopLevelName(action.Path, names); name != "" {
-			touched[name] = struct{}{}
-		}
+		root.add(action.Path, names)
 	}
 	for _, action := range expr.AddActions {
-		if name := getTopLevelName(action.Path, names); name != "" {
-			touched[name] = struct{}{}
-		}
+		root.add(action.Path, names)
 	}
 	for _, action := range expr.DeleteActions {
-		if name := getTopLevelName(action.Path, names); name != "" {
-			touched[name] = struct{}{}
-		}
+		root.add(action.Path, names)
 	}
-
-	// Extract values for touched attributes
-	result := make(map[string]types.AttributeValue)
-	for name := range touched {
-		if val, ok := item[name]; ok {
-			result[name] = val
-		}
-	}
-	return result
+	return root.extractMap(item)
 }
 
 // TopLevelNames returns the top-level attributes the expression writes to.

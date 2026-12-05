@@ -155,6 +155,16 @@ func (s *Store) run(r *rangeRead) (*rangeResult, error) {
 			it.Seek(r.prefix)
 		}
 
+		// The limit counts the items read, not the items kept. Reaching it
+		// yields a key to continue from, with one exception that DynamoDB
+		// makes too: when the next item of the partition lies beyond the
+		// sort key range, the read is known to be complete and there is no
+		// key. When the limit lands on the very last item, DynamoDB usually
+		// returns a key and sometimes does not, for the same request. The
+		// store always returns one, so that code which pages has to cope
+		// with an empty last page.
+		var last map[string]types.AttributeValue
+		full := func() bool { return r.limit != nil && result.scanned >= *r.limit }
 		for ; it.Valid(); it.Next() {
 			if !r.inSegment(it.Item().Key()) {
 				continue
@@ -173,6 +183,12 @@ func (s *Store) run(r *rangeRead) (*rangeResult, error) {
 				continue
 			}
 
+			if full() {
+				// Another item of the range follows.
+				result.lastKey = r.keyOf(last)
+				return nil
+			}
+
 			var item map[string]types.AttributeValue
 			err := it.Item().Value(func(val []byte) (err error) {
 				item, err = DeserializeItem(val)
@@ -184,6 +200,7 @@ func (s *Store) run(r *rangeRead) (*rangeResult, error) {
 
 			// TODO(ai-review): index reads return the whole item whatever the index projects (KEYS_ONLY, INCLUDE) https://github.com/Acksell/bezos/pull/7#discussion_r4812381830
 			result.scanned++
+			last = item
 			keep := true
 			if r.filter != nil {
 				if keep, err = r.filter.Eval(item); err != nil {
@@ -193,14 +210,9 @@ func (s *Store) run(r *rangeRead) (*rangeResult, error) {
 			if keep {
 				result.items = append(result.items, item)
 			}
-
-			// The limit counts the items read, not the items kept, and
-			// reaching it always yields a key to continue from, even if
-			// nothing follows.
-			if r.limit != nil && result.scanned >= *r.limit {
-				result.lastKey = r.keyOf(item)
-				return nil
-			}
+		}
+		if full() {
+			result.lastKey = r.keyOf(last)
 		}
 		return nil
 	})

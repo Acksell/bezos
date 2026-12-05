@@ -58,6 +58,29 @@ var scanCases = []testCase{
 		}
 		require.Equal(t, []string{"a", "b", "c", "d", "e"}, sorted(strs(flatten(pages), "pk")))
 	}},
+	{"scan_limit_reached_on_the_last_item_may_return_a_key", func(t *testing.T, e *env) {
+		table := e.newTable(t, tableSimple)
+		for _, pk := range []string{"a", "b"} {
+			e.put(t, table, item{"pk": S(pk)})
+		}
+		scan := &dynamodb.ScanInput{TableName: table, ConsistentRead: aws.Bool(true), Limit: aws.Int32(2)}
+		out, err := e.db.Scan(ctx(t), scan)
+		require.NoError(t, err)
+		require.Len(t, out.Items, 2)
+
+		// DynamoDB returned a key every time this was tried, but it does
+		// not promise one: queries in the same position were seen both
+		// with and without. With a key, the next page is empty.
+		if len(out.LastEvaluatedKey) == 0 {
+			return
+		}
+		requireItem(t, out.Items[len(out.Items)-1], out.LastEvaluatedKey)
+		scan.ExclusiveStartKey = out.LastEvaluatedKey
+		out, err = e.db.Scan(ctx(t), scan)
+		require.NoError(t, err)
+		require.Empty(t, out.Items)
+		require.Empty(t, out.LastEvaluatedKey)
+	}},
 	{"parallel_scan_segments_hold_every_item_once", func(t *testing.T, e *env) {
 		table := e.newTable(t, tableSimple)
 		var want []string
