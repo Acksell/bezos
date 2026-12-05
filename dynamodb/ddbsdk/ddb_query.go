@@ -115,7 +115,8 @@ func NewQuerier(ddb ddbiface.ReadWriteClient, qb QueryBuilder) *Querier {
 }
 
 // EventuallyConsistent enables eventually consistent reads.
-// By default, reads are strongly consistent.
+// By default, reads of a table are strongly consistent. Reads of an index
+// are always eventually consistent.
 func (q *Querier) EventuallyConsistent() *Querier {
 	q.eventuallyConsistent = true
 	return q
@@ -199,6 +200,11 @@ func (q *Querier) Next(ctx context.Context) (*QueryResult, error) {
 		return nil, fmt.Errorf("failed to build query expression: %w", err)
 	}
 
+	// A global secondary index cannot be read consistently: DynamoDB rejects
+	// the request outright. So an index query is always eventually
+	// consistent, whatever the querier was asked for.
+	consistent := !q.eventuallyConsistent && q.queryDef.IndexName == nil
+
 	res, err := q.awsddb.Query(ctx, &dynamodbv2.QueryInput{
 		TableName:                 &q.queryDef.Table.Name,
 		IndexName:                 q.queryDef.IndexName,
@@ -207,7 +213,7 @@ func (q *Querier) Next(ctx context.Context) (*QueryResult, error) {
 		ProjectionExpression:      expr.Projection(),
 		ExpressionAttributeValues: expr.Values(),
 		ExpressionAttributeNames:  expr.Names(),
-		ConsistentRead:            ptr(!q.eventuallyConsistent),
+		ConsistentRead:            ptr(consistent),
 		Limit:                     ptr(q.pageSize),
 		ScanIndexForward:          ptr(!q.descending),
 		ExclusiveStartKey:         q.lastCursor,
