@@ -13,6 +13,8 @@ func (s *Store) PutItem(ctx context.Context, params *dynamodb.PutItemInput, optF
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if params.Item == nil {
 		return nil, validationErrorf("Item is required")
 	}
@@ -26,6 +28,9 @@ func (s *Store) PutItem(ctx context.Context, params *dynamodb.PutItemInput, optF
 	case "", types.ReturnValueNone, types.ReturnValueAllOld:
 	default:
 		return nil, validationErrorf("ReturnValues can only be ALL_OLD or NONE")
+	}
+	if err := checkReturnOnFailure(params.ReturnValuesOnConditionCheckFailure); err != nil {
+		return nil, err
 	}
 
 	tabl, err := s.getTable(params.TableName)
@@ -62,4 +67,14 @@ func returnOnFailure(setting types.ReturnValuesOnConditionCheckFailure, oldItem 
 		return oldItem
 	}
 	return nil
+}
+
+// checkReturnOnFailure rejects a ReturnValuesOnConditionCheckFailure that
+// DynamoDB does not know.
+func checkReturnOnFailure(setting types.ReturnValuesOnConditionCheckFailure) error {
+	switch setting {
+	case "", types.ReturnValuesOnConditionCheckFailureNone, types.ReturnValuesOnConditionCheckFailureAllOld:
+		return nil
+	}
+	return validationErrorf("ReturnValuesOnConditionCheckFailure can only be ALL_OLD or NONE")
 }

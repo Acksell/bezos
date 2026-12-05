@@ -460,6 +460,18 @@ func TestPathOverlapValidation(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "a name holding a dot is one step, not a path",
+			expr:    "SET #a = :val1, foo = :val2",
+			names:   map[string]string{"#a": "foo.bar"},
+			wantErr: false,
+		},
+		{
+			name:    "a name that looks like an index is not an index",
+			expr:    "SET #a = :val1, myList[0] = :val2",
+			names:   map[string]string{"#a": "myList[0]"},
+			wantErr: false,
+		},
+		{
 			name:    "expression attr name resolves to overlap",
 			expr:    "SET #a = :val REMOVE bar",
 			names:   map[string]string{"#a": "bar"},
