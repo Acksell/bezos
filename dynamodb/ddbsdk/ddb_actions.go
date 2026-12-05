@@ -3,6 +3,7 @@ package ddbsdk
 import (
 	"time"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -45,8 +46,9 @@ type Put struct {
 	Entity DynamoEntity
 	Key    table.PrimaryKey
 
-	ttlExpiry *time.Time
-	gsiKeys   []table.PrimaryKey
+	ttlExpiry     *time.Time
+	gsiKeys       []table.PrimaryKey
+	discriminator *index.Discriminator
 
 	c expression2.ConditionBuilder
 }
@@ -80,6 +82,7 @@ type UnsafeUpdate struct {
 
 	ttlExpiry          *time.Time
 	allowNonIdempotent bool
+	discriminator      *index.Discriminator
 
 	u expression2.UpdateBuilder
 	c expression2.ConditionBuilder

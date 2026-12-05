@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -66,6 +67,13 @@ type QueryDef[T any] struct {
 	IndexName *string
 	Partition any
 	SortKey   SortKeyCondition
+
+	// Discriminator, when set, limits the query to the items that hold its
+	// value, with a filter. Generated code sets it from the index
+	// definition. Like any filter, it is applied after the read: filtered
+	// items still consume read capacity, and a page can hold fewer items
+	// than the page size even when more follow.
+	Discriminator *index.Discriminator
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -105,6 +113,13 @@ func (qd QueryDef[T]) OnIndex(name string) QueryDef[T] {
 // WithSKCondition sets the sort key condition for the query. Returns a new QueryDef.
 func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 	qd.SortKey = sk
+	return qd
+}
+
+// WithDiscriminator limits the query to the items that hold the value d
+// declares. A nil d limits nothing. Returns a new QueryDef.
+func (qd QueryDef[T]) WithDiscriminator(d *index.Discriminator) QueryDef[T] {
+	qd.Discriminator = d
 	return qd
 }
 
@@ -209,8 +224,16 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	}
 	b = b.WithKeyCondition(key)
 
-	if q.filter.IsSet() {
-		b = b.WithFilter(q.filter)
+	filter := q.filter
+	if d := q.queryDef.Discriminator; d != nil {
+		if filter.IsSet() {
+			filter = discriminatorCondition(d).And(filter)
+		} else {
+			filter = discriminatorCondition(d)
+		}
+	}
+	if filter.IsSet() {
+		b = b.WithFilter(filter)
 	}
 
 	if len(q.projectionAttributes) > 0 {

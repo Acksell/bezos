@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -29,6 +30,11 @@ type GetDef[T any] struct {
 	Table      table.TableDefinition
 	Key        table.PrimaryKey
 	Projection []string // Optional: limits which attributes are returned
+
+	// Discriminator, when set, is checked on the item found: [Client.Get]
+	// returns [ErrOtherEntity] for an item that does not hold its value.
+	// Generated code sets it from the index definition.
+	Discriminator *index.Discriminator
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -40,6 +46,13 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 // retrieved keep their zero value. Returns a new GetDef.
 func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
 	d.Projection = attrs
+	return d
+}
+
+// WithDiscriminator makes [Client.Get] check that the item found holds the
+// value d declares. A nil d checks nothing. Returns a new GetDef.
+func (d GetDef[T]) WithDiscriminator(disc *index.Discriminator) GetDef[T] {
+	d.Discriminator = disc
 	return d
 }
 
@@ -55,8 +68,16 @@ func (d GetDef[T]) Request() GetItemRequest {
 //
 // Options: [WithEventualConsistency]
 func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOption) (*T, error) {
-	item, err := c.GetItem(ctx, def.Request(), opts...)
+	req := def.Request()
+	if def.Discriminator != nil && len(req.Projection) > 0 {
+		// The check needs the attribute, whatever the caller projects.
+		req.Projection = append(req.Projection[:len(req.Projection):len(req.Projection)], def.Discriminator.Attribute)
+	}
+	item, err := c.GetItem(ctx, req, opts...)
 	if err != nil || item == nil {
+		return nil, err
+	}
+	if err := checkDiscriminator(item, def.Discriminator); err != nil {
 		return nil, err
 	}
 	v, err := decodeItem[T](item)
