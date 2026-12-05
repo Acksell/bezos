@@ -72,3 +72,21 @@ func TestCreateTableInput_NoGSIs(t *testing.T) {
 	require.Len(t, in.KeySchema, 1)
 	require.Len(t, in.AttributeDefinitions, 1)
 }
+
+// A key name declared with two kinds is a mistake in the definition. Both
+// declarations must reach the backend so that it can reject the request,
+// rather than one of them silently winning.
+func TestCreateTableInput_ConflictingKeyKindsAreNotHidden(t *testing.T) {
+	def := TableDefinition{
+		Name:           "conflict",
+		KeyDefinitions: PrimaryKeyDefinition{PartitionKey: KeyDef{Name: "pk", Kind: KeyKindS}},
+		GSIs: []GSIDefinition{{
+			Name:           "gsi",
+			KeyDefinitions: PrimaryKeyDefinition{PartitionKey: KeyDef{Name: "pk", Kind: KeyKindN}},
+		}},
+	}
+	require.Equal(t, []types.AttributeDefinition{
+		{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+		{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeN},
+	}, def.CreateTableInput().AttributeDefinitions)
+}

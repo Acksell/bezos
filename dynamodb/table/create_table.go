@@ -13,10 +13,12 @@ import (
 // between a TableDefinition and whatever backend a test or tool runs against.
 //
 // The table is created with on-demand billing, and every GSI projects all
-// attributes. TimeToLiveKey is not part of table creation in DynamoDB (it is
+// attributes. The definition is translated as it is, without validation:
+// mistakes such as two GSIs with the same name are reported by the backend
+// when the table is created. TimeToLiveKey is not part of table creation in DynamoDB (it is
 // enabled separately with UpdateTimeToLive), so it is not included here.
 func (t TableDefinition) CreateTableInput() *dynamodb.CreateTableInput {
-	attrs := &attributeDefinitions{seen: make(map[string]struct{})}
+	attrs := &attributeDefinitions{seen: make(map[KeyDef]struct{})}
 
 	input := &dynamodb.CreateTableInput{
 		TableName:   aws.String(t.Name),
@@ -45,16 +47,20 @@ func CreateTableInputs(defs ...TableDefinition) []*dynamodb.CreateTableInput {
 
 // attributeDefinitions collects the distinct key attributes of a table and
 // its indexes, in the order they are first seen.
+//
+// An attribute is identified by its name and kind together. If a definition
+// uses one name with two different kinds, both are emitted, so the invalid
+// request is rejected by the backend instead of one kind silently winning.
 type attributeDefinitions struct {
-	seen map[string]struct{}
+	seen map[KeyDef]struct{}
 	defs []types.AttributeDefinition
 }
 
 func (a *attributeDefinitions) add(k KeyDef) {
-	if _, ok := a.seen[k.Name]; ok {
+	if _, ok := a.seen[k]; ok {
 		return
 	}
-	a.seen[k.Name] = struct{}{}
+	a.seen[k] = struct{}{}
 	a.defs = append(a.defs, types.AttributeDefinition{
 		AttributeName: aws.String(k.Name),
 		AttributeType: types.ScalarAttributeType(k.Kind),

@@ -211,3 +211,64 @@ func TestStore_CreateTable(t *testing.T) {
 		assert.Contains(t, err.Error(), "not found in AttributeDefinitions")
 	})
 }
+
+func TestStore_CreateTable_RejectsInvalidDefinitions(t *testing.T) {
+	gsi := func(name, key string) types.GlobalSecondaryIndex {
+		return types.GlobalSecondaryIndex{
+			IndexName:  aws.String(name),
+			KeySchema:  []types.KeySchemaElement{{AttributeName: aws.String(key), KeyType: types.KeyTypeHash}},
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		input   *dynamodb.CreateTableInput
+		wantErr string
+	}{
+		{
+			name: "two indexes with the same name",
+			input: &dynamodb.CreateTableInput{
+				TableName: aws.String("t"),
+				KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
+				AttributeDefinitions: []types.AttributeDefinition{
+					{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+					{AttributeName: aws.String("a"), AttributeType: types.ScalarAttributeTypeS},
+					{AttributeName: aws.String("b"), AttributeType: types.ScalarAttributeTypeS},
+				},
+				GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{gsi("gsi1", "a"), gsi("gsi1", "b")},
+			},
+			wantErr: "duplicate index name: gsi1",
+		},
+		{
+			name: "one attribute defined with two types",
+			input: &dynamodb.CreateTableInput{
+				TableName: aws.String("t"),
+				KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
+				AttributeDefinitions: []types.AttributeDefinition{
+					{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+					{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeN},
+				},
+			},
+			wantErr: `attribute "pk" is defined with conflicting types S and N`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+
+			store := newTestStore(t)
+			_, err := store.CreateTable(ctx, tt.input)
+			require.ErrorContains(t, err, tt.wantErr)
+
+			// A rejected table must not be left half-registered.
+			_, err = store.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: tt.input.TableName})
+			var notFound *types.ResourceNotFoundException
+			require.ErrorAs(t, err, &notFound)
+
+			// New rejects the same definitions.
+			_, err = New(StoreOptions{InMemory: true}, tt.input)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}

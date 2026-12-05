@@ -52,15 +52,46 @@ func TestNewMemoryClient(t *testing.T) {
 	roundTrip(t, ddbtest.NewMemoryClient(usersTable))
 }
 
+func getUser(t *testing.T, db *ddbsdk.Client, id string) ddbsdk.Item {
+	t.Helper()
+	item, err := db.NewLookup().GetItem(context.Background(), ddbsdk.GetItemRequest{Table: usersTable, Key: userKey(id)})
+	require.NoError(t, err)
+	return item
+}
+
 func TestNewDiskClient(t *testing.T) {
-	roundTrip(t, ddbtest.NewDiskClient(t.TempDir(), usersTable))
+	db, closeStore := ddbtest.NewDiskClient(t.TempDir(), usersTable)
+	defer closeStore()
+	roundTrip(t, db)
+}
+
+func TestNewDiskClient_ReopenAfterClose(t *testing.T) {
+	path := t.TempDir()
+
+	db, closeStore := ddbtest.NewDiskClient(path, usersTable)
+	roundTrip(t, db)
+	require.NoError(t, closeStore())
+
+	// Closing released the path, and the item written before is still there.
+	reopened, closeReopened := ddbtest.NewDiskClient(path, usersTable)
+	defer closeReopened()
+	require.NotEmpty(t, getUser(t, reopened, "1"))
+}
+
+func TestNewMemoryClient_InvalidTablePanics(t *testing.T) {
+	duplicateGSIs := usersTable
+	gsi := table.GSIDefinition{
+		Name:           "by-name",
+		KeyDefinitions: table.PrimaryKeyDefinition{PartitionKey: table.KeyDef{Name: "name", Kind: table.KeyKindS}},
+	}
+	duplicateGSIs.GSIs = []table.GSIDefinition{gsi, gsi}
+
+	require.Panics(t, func() { ddbtest.NewMemoryClient(duplicateGSIs) })
 }
 
 func TestNewMemoryClient_ClientsAreIsolated(t *testing.T) {
 	roundTrip(t, ddbtest.NewMemoryClient(usersTable))
 
 	other := ddbtest.NewMemoryClient(usersTable)
-	item, err := other.NewLookup().GetItem(context.Background(), ddbsdk.GetItemRequest{Table: usersTable, Key: userKey("1")})
-	require.NoError(t, err)
-	require.Empty(t, item, "a new memory client must not see another client's items")
+	require.Empty(t, getUser(t, other, "1"), "a new memory client must not see another client's items")
 }
