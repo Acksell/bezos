@@ -422,7 +422,7 @@ func TestTransaction_GetItemsTx(t *testing.T) {
 		{Table: txTestTable, Key: txTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests)
+	results, err := db.GetItemsTx(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -481,7 +481,7 @@ func TestTransaction_GetItemsTx_WithProjection(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests)
+	results, err := db.GetItemsTx(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -622,7 +622,7 @@ func TestTransaction_GetItemsTx_TooManyItems(t *testing.T) {
 		}
 	}
 
-	_, err := db.GetItemsTx(ctx, requests)
+	_, err := db.GetItemsTx(ctx, requests...)
 	if err == nil {
 		t.Fatal("expected error for >100 items in transaction")
 	}

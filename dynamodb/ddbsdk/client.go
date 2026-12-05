@@ -29,7 +29,7 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 
 // NewQuery creates a new querier.
 //
-// Configure with method chaining: Descending(), PageSize(n), Projection(...), Filter(...), EventuallyConsistent().
+// Configure with method chaining: Descending(), PageSize(n), Projection(...), Filter(...).
 //
 // The items of the result have the type the query was built for. A query
 // from generated code returns entities:

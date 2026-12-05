@@ -197,18 +197,64 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{sk
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual({{skBoundExpr $idx.SortKey}}))
 }
 {{end}}
+// -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// {{$idx.Name}}IndexEventual describes reads of {{resultType $idx}} that may miss a write made
+// just before them, at half the read cost. Get it from
+// {{$idx.Name}}Index.EventuallyConsistent().
+type {{$idx.Name}}IndexEventual struct {
+	idx *{{$idx.Name}}IndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *{{$idx.Name}}IndexUtil) EventuallyConsistent() {{$idx.Name}}IndexEventual {
+	return {{$idx.Name}}IndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one {{resultType $idx}} by its key.
+func (e {{$idx.Name}}IndexEventual) Get({{allParams $idx}}) ddbsdk.GetDef[{{resultType $idx}}] {
+	return e.idx.Get({{allArgs $idx}}).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e {{$idx.Name}}IndexEventual) Partition({{pkParams $idx.PartitionKey}}) {{$idx.Name}}PrimaryQuery {
+	q := e.idx.Partition({{pkArgs $idx.PartitionKey}})
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
 {{range $gsi := $idx.GSIs}}
 // -------------------------------------------------------------------------
 // {{$idx.Name}}Index{{$gsi.Name}} - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// {{$idx.Name}}Index{{$gsi.Name}}Util provides query methods for the {{$gsi.Name}} GSI.
+// {{$idx.Name}}Index{{$gsi.Name}}Util is the {{$gsi.Name}} GSI of {{resultType $idx}}.
+//
+// DynamoDB can only read a GSI with eventual consistency: a query may miss a
+// write made just before it. So the queries are reached through
+// EventuallyConsistent(), which is the acknowledgment that this is fine.
 type {{$idx.Name}}Index{{$gsi.Name}}Util struct {
 	primary *{{$idx.Name}}IndexUtil
 }
 
 // {{$idx.Name}}Index{{$gsi.Name}} is the query-only wrapper for the {{$gsi.Name}} GSI.
 var {{$idx.Name}}Index{{$gsi.Name}} = {{$idx.Name}}Index{{$gsi.Name}}Util{primary: &{{$idx.Name}}Index}
+
+// {{$idx.Name}}Index{{$gsi.Name}}Eventual describes the queries on the {{$gsi.Name}} GSI. Get it
+// from {{$idx.Name}}Index{{$gsi.Name}}.EventuallyConsistent().
+type {{$idx.Name}}Index{{$gsi.Name}}Eventual struct {
+	gsi {{$idx.Name}}Index{{$gsi.Name}}Util
+}
+
+// EventuallyConsistent returns the queries on the {{$gsi.Name}} GSI. They may miss
+// a write made just before them.
+func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) EventuallyConsistent() {{$idx.Name}}Index{{$gsi.Name}}Eventual {
+	return {{$idx.Name}}Index{{$gsi.Name}}Eventual{gsi: idx}
+}
 
 // {{$idx.Name}}{{$gsi.Name}}Query is a query builder for the {{$gsi.Name}} GSI.
 type {{$idx.Name}}{{$gsi.Name}}Query struct {
@@ -227,10 +273,12 @@ var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query
 // The query is limited to the sort keys of {{resultType $idx}}, so that other
 // entities stored in the same partition are not returned.
 {{- end}}
-func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.PartitionKey}}) {{$idx.Name}}{{$gsi.Name}}Query {
+func (e {{$idx.Name}}Index{{$gsi.Name}}Eventual) Partition({{pkParams $gsi.PartitionKey}}) {{$idx.Name}}{{$gsi.Name}}Query {
 	return {{$idx.Name}}{{$gsi.Name}}Query{
-		idx: &idx,
-		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
+		idx: &e.gsi,
+		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](e.gsi.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
+			OnIndex("{{$gsi.Name}}").
+			WithEventualConsistency(){{with entityCondition $gsi.SortKey}}.
 			WithSKCondition({{.}}){{end}},
 	}
 }

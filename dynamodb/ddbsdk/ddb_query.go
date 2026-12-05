@@ -32,6 +32,7 @@ type DynamoKeyValue interface {
 //	// Create a QueryDef for partition key "USER#Ninja123"
 //	q := QueryPartition(usersTable, "USER#Ninja123").
 //		OnIndex("GSI1").
+//		WithEventualConsistency().
 //		WithSKCondition(BeginsWith("PROFILE#"))
 //	db.NewQuery(q).Descending().PageSize(20)
 //
@@ -66,6 +67,12 @@ type QueryDef[T any] struct {
 	IndexName *string
 	Partition any
 	SortKey   SortKeyCondition
+	// EventuallyConsistent allows the query to miss a write made just before
+	// it. A query on the table itself is strongly consistent by default, and
+	// this halves its read cost. A query on a global secondary index must set
+	// it, because such an index cannot be read any other way; see
+	// [ErrIndexNotStronglyConsistent].
+	EventuallyConsistent bool
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -108,6 +115,15 @@ func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 	return qd
 }
 
+// WithEventualConsistency allows the query to miss a write made just before
+// it; see the EventuallyConsistent field. Generated code offers this through
+// the index: OrderIndex.EventuallyConsistent().Partition("t1"). Returns a new
+// QueryDef.
+func (qd QueryDef[T]) WithEventualConsistency() QueryDef[T] {
+	qd.EventuallyConsistent = true
+	return qd
+}
+
 // Querier executes DynamoDB queries with configurable options.
 // Create with [Client.NewQuery] or [NewQuerier], then configure with method chaining.
 //
@@ -121,7 +137,6 @@ type Querier[T any] struct {
 	lastCursor map[string]types.AttributeValue
 
 	// Options set via method chaining
-	eventuallyConsistent bool
 	pageSize             int32
 	descending           bool
 	filter               expression2.ConditionBuilder
@@ -137,18 +152,6 @@ func NewQuerier[T any](ddb ddbiface.ReadWriteClient, qb QueryBuilder[T]) *Querie
 		queryDef: qb.Build(),
 		pageSize: defaultPageSize,
 	}
-}
-
-// EventuallyConsistent enables eventually consistent reads.
-//
-// By default a query on the table itself (its primary index) is strongly
-// consistent. A query on a global secondary index (GSI) is always eventually
-// consistent, whether or not EventuallyConsistent is called: DynamoDB cannot
-// read a GSI consistently, so such a query may miss a write made just before
-// it.
-func (q *Querier[T]) EventuallyConsistent() *Querier[T] {
-	q.eventuallyConsistent = true
-	return q
 }
 
 // Descending returns results in descending sort key order.
@@ -188,6 +191,12 @@ type QueryResult[T any] struct {
 
 // Next fetches the next page of the query.
 func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
+	if q.queryDef.IndexName != nil && !q.queryDef.EventuallyConsistent {
+		return nil, fmt.Errorf("%w: the query on index %q of table %q may miss a write made just before it; "+
+			"if that is fine here, build it with WithEventualConsistency(), or with Index.EventuallyConsistent() in generated code",
+			ErrIndexNotStronglyConsistent, *q.queryDef.IndexName, q.queryDef.Table.Name)
+	}
+
 	b := expression2.NewBuilder()
 
 	// Get the appropriate key definitions (GSI or primary table)
@@ -230,11 +239,6 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		return nil, fmt.Errorf("failed to build query expression: %w", err)
 	}
 
-	// A global secondary index cannot be read consistently: DynamoDB rejects
-	// the request outright. So a GSI query is always eventually consistent,
-	// whatever the querier was asked for.
-	consistent := !q.eventuallyConsistent && q.queryDef.IndexName == nil
-
 	res, err := q.awsddb.Query(ctx, &dynamodbv2.QueryInput{
 		TableName:                 &q.queryDef.Table.Name,
 		IndexName:                 q.queryDef.IndexName,
@@ -243,7 +247,7 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		ProjectionExpression:      expr.Projection(),
 		ExpressionAttributeValues: expr.Values(),
 		ExpressionAttributeNames:  expr.Names(),
-		ConsistentRead:            ptr(consistent),
+		ConsistentRead:            ptr(!q.queryDef.EventuallyConsistent),
 		Limit:                     ptr(q.pageSize),
 		ScanIndexForward:          ptr(!q.descending),
 		ExclusiveStartKey:         q.lastCursor,

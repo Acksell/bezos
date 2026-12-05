@@ -2,6 +2,7 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
@@ -197,6 +198,7 @@ func TestGetter_ConsistencyOption(t *testing.T) {
 	ctx := context.Background()
 	pk := getterTestKey("user#1", "profile")
 	req := GetItemRequest{Table: getterTestTable, Key: pk}
+	eventual := GetItemRequest{Table: getterTestTable, Key: pk, EventuallyConsistent: true}
 
 	tests := []struct {
 		name string
@@ -208,15 +210,15 @@ func TestGetter_ConsistencyOption(t *testing.T) {
 			return item != nil, err
 		}, true},
 		{"GetItem with eventual consistency", func(db *Client) (bool, error) {
-			item, err := db.GetItem(ctx, req, WithEventualConsistency())
+			item, err := db.GetItem(ctx, eventual)
 			return item != nil, err
 		}, false},
 		{"GetItemsBatch is strongly consistent by default", func(db *Client) (bool, error) {
-			items, err := db.GetItemsBatch(ctx, []GetItemRequest{req})
+			items, err := db.GetItemsBatch(ctx, req)
 			return len(items) == 1, err
 		}, true},
 		{"GetItemsBatch with eventual consistency", func(db *Client) (bool, error) {
-			items, err := db.GetItemsBatch(ctx, []GetItemRequest{req}, WithEventualConsistency())
+			items, err := db.GetItemsBatch(ctx, eventual)
 			return len(items) == 1, err
 		}, false},
 	}
@@ -240,6 +242,38 @@ func TestGetter_ConsistencyOption(t *testing.T) {
 				t.Fatalf("ConsistentRead sent = %v, want one read with %v", rec.consistentReads, tt.want)
 			}
 		})
+	}
+}
+
+func (r *recordingClient) Query(ctx context.Context, in *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+	r.consistentReads = append(r.consistentReads, aws.ToBool(in.ConsistentRead))
+	return r.ReadWriteClient.Query(ctx, in, optFns...)
+}
+
+func TestGetter_GetItemsBatch_MixedConsistencyOnOneTable(t *testing.T) {
+	rec := &recordingClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb}
+	db := NewClient(rec)
+
+	_, err := db.GetItemsBatch(context.Background(),
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile")},
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#2", "profile"), EventuallyConsistent: true},
+	)
+	if !errors.Is(err, ErrMixedConsistency) {
+		t.Fatalf("got %v, want ErrMixedConsistency", err)
+	}
+	if len(rec.consistentReads) != 0 {
+		t.Fatalf("the batch was sent although it was refused")
+	}
+}
+
+func TestGetter_GetItemsTx_RefusesEventualConsistency(t *testing.T) {
+	db := NewMemoryClient(getterTestTable)
+
+	_, err := db.GetItemsTx(context.Background(),
+		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#1", "profile"), EventuallyConsistent: true},
+	)
+	if !errors.Is(err, ErrTransactionNotEventuallyConsistent) {
+		t.Fatalf("got %v, want ErrTransactionNotEventuallyConsistent", err)
 	}
 }
 
@@ -269,7 +303,7 @@ func TestGetter_GetItemsBatch_AllFound(t *testing.T) {
 		{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests)
+	results, err := db.GetItemsBatch(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -320,7 +354,7 @@ func TestGetter_GetItemsBatch_PartiallyFound(t *testing.T) {
 		{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests)
+	results, err := db.GetItemsBatch(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -335,7 +369,7 @@ func TestGetter_GetItemsBatch_Empty(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
 
-	results, err := db.GetItemsBatch(ctx, nil)
+	results, err := db.GetItemsBatch(ctx)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -371,7 +405,7 @@ func TestGetter_GetItemsTx_AllFound(t *testing.T) {
 		{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests)
+	results, err := db.GetItemsTx(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -394,7 +428,7 @@ func TestGetter_GetItemsTx_MissingItemIsNil(t *testing.T) {
 	results, err := db.GetItemsTx(ctx, []GetItemRequest{
 		{Table: getterTestTable, Key: getterTestKey("user#404", "profile")},
 		{Table: getterTestTable, Key: pk},
-	})
+	}...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -413,7 +447,7 @@ func TestGetter_GetItemsTx_Empty(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
 
-	results, err := db.GetItemsTx(ctx, nil)
+	results, err := db.GetItemsTx(ctx)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -436,7 +470,7 @@ func TestGetter_GetItemsTx_ExceedsLimit(t *testing.T) {
 		}
 	}
 
-	_, err := db.GetItemsTx(ctx, requests)
+	_, err := db.GetItemsTx(ctx, requests...)
 	if err == nil {
 		t.Fatal("expected error when exceeding 100 items limit")
 	}
@@ -474,7 +508,7 @@ func TestGetter_GetItemsBatch_WithDifferentProjections(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests)
+	results, err := db.GetItemsBatch(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -518,7 +552,7 @@ func TestGetter_GetItemsTx_WithDifferentProjections(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests)
+	results, err := db.GetItemsTx(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}

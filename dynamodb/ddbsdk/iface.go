@@ -29,21 +29,22 @@ type Writer interface {
 
 // Reader looks items up by key and returns them raw.
 //
-// Lookups are strongly consistent unless [WithEventualConsistency] is given.
+// A lookup is strongly consistent unless its request says otherwise; see
+// [GetItemRequest].
 //
 // The typed reads, [Client.Get] and [Client.NewQuery], are not part of this
 // interface: they are generic methods, and Go does not allow those in an
 // interface.
 type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
-	GetItem(context.Context, GetItemRequest, ...GetOption) (Item, error)
+	GetItem(context.Context, GetItemRequest) (Item, error)
 	// GetItemsTx retrieves several items in one transaction, so they are
-	// read as of one moment (serializable isolation). It takes no
-	// consistency option: a transaction is always strongly consistent.
+	// read as of one moment (serializable isolation). A transaction is
+	// always strongly consistent.
 	//
 	// Maximum 100 items per transaction (DynamoDB limit).
 	// Each item can have its own projection since items may have different schemas.
-	GetItemsTx(context.Context, []GetItemRequest) ([]Item, error)
+	GetItemsTx(context.Context, ...GetItemRequest) ([]Item, error)
 	// GetItemsBatch retrieves several items using BatchGetItem.
 	//
 	// The batch as a whole is not isolated: each item is read on its own.
@@ -52,7 +53,7 @@ type Reader interface {
 	// Use GetItemsTx when the items must be consistent with each other.
 	//
 	// Maximum 100 items per batch (DynamoDB limit).
-	GetItemsBatch(context.Context, []GetItemRequest, ...GetOption) ([]Item, error)
+	GetItemsBatch(context.Context, ...GetItemRequest) ([]Item, error)
 }
 
 // Item represents a raw DynamoDB item as returned from Get operations.

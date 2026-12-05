@@ -2,6 +2,7 @@ package example
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
@@ -123,7 +124,7 @@ func TestQueryOnAGlobalSecondaryIndexReturnsEntities(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	res, err := db.NewQuery(UserIndexGSI1.Partition("ninja@example.com")).QueryAll(ctx)
+	res, err := db.NewQuery(UserIndexGSI1.EventuallyConsistent().Partition("ninja@example.com")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -136,14 +137,65 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	items, err := db.GetItemsBatch(ctx, []ddbsdk.GetItemRequest{
+	items, err := db.GetItemsBatch(ctx,
 		UserIndex.Get("Ninja123").Request(),
 		OrderIndex.Get("t2", "2026-01-03").Request(),
-	})
+	)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
+	}
+}
+
+func TestEventuallyConsistentReadsComeFromTheIndex(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	// The index describes strongly consistent reads, and its
+	// EventuallyConsistent() the same reads as eventually consistent ones.
+	if UserIndex.Get("Ninja123").EventuallyConsistent {
+		t.Fatal("a lookup from the index itself must be strongly consistent")
+	}
+	if !UserIndex.EventuallyConsistent().Get("Ninja123").EventuallyConsistent {
+		t.Fatal("a lookup from EventuallyConsistent() must be eventually consistent")
+	}
+	if OrderIndex.Partition("t1").Build().EventuallyConsistent {
+		t.Fatal("a query from the index itself must be strongly consistent")
+	}
+	if !OrderIndex.EventuallyConsistent().Partition("t1").OrderIDBeginsWith("2026").EventuallyConsistent {
+		t.Fatal("a query from EventuallyConsistent() must stay eventually consistent after a sort key condition")
+	}
+
+	user, err := db.Get(ctx, UserIndex.EventuallyConsistent().Get("Ninja123"))
+	if err != nil || user == nil || user.Name != "Ninja" {
+		t.Fatalf("got %+v, %v, want the user Ninja", user, err)
+	}
+	res, err := db.NewQuery(OrderIndex.EventuallyConsistent().Partition("t1")).QueryAll(ctx)
+	if err != nil || len(res.Items) != 3 {
+		t.Fatalf("got %d orders, %v, want 3", len(res.Items), err)
+	}
+}
+
+func TestBatchRefusesMixedConsistencyOnOneTable(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	_, err := db.GetItemsBatch(ctx,
+		OrderIndex.Get("t1", "2026-01-01").Request(),
+		OrderIndex.EventuallyConsistent().Get("t1", "2026-01-02").Request(),
+	)
+	if !errors.Is(err, ddbsdk.ErrMixedConsistency) {
+		t.Fatalf("got %v, want ErrMixedConsistency", err)
+	}
+
+	// Different tables may differ.
+	items, err := db.GetItemsBatch(ctx,
+		OrderIndex.Get("t1", "2026-01-01").Request(),
+		UserIndex.EventuallyConsistent().Get("Ninja123").Request(),
+	)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("got %d items, %v, want 2", len(items), err)
 	}
 }

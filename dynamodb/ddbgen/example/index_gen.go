@@ -148,6 +148,37 @@ func (q OrderPrimaryQuery) OrderIDLessThanOrEqual(orderID string) ddbsdk.QueryDe
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("ORDER#" + orderID))
 }
 
+// -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// OrderIndexEventual describes reads of Order that may miss a write made
+// just before them, at half the read cost. Get it from
+// OrderIndex.EventuallyConsistent().
+type OrderIndexEventual struct {
+	idx *OrderIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *OrderIndexUtil) EventuallyConsistent() OrderIndexEventual {
+	return OrderIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one Order by its key.
+func (e OrderIndexEventual) Get(tenantID string, orderID string) ddbsdk.GetDef[Order] {
+	return e.idx.Get(tenantID, orderID).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e OrderIndexEventual) Partition(tenantID string) OrderPrimaryQuery {
+	q := e.idx.Partition(tenantID)
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
+
 // =============================================================================
 // Message Index Wrapper
 // =============================================================================
@@ -280,6 +311,37 @@ func (q MessagePrimaryQuery) SequenceNumLessThan(sequenceNum int64) ddbsdk.Query
 // SequenceNumLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
 func (q MessagePrimaryQuery) SequenceNumLessThanOrEqual(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("MSG#" + strconv.FormatInt(sequenceNum, 10)))
+}
+
+// -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// MessageIndexEventual describes reads of Message that may miss a write made
+// just before them, at half the read cost. Get it from
+// MessageIndex.EventuallyConsistent().
+type MessageIndexEventual struct {
+	idx *MessageIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *MessageIndexUtil) EventuallyConsistent() MessageIndexEventual {
+	return MessageIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one Message by its key.
+func (e MessageIndexEventual) Get(chatID string, sequenceNum int64) ddbsdk.GetDef[Message] {
+	return e.idx.Get(chatID, sequenceNum).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e MessageIndexEventual) Partition(chatID string) MessagePrimaryQuery {
+	q := e.idx.Partition(chatID)
+	q.qd = q.qd.WithEventualConsistency()
+	return q
 }
 
 // =============================================================================
@@ -416,6 +478,37 @@ func (q EventPrimaryQuery) TimestampLessThanOrEqual(timestamp time.Time) ddbsdk.
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
+// -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// EventIndexEventual describes reads of Event that may miss a write made
+// just before them, at half the read cost. Get it from
+// EventIndex.EventuallyConsistent().
+type EventIndexEventual struct {
+	idx *EventIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *EventIndexUtil) EventuallyConsistent() EventIndexEventual {
+	return EventIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one Event by its key.
+func (e EventIndexEventual) Get(eventID string, timestamp time.Time) ddbsdk.GetDef[Event] {
+	return e.idx.Get(eventID, timestamp).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e EventIndexEventual) Partition(eventID string) EventPrimaryQuery {
+	q := e.idx.Partition(eventID)
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
+
 // =============================================================================
 // RandomEntity Index Wrapper
 // =============================================================================
@@ -540,16 +633,63 @@ func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 }
 
 // -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// RandomEntityIndexEventual describes reads of RandomEntity that may miss a write made
+// just before them, at half the read cost. Get it from
+// RandomEntityIndex.EventuallyConsistent().
+type RandomEntityIndexEventual struct {
+	idx *RandomEntityIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *RandomEntityIndexUtil) EventuallyConsistent() RandomEntityIndexEventual {
+	return RandomEntityIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one RandomEntity by its key.
+func (e RandomEntityIndexEventual) Get() ddbsdk.GetDef[RandomEntity] {
+	return e.idx.Get().WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e RandomEntityIndexEventual) Partition() RandomEntityPrimaryQuery {
+	q := e.idx.Partition()
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
+
+// -------------------------------------------------------------------------
 // RandomEntityIndexGSI1 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// RandomEntityIndexGSI1Util provides query methods for the GSI1 GSI.
+// RandomEntityIndexGSI1Util is the GSI1 GSI of RandomEntity.
+//
+// DynamoDB can only read a GSI with eventual consistency: a query may miss a
+// write made just before it. So the queries are reached through
+// EventuallyConsistent(), which is the acknowledgment that this is fine.
 type RandomEntityIndexGSI1Util struct {
 	primary *RandomEntityIndexUtil
 }
 
 // RandomEntityIndexGSI1 is the query-only wrapper for the GSI1 GSI.
 var RandomEntityIndexGSI1 = RandomEntityIndexGSI1Util{primary: &RandomEntityIndex}
+
+// RandomEntityIndexGSI1Eventual describes the queries on the GSI1 GSI. Get it
+// from RandomEntityIndexGSI1.EventuallyConsistent().
+type RandomEntityIndexGSI1Eventual struct {
+	gsi RandomEntityIndexGSI1Util
+}
+
+// EventuallyConsistent returns the queries on the GSI1 GSI. They may miss
+// a write made just before them.
+func (idx RandomEntityIndexGSI1Util) EventuallyConsistent() RandomEntityIndexGSI1Eventual {
+	return RandomEntityIndexGSI1Eventual{gsi: idx}
+}
 
 // RandomEntityGSI1Query is a query builder for the GSI1 GSI.
 type RandomEntityGSI1Query struct {
@@ -566,10 +706,12 @@ var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 //
 // The query is limited to the sort keys of RandomEntity, so that other
 // entities stored in the same partition are not returned.
-func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
+func (e RandomEntityIndexGSI1Eventual) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
-		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").OnIndex("GSI1").
+		idx: &e.gsi,
+		qd: ddbsdk.QueryPartitionOf[RandomEntity](e.gsi.primary.Definition().Table, "LOL").
+			OnIndex("GSI1").
+			WithEventualConsistency().
 			WithSKCondition(ddbsdk.BeginsWith("SAME#")),
 	}
 }
@@ -758,16 +900,63 @@ func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 }
 
 // -------------------------------------------------------------------------
+// Eventually Consistent Reads
+// -------------------------------------------------------------------------
+
+// UserIndexEventual describes reads of User that may miss a write made
+// just before them, at half the read cost. Get it from
+// UserIndex.EventuallyConsistent().
+type UserIndexEventual struct {
+	idx *UserIndexUtil
+}
+
+// EventuallyConsistent returns the reads of this index as eventually
+// consistent ones. The reads described by the index itself are strongly
+// consistent.
+func (idx *UserIndexUtil) EventuallyConsistent() UserIndexEventual {
+	return UserIndexEventual{idx: idx}
+}
+
+// Get describes the eventually consistent lookup of one User by its key.
+func (e UserIndexEventual) Get(id string) ddbsdk.GetDef[User] {
+	return e.idx.Get(id).WithEventualConsistency()
+}
+
+// Partition creates an eventually consistent query for the given partition
+// key on the primary index.
+func (e UserIndexEventual) Partition(id string) UserPrimaryQuery {
+	q := e.idx.Partition(id)
+	q.qd = q.qd.WithEventualConsistency()
+	return q
+}
+
+// -------------------------------------------------------------------------
 // UserIndexGSI1 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// UserIndexGSI1Util provides query methods for the GSI1 GSI.
+// UserIndexGSI1Util is the GSI1 GSI of User.
+//
+// DynamoDB can only read a GSI with eventual consistency: a query may miss a
+// write made just before it. So the queries are reached through
+// EventuallyConsistent(), which is the acknowledgment that this is fine.
 type UserIndexGSI1Util struct {
 	primary *UserIndexUtil
 }
 
 // UserIndexGSI1 is the query-only wrapper for the GSI1 GSI.
 var UserIndexGSI1 = UserIndexGSI1Util{primary: &UserIndex}
+
+// UserIndexGSI1Eventual describes the queries on the GSI1 GSI. Get it
+// from UserIndexGSI1.EventuallyConsistent().
+type UserIndexGSI1Eventual struct {
+	gsi UserIndexGSI1Util
+}
+
+// EventuallyConsistent returns the queries on the GSI1 GSI. They may miss
+// a write made just before them.
+func (idx UserIndexGSI1Util) EventuallyConsistent() UserIndexGSI1Eventual {
+	return UserIndexGSI1Eventual{gsi: idx}
+}
 
 // UserGSI1Query is a query builder for the GSI1 GSI.
 type UserGSI1Query struct {
@@ -784,10 +973,12 @@ var _ ddbsdk.QueryBuilder[User] = UserGSI1Query{}
 //
 // The query is limited to the sort keys of User, so that other
 // entities stored in the same partition are not returned.
-func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
+func (e UserIndexGSI1Eventual) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
-		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).OnIndex("GSI1").
+		idx: &e.gsi,
+		qd: ddbsdk.QueryPartitionOf[User](e.gsi.primary.Definition().Table, "EMAIL#"+email).
+			OnIndex("GSI1").
+			WithEventualConsistency().
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
 }
@@ -831,13 +1022,29 @@ func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
 // UserIndexGSI2 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// UserIndexGSI2Util provides query methods for the GSI2 GSI.
+// UserIndexGSI2Util is the GSI2 GSI of User.
+//
+// DynamoDB can only read a GSI with eventual consistency: a query may miss a
+// write made just before it. So the queries are reached through
+// EventuallyConsistent(), which is the acknowledgment that this is fine.
 type UserIndexGSI2Util struct {
 	primary *UserIndexUtil
 }
 
 // UserIndexGSI2 is the query-only wrapper for the GSI2 GSI.
 var UserIndexGSI2 = UserIndexGSI2Util{primary: &UserIndex}
+
+// UserIndexGSI2Eventual describes the queries on the GSI2 GSI. Get it
+// from UserIndexGSI2.EventuallyConsistent().
+type UserIndexGSI2Eventual struct {
+	gsi UserIndexGSI2Util
+}
+
+// EventuallyConsistent returns the queries on the GSI2 GSI. They may miss
+// a write made just before them.
+func (idx UserIndexGSI2Util) EventuallyConsistent() UserIndexGSI2Eventual {
+	return UserIndexGSI2Eventual{gsi: idx}
+}
 
 // UserGSI2Query is a query builder for the GSI2 GSI.
 type UserGSI2Query struct {
@@ -854,10 +1061,12 @@ var _ ddbsdk.QueryBuilder[User] = UserGSI2Query{}
 //
 // The query is limited to the sort keys of User, so that other
 // entities stored in the same partition are not returned.
-func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
+func (e UserIndexGSI2Eventual) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
-		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).OnIndex("GSI2").
+		idx: &e.gsi,
+		qd: ddbsdk.QueryPartitionOf[User](e.gsi.primary.Definition().Table, "NAME#"+name).
+			OnIndex("GSI2").
+			WithEventualConsistency().
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
 }
