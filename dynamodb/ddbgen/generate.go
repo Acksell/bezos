@@ -22,8 +22,6 @@ type GenerateOptions struct {
 	Output string
 	// PackageName is the Go package name for generated code.
 	PackageName string
-	// NoSchema disables schema/ subdirectory generation.
-	NoSchema bool
 }
 
 // Generate produces generated code from all registered PrimaryIndex definitions.
@@ -92,21 +90,6 @@ func Generate(opts GenerateOptions) error {
 		return fmt.Errorf("writing output: %w", err)
 	}
 	fmt.Printf("ddbgen: generated %s (%d indexes)\n", absOutput, len(indexInfos))
-
-	// Generate schema files.
-	if !opts.NoSchema {
-		absDir, err := filepath.Abs(opts.Dir)
-		if err != nil {
-			return fmt.Errorf("resolving directory: %w", err)
-		}
-		schemaDir := filepath.Join(absDir, "schema")
-		if err := os.MkdirAll(schemaDir, 0755); err != nil {
-			return fmt.Errorf("creating schema directory: %w", err)
-		}
-		if err := generateSchemaFiles(schemaDir, indexInfos); err != nil {
-			return fmt.Errorf("generating schema: %w", err)
-		}
-	}
 
 	return nil
 }

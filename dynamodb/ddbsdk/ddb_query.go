@@ -115,8 +115,12 @@ func NewQuerier(ddb ddbiface.ReadWriteClient, qb QueryBuilder) *Querier {
 }
 
 // EventuallyConsistent enables eventually consistent reads.
-// By default, reads of a table are strongly consistent. Reads of an index
-// are always eventually consistent.
+//
+// By default a query on the table itself (its primary index) is strongly
+// consistent. A query on a global secondary index (GSI) is always eventually
+// consistent, whether or not EventuallyConsistent is called: DynamoDB cannot
+// read a GSI consistently, so such a query may miss a write made just before
+// it.
 func (q *Querier) EventuallyConsistent() *Querier {
 	q.eventuallyConsistent = true
 	return q
@@ -201,8 +205,8 @@ func (q *Querier) Next(ctx context.Context) (*QueryResult, error) {
 	}
 
 	// A global secondary index cannot be read consistently: DynamoDB rejects
-	// the request outright. So an index query is always eventually
-	// consistent, whatever the querier was asked for.
+	// the request outright. So a GSI query is always eventually consistent,
+	// whatever the querier was asked for.
 	consistent := !q.eventuallyConsistent && q.queryDef.IndexName == nil
 
 	res, err := q.awsddb.Query(ctx, &dynamodbv2.QueryInput{

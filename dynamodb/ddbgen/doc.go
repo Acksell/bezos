@@ -18,7 +18,7 @@
 //
 // Running go generate will:
 //  1. Bootstrap gen/main.go if it doesn't exist
-//  2. Run gen/main.go which calls [Generate] to produce index_gen.go and schema/ files
+//  2. Run gen/main.go which calls [Generate] to produce index_gen.go
 //
 // The gen/main.go file is persistent and can be committed to version control.
 // It imports your package (populating the indices registry via side-effect)

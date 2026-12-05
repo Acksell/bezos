@@ -93,6 +93,8 @@ type OrderPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q OrderPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
 
+var _ ddbsdk.QueryBuilder = OrderPrimaryQuery{}
+
 // QueryPartition creates a query for the given partition key on the primary index.
 func (idx *OrderIndexUtil) QueryPartition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
@@ -215,6 +217,8 @@ type MessagePrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q MessagePrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
 
+var _ ddbsdk.QueryBuilder = MessagePrimaryQuery{}
+
 // QueryPartition creates a query for the given partition key on the primary index.
 func (idx *MessageIndexUtil) QueryPartition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
@@ -336,6 +340,8 @@ type EventPrimaryQuery struct {
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q EventPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
+
+var _ ddbsdk.QueryBuilder = EventPrimaryQuery{}
 
 // QueryPartition creates a query for the given partition key on the primary index.
 func (idx *EventIndexUtil) QueryPartition(eventID string) EventPrimaryQuery {
@@ -483,6 +489,8 @@ type RandomEntityPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q RandomEntityPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
 
+var _ ddbsdk.QueryBuilder = RandomEntityPrimaryQuery{}
+
 // QueryPartition creates a query for the given partition key on the primary index.
 func (idx *RandomEntityIndexUtil) QueryPartition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
@@ -509,8 +517,10 @@ type RandomEntityGSI1Query struct {
 	qd  ddbsdk.QueryDef
 }
 
-// QueryDef returns the underlying QueryDef, implementing ddbsdk.QueryDefinition.
-func (q RandomEntityGSI1Query) QueryDef() ddbsdk.QueryDef { return q.qd }
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q RandomEntityGSI1Query) Build() ddbsdk.QueryDef { return q.qd }
+
+var _ ddbsdk.QueryBuilder = RandomEntityGSI1Query{}
 
 // QueryPartition creates a query for the given partition key on the GSI1 GSI.
 func (idx RandomEntityIndexGSI1Util) QueryPartition() RandomEntityGSI1Query {
@@ -683,6 +693,8 @@ type UserPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q UserPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
 
+var _ ddbsdk.QueryBuilder = UserPrimaryQuery{}
+
 // QueryPartition creates a query for the given partition key on the primary index.
 func (idx *UserIndexUtil) QueryPartition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
@@ -709,8 +721,10 @@ type UserGSI1Query struct {
 	qd  ddbsdk.QueryDef
 }
 
-// QueryDef returns the underlying QueryDef, implementing ddbsdk.QueryDefinition.
-func (q UserGSI1Query) QueryDef() ddbsdk.QueryDef { return q.qd }
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q UserGSI1Query) Build() ddbsdk.QueryDef { return q.qd }
+
+var _ ddbsdk.QueryBuilder = UserGSI1Query{}
 
 // QueryPartition creates a query for the given partition key on the GSI1 GSI.
 func (idx UserIndexGSI1Util) QueryPartition(email string) UserGSI1Query {
@@ -773,8 +787,10 @@ type UserGSI2Query struct {
 	qd  ddbsdk.QueryDef
 }
 
-// QueryDef returns the underlying QueryDef, implementing ddbsdk.QueryDefinition.
-func (q UserGSI2Query) QueryDef() ddbsdk.QueryDef { return q.qd }
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q UserGSI2Query) Build() ddbsdk.QueryDef { return q.qd }
+
+var _ ddbsdk.QueryBuilder = UserGSI2Query{}
 
 // QueryPartition creates a query for the given partition key on the GSI2 GSI.
 func (idx UserIndexGSI2Util) QueryPartition(name string) UserGSI2Query {
