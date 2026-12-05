@@ -26,12 +26,21 @@ func (s *Store) TransactGetItems(ctx context.Context, params *dynamodb.TransactG
 	response := &dynamodb.TransactGetItemsOutput{
 		Responses: make([]types.ItemResponse, 0, len(params.TransactItems)),
 	}
+	targets := make(map[string]struct{}, len(params.TransactItems))
 	err := s.db.View(func(txn *badger.Txn) error {
 		for _, action := range params.TransactItems {
 			if action.Get == nil {
 				return validationErrorf("Get is required")
 			}
-			item, err := s.getItem(txn, action.Get.TableName, action.Get.Key, action.Get.ProjectionExpression, action.Get.ExpressionAttributeNames)
+			badgerKey, err := s.requestKey(action.Get.TableName, action.Get.Key)
+			if err != nil {
+				return err
+			}
+			if _, dup := targets[string(badgerKey)]; dup {
+				return validationErrorf("Transaction request cannot include multiple operations on one item")
+			}
+			targets[string(badgerKey)] = struct{}{}
+			item, err := s.getItemAt(txn, badgerKey, action.Get.ProjectionExpression, action.Get.ExpressionAttributeNames)
 			if err != nil {
 				return err
 			}

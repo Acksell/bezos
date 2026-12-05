@@ -38,6 +38,9 @@ func (s *Store) TransactWriteItems(ctx context.Context, params *dynamodb.Transac
 		if err != nil {
 			return nil, err
 		}
+		if err := checkReturnOnFailure(returnSettingOf(item)); err != nil {
+			return nil, err
+		}
 		if _, dup := targets[string(a.key)]; dup {
 			return nil, validationErrorf("Transaction request cannot include multiple operations on one item")
 		}

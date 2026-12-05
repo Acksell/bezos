@@ -26,6 +26,9 @@ func (s *Store) DeleteItem(ctx context.Context, params *dynamodb.DeleteItemInput
 	default:
 		return nil, validationErrorf("ReturnValues can only be ALL_OLD or NONE")
 	}
+	if err := checkReturnOnFailure(params.ReturnValuesOnConditionCheckFailure); err != nil {
+		return nil, err
+	}
 
 	tabl, err := s.getTable(params.TableName)
 	if err != nil {

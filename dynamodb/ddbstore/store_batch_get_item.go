@@ -25,6 +25,9 @@ func (s *Store) BatchGetItem(ctx context.Context, params *dynamodb.BatchGetItemI
 		if err := errLegacyParameter(request.AttributesToGet != nil, "AttributesToGet", "ProjectionExpression"); err != nil {
 			return nil, err
 		}
+		if len(request.Keys) == 0 {
+			return nil, validationErrorf("The list of keys for a table cannot be null or empty")
+		}
 		total += len(request.Keys)
 	}
 	if total == 0 {
@@ -42,8 +45,17 @@ func (s *Store) BatchGetItem(ctx context.Context, params *dynamodb.BatchGetItemI
 			// A table that was asked for is in the response, even if
 			// none of its keys matched.
 			response.Responses[tableName] = []map[string]types.AttributeValue{}
+			seen := make(map[string]struct{}, len(request.Keys))
 			for _, key := range request.Keys {
-				item, err := s.getItem(txn, &tableName, key, request.ProjectionExpression, request.ExpressionAttributeNames)
+				badgerKey, err := s.requestKey(&tableName, key)
+				if err != nil {
+					return err
+				}
+				if _, dup := seen[string(badgerKey)]; dup {
+					return validationErrorf("Provided list of item keys contains duplicates")
+				}
+				seen[string(badgerKey)] = struct{}{}
+				item, err := s.getItemAt(txn, badgerKey, request.ProjectionExpression, request.ExpressionAttributeNames)
 				if err != nil {
 					return err
 				}

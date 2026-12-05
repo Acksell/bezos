@@ -32,21 +32,32 @@ func (s *Store) GetItem(ctx context.Context, params *dynamodb.GetItemInput, optF
 // getItem reads one item and applies the projection. It returns nil when
 // the item does not exist.
 func (s *Store) getItem(txn *badger.Txn, tableName *string, key map[string]types.AttributeValue, projection *string, names map[string]string) (map[string]types.AttributeValue, error) {
-	tabl, err := s.getTable(tableName)
+	badgerKey, err := s.requestKey(tableName, key)
 	if err != nil {
 		return nil, err
 	}
+	return s.getItemAt(txn, badgerKey, projection, names)
+}
+
+// requestKey returns the Badger key that the Key of a request addresses.
+func (s *Store) requestKey(tableName *string, key map[string]types.AttributeValue) ([]byte, error) {
 	if key == nil {
 		return nil, validationErrorf("Key is required")
+	}
+	tabl, err := s.getTable(tableName)
+	if err != nil {
+		return nil, err
 	}
 	key, err = normalizeItem(key)
 	if err != nil {
 		return nil, err
 	}
-	badgerKey, err := tabl.keyOnlyKey(key)
-	if err != nil {
-		return nil, err
-	}
+	return tabl.keyOnlyKey(key)
+}
+
+// getItemAt reads the item stored under badgerKey and applies the
+// projection. It returns nil when the item does not exist.
+func (s *Store) getItemAt(txn *badger.Txn, badgerKey []byte, projection *string, names map[string]string) (map[string]types.AttributeValue, error) {
 	item, err := loadItem(txn, badgerKey)
 	if err != nil || item == nil {
 		return nil, err
