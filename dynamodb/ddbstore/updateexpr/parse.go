@@ -3,6 +3,7 @@ package updateexpr
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/internal/number"
 	"github.com/acksell/bezos/dynamodb/ddbstore/updateexpr/ast"
@@ -689,7 +690,7 @@ func bytesEqual(a, b []byte) bool {
 // "SET a.b = :v, a = :w" with "Two document paths overlap with each other".
 func validateNoPathOverlap(expr *ast.UpdateExpression, names map[string]string) error {
 	type pathEntry struct {
-		path      string
+		path      resolvedPath
 		clauseIdx int // 0=SET, 1=REMOVE, 2=ADD, 3=DELETE
 	}
 
@@ -743,56 +744,65 @@ func validateNoPathOverlap(expr *ast.UpdateExpression, names map[string]string) 
 	return nil
 }
 
-// resolvePath converts an AttributePath to a canonical string representation.
-func resolvePath(path *ast.AttributePath, names map[string]string) string {
-	var parts []string
-	for _, part := range path.Parts {
-		if part.Index != nil {
-			parts = append(parts, fmt.Sprintf("[%d]", *part.Index))
-		} else if part.Identifier != nil {
-			parts = append(parts, part.Identifier.GetName(names))
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	// Build path string: first part, then .name or [idx] for rest
-	result := parts[0]
-	for i := 1; i < len(parts); i++ {
-		if parts[i][0] == '[' {
-			result += parts[i]
-		} else {
-			result += "." + parts[i]
-		}
-	}
-	return result
+// resolvedPath is a document path with its name placeholders filled in.
+// It keeps the path's steps apart: an attribute may be called "a.b" or
+// "[0]", and that is one step, not two.
+type resolvedPath []pathStep
+
+type pathStep struct {
+	name  string
+	index *int
 }
 
-// pathsOverlap checks if two paths overlap (one is a prefix of the other).
-// For example, "a.b" and "a.b.c" overlap, but "a.b" and "a.c" do not.
-func pathsOverlap(path1, path2 string) bool {
-	// Exact match
-	if path1 == path2 {
-		return true
+func (s pathStep) equal(o pathStep) bool {
+	if s.index != nil || o.index != nil {
+		return s.index != nil && o.index != nil && *s.index == *o.index
 	}
+	return s.name == o.name
+}
 
-	// Check if one is a prefix of the other
-	// Need to be careful: "a" should overlap with "a.b" and "a[0]", but not "ab"
+func (p resolvedPath) String() string {
+	var b strings.Builder
+	for i, step := range p {
+		switch {
+		case step.index != nil:
+			fmt.Fprintf(&b, "[%d]", *step.index)
+		case i == 0:
+			b.WriteString(step.name)
+		default:
+			b.WriteString("." + step.name)
+		}
+	}
+	return b.String()
+}
+
+// resolvePath fills in the name placeholders of a path.
+func resolvePath(path *ast.AttributePath, names map[string]string) resolvedPath {
+	var steps resolvedPath
+	for _, part := range path.Parts {
+		if part.Index != nil {
+			steps = append(steps, pathStep{index: part.Index})
+		} else if part.Identifier != nil {
+			steps = append(steps, pathStep{name: part.Identifier.GetName(names)})
+		}
+	}
+	return steps
+}
+
+// pathsOverlap reports whether one path leads to the other: "a.b" overlaps
+// with "a.b", "a.b.c" and "a.b[0]", but not with "a.c".
+func pathsOverlap(path1, path2 resolvedPath) bool {
 	shorter, longer := path1, path2
-	if len(path1) > len(path2) {
-		shorter, longer = path2, path1
+	if len(shorter) > len(longer) {
+		shorter, longer = longer, shorter
 	}
-
 	if len(shorter) == 0 {
 		return false
 	}
-
-	// Check if longer starts with shorter followed by '.' or '['
-	if len(longer) > len(shorter) &&
-		longer[:len(shorter)] == shorter &&
-		(longer[len(shorter)] == '.' || longer[len(shorter)] == '[') {
-		return true
+	for i, step := range shorter {
+		if !step.equal(longer[i]) {
+			return false
+		}
 	}
-
-	return false
+	return true
 }
