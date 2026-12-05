@@ -9,6 +9,7 @@ import (
 	"github.com/acksell/bezos/dynamodb/ddbstore"
 	"github.com/acksell/bezos/dynamodb/ddbui"
 	"github.com/acksell/bezos/dynamodb/schema"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // ConnectionFlags holds the common flags for connecting to DynamoDB.
@@ -79,7 +80,7 @@ func (cf *ConnectionFlags) connectLocal(schemas []schema.Schema) (ddbiface.ReadW
 		Path:     *cf.DB,
 		InMemory: *cf.Memory || *cf.DB == "",
 	}
-	store, err := ddbstore.New(storeOpts, tableDefs...)
+	store, err := ddbstore.New(storeOpts, table.CreateTableInputs(tableDefs...)...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("creating store: %w", err)
 	}

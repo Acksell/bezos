@@ -1,15 +1,13 @@
 package ddbstore
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
-	"github.com/acksell/bezos/dynamodb/ddbiface"
-	"github.com/acksell/bezos/dynamodb/table"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/dgraph-io/badger/v4"
 )
-
-var _ ddbiface.Client = (*Store)(nil)
 
 // Store is a DynamoDB-compatible store backed by BadgerDB.
 // It provides full ACID guarantees and supports all major DynamoDB operations.
@@ -30,7 +28,11 @@ type StoreOptions struct {
 }
 
 // New creates a new BadgerDB-backed DynamoDB store.
-func New(opts StoreOptions, defs ...table.TableDefinition) (*Store, error) {
+//
+// Tables are described with the AWS SDK's own CreateTableInput, the same
+// value you would send to real DynamoDB. Passing them here is shorthand for
+// calling CreateTable once per table after the store is opened.
+func New(opts StoreOptions, tables ...*dynamodb.CreateTableInput) (*Store, error) {
 	badgerOpts := badger.DefaultOptions(opts.Path)
 
 	if opts.Path == "" || opts.InMemory {
@@ -48,28 +50,17 @@ func New(opts StoreOptions, defs ...table.TableDefinition) (*Store, error) {
 		return nil, fmt.Errorf("open badger db: %w", err)
 	}
 
-	tables := make(map[string]*tableSchema)
-	for _, def := range defs {
-		schema := &tableSchema{
-			definition: def,
-			gsis:       make(map[string]*gsiSchema),
-		}
-
-		for _, gsiDef := range def.GSIs {
-			gsiSch := &gsiSchema{
-				tableName:  def.Name,
-				definition: gsiDef,
-			}
-			schema.gsis[gsiDef.Name] = gsiSch
-		}
-
-		tables[def.Name] = schema
-	}
-
-	return &Store{
+	s := &Store{
 		db:     db,
-		tables: tables,
-	}, nil
+		tables: make(map[string]*tableSchema),
+	}
+	for _, input := range tables {
+		if _, err := s.CreateTable(context.Background(), input); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("create table: %w", err)
+		}
+	}
+	return s, nil
 }
 
 // Close closes the BadgerDB database.
@@ -115,19 +106,19 @@ func (s *Store) getBadgerKeyEncoder(tableName *string, indexName *string) (*badg
 }
 
 type tableSchema struct {
-	definition table.TableDefinition
+	definition tableDefinition
 	gsis       map[string]*gsiSchema
 }
 
-func (t *tableSchema) encodeKey(pk table.PrimaryKey) ([]byte, error) {
+func (t *tableSchema) encodeKey(pk primaryKey) ([]byte, error) {
 	return encodeBadgerKey(t.definition.Name, "", pk)
 }
 
 type gsiSchema struct {
 	tableName  string
-	definition table.GSIDefinition
+	definition gsiDefinition
 }
 
-func (g *gsiSchema) encodeKey(pk table.PrimaryKey) ([]byte, error) {
+func (g *gsiSchema) encodeKey(pk primaryKey) ([]byte, error) {
 	return encodeBadgerKey(g.tableName, g.definition.Name, pk)
 }

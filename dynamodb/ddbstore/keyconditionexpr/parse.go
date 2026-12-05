@@ -5,7 +5,6 @@ import (
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/ast"
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/parser"
-	"github.com/acksell/bezos/dynamodb/table"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -14,8 +13,12 @@ import (
 type ParseParams struct {
 	ExpressionAttributeNames  map[string]string
 	ExpressionAttributeValues map[string]types.AttributeValue
-	TableKeys                 table.PrimaryKeyDefinition
+	TableKeys                 TableKeys
 }
+
+// TableKeys names the key attributes of the table or index being queried.
+// SortKey is empty when the table or index has no sort key.
+type TableKeys = parser.TableKeys
 
 func Parse(expr string, params ParseParams) (*ast.KeyCondition, error) {
 	parserParams := toParserParams(params)

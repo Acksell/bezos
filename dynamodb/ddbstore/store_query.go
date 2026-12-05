@@ -33,7 +33,10 @@ func (s *Store) Query(ctx context.Context, params *dynamodb.QueryInput, optFns .
 	keyCond, err := keyconditionexpr.Parse(*params.KeyConditionExpression, keyconditionexpr.ParseParams{
 		ExpressionAttributeNames:  params.ExpressionAttributeNames,
 		ExpressionAttributeValues: params.ExpressionAttributeValues,
-		TableKeys:                 badgerEncoder.keyDefs,
+		TableKeys: keyconditionexpr.TableKeys{
+			PartitionKey: badgerEncoder.keyDefs.PartitionKey.Name,
+			SortKey:      badgerEncoder.keyDefs.SortKey.Name,
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parse key condition: %w", err)

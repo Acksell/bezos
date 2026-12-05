@@ -9,6 +9,7 @@ import (
 	"github.com/acksell/bezos/dynamodb/ddbstore"
 	"github.com/acksell/bezos/dynamodb/ddbui"
 	"github.com/acksell/bezos/dynamodb/schema"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 func runUI() error {
@@ -137,7 +138,7 @@ Schema files must contain the header:
 		Path:     dataDir,
 		InMemory: memory || dataDir == "",
 	}
-	store, err := ddbstore.New(storeOpts, tableDefs...)
+	store, err := ddbstore.New(storeOpts, table.CreateTableInputs(tableDefs...)...)
 	if err != nil {
 		return fmt.Errorf("creating store: %w", err)
 	}

@@ -3,7 +3,6 @@ package ddbstore
 import (
 	"bytes"
 
-	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -36,7 +35,7 @@ func attributeValuesEqual(a, b types.AttributeValue) bool {
 	return false
 }
 
-func extractKeyAttributes(item map[string]types.AttributeValue, keyDef table.PrimaryKeyDefinition) map[string]types.AttributeValue {
+func extractKeyAttributes(item map[string]types.AttributeValue, keyDef keySchema) map[string]types.AttributeValue {
 	result := make(map[string]types.AttributeValue)
 	if pk, ok := item[keyDef.PartitionKey.Name]; ok {
 		result[keyDef.PartitionKey.Name] = pk

@@ -4,14 +4,20 @@ import (
 	"fmt"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/ast"
-	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // Internal API for the parser
 type KeyConditionParserParams struct {
 	ExpressionKeyNames  map[string]string
 	ExpressionKeyValues map[string]ast.KeyValue
-	TableKeys           table.PrimaryKeyDefinition // can use internal type instead
+	TableKeys           TableKeys
+}
+
+// TableKeys names the key attributes of the table or index being queried.
+// SortKey is empty when the table or index has no sort key.
+type TableKeys struct {
+	PartitionKey string
+	SortKey      string
 }
 
 const (
