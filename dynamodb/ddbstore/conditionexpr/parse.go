@@ -9,7 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// Can parse both filterexpressions and conditions for writes
+// Parse parses a condition: the ConditionExpression of a write, or the
+// FilterExpression of a query or scan. Both use the same language.
 func Parse(condition string) (ast.Condition, error) {
 	return parser.ParseExpr(condition)
 }
@@ -19,25 +20,59 @@ type EvalInput struct {
 	ExpressionValues map[string]types.AttributeValue
 }
 
-// todo use errors instead of panics for error messages?
-// todo expose a validate function to ast that parser can call? and thus avoid panics?
-func Eval(condition string, input EvalInput, doc map[string]types.AttributeValue) (match bool, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			// error message is stored in the panic value, because AST uses panics atm
-			// even in Eval() method. Modifying err value here will return it to the caller.
-			err = fmt.Errorf("%v", r)
-		}
-	}()
+// Compiled is a condition that has been parsed and validated, and can be
+// evaluated against any number of items.
+type Compiled struct {
+	cond  ast.Condition
+	input ast.Input
+	used  ast.Placeholders
+}
+
+// Compile parses a condition and validates it against the names and values
+// of the request. Compile once per request, then Eval once per item.
+func Compile(condition string, input EvalInput) (c *Compiled, err error) {
+	// The AST reports problems by panicking with a message.
+	defer recoverInto(&err)
 	cond, err := Parse(condition)
+	if err != nil {
+		return nil, err
+	}
+	astInput := ast.Input{
+		ExpressionNames:  input.ExpressionNames,
+		ExpressionValues: convertToASTVals(input.ExpressionValues),
+	}
+	return &Compiled{cond: cond, input: astInput, used: ast.Check(cond, astInput)}, nil
+}
+
+// Eval reports whether the item satisfies the condition. A nil item stands
+// for an item that does not exist.
+func (c *Compiled) Eval(doc map[string]types.AttributeValue) (match bool, err error) {
+	defer recoverInto(&err)
+	return c.cond.Eval(c.input, convertToASTVals(doc)), nil
+}
+
+// Names returns the expression attribute names (#name) the condition uses.
+func (c *Compiled) Names() map[string]struct{} { return c.used.Names }
+
+// Values returns the expression attribute values (:value) the condition uses.
+func (c *Compiled) Values() map[string]struct{} { return c.used.Values }
+
+// Attributes returns the top-level attributes the condition reads.
+func (c *Compiled) Attributes() map[string]struct{} { return c.used.Attributes }
+
+// Eval compiles the condition and evaluates it against one item.
+func Eval(condition string, input EvalInput, doc map[string]types.AttributeValue) (bool, error) {
+	c, err := Compile(condition, input)
 	if err != nil {
 		return false, err
 	}
-	v := cond.Eval(ast.Input{
-		ExpressionNames:  input.ExpressionNames,
-		ExpressionValues: convertToASTVals(input.ExpressionValues),
-	}, convertToASTVals(doc))
-	return v, nil
+	return c.Eval(doc)
+}
+
+func recoverInto(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("%v", r)
+	}
 }
 
 // AST package uses internal types in order to decouple it from AWS DDB SDK versions.

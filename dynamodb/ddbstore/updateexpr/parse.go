@@ -3,7 +3,9 @@ package updateexpr
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/acksell/bezos/dynamodb/ddbstore/internal/number"
 	"github.com/acksell/bezos/dynamodb/ddbstore/updateexpr/ast"
 	"github.com/acksell/bezos/dynamodb/ddbstore/updateexpr/parser"
 
@@ -40,14 +42,21 @@ type EvalOutput struct {
 // Apply applies the parsed UpdateExpression to a document, returning the modified document
 // and any return attributes based on the ReturnValues setting.
 // The oldItem parameter is the item before any modifications (can be nil for new items).
-func Apply(expr *ast.UpdateExpression, input EvalInput, oldItem map[string]types.AttributeValue) (*EvalOutput, error) {
+func Apply(expr *ast.UpdateExpression, input EvalInput, oldItem map[string]types.AttributeValue) (_ *EvalOutput, err error) {
+	// The AST reports an undefined placeholder by panicking with a message.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+
 	// Make a copy of the old item to work with
 	doc := make(map[string]types.AttributeValue)
 	for k, v := range oldItem {
 		doc[k] = v
 	}
 
-	// Validate no cross-clause path overlaps
+	// Validate that no two paths overlap
 	if err := validateNoPathOverlap(expr, input.ExpressionNames); err != nil {
 		return nil, err
 	}
@@ -150,6 +159,34 @@ func extractUpdatedAttributes(expr *ast.UpdateExpression, names map[string]strin
 		}
 	}
 	return result
+}
+
+// TopLevelNames returns the top-level attributes the expression writes to.
+// An update of a.b[2] writes to a.
+func TopLevelNames(expr *ast.UpdateExpression, names map[string]string) (out []string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+	add := func(path *ast.AttributePath) {
+		if name := getTopLevelName(path, names); name != "" {
+			out = append(out, name)
+		}
+	}
+	for _, action := range expr.SetActions {
+		add(action.Path)
+	}
+	for _, action := range expr.RemoveActions {
+		add(action.Path)
+	}
+	for _, action := range expr.AddActions {
+		add(action.Path)
+	}
+	for _, action := range expr.DeleteActions {
+		add(action.Path)
+	}
+	return out, nil
 }
 
 // getTopLevelName returns the top-level attribute name from a path.
@@ -262,26 +299,28 @@ func applyArithmetic(op string, left, right types.AttributeValue) (types.Attribu
 		return nil, fmt.Errorf("right operand must be a number for arithmetic, got %T", right)
 	}
 
-	leftVal, err := parseNumber(leftNum.Value)
+	leftVal, err := number.Parse(leftNum.Value)
 	if err != nil {
 		return nil, err
 	}
-	rightVal, err := parseNumber(rightNum.Value)
+	rightVal, err := number.Parse(rightNum.Value)
 	if err != nil {
 		return nil, err
 	}
 
-	var result float64
+	var result number.Number
 	switch op {
 	case "+":
-		result = leftVal + rightVal
+		result, err = leftVal.Add(rightVal)
 	case "-":
-		result = leftVal - rightVal
+		result, err = leftVal.Sub(rightVal)
 	default:
 		return nil, fmt.Errorf("unsupported arithmetic operator: %s", op)
 	}
-
-	return &types.AttributeValueMemberN{Value: formatNumber(result)}, nil
+	if err != nil {
+		return nil, err
+	}
+	return &types.AttributeValueMemberN{Value: result.String()}, nil
 }
 
 func appendLists(left, right types.AttributeValue) (types.AttributeValue, error) {
@@ -485,16 +524,19 @@ func addToPath(path *ast.AttributePath, names map[string]string, doc map[string]
 		if !ok {
 			return fmt.Errorf("ADD: cannot add non-number to number attribute")
 		}
-		existingVal, err := parseNumber(existingNum.Value)
+		existingVal, err := number.Parse(existingNum.Value)
 		if err != nil {
 			return err
 		}
-		addVal, err := parseNumber(addNum.Value)
+		addVal, err := number.Parse(addNum.Value)
 		if err != nil {
 			return err
 		}
-		result := &types.AttributeValueMemberN{Value: formatNumber(existingVal + addVal)}
-		return setPath(path, names, doc, result)
+		sum, err := existingVal.Add(addVal)
+		if err != nil {
+			return err
+		}
+		return setPath(path, names, doc, &types.AttributeValueMemberN{Value: sum.String()})
 	}
 
 	// ADD for sets: adds elements to the set
@@ -631,18 +673,6 @@ func deleteFromPath(path *ast.AttributePath, names map[string]string, doc map[st
 	}
 }
 
-func parseNumber(s string) (float64, error) {
-	var f float64
-	_, err := fmt.Sscanf(s, "%f", &f)
-	return f, err
-}
-
-func formatNumber(f float64) string {
-	// Format without trailing zeros
-	s := fmt.Sprintf("%g", f)
-	return s
-}
-
 func bytesEqual(a, b []byte) bool {
 	if len(a) != len(b) {
 		return false
@@ -655,13 +685,12 @@ func bytesEqual(a, b []byte) bool {
 	return true
 }
 
-// validateNoPathOverlap checks that no paths overlap across different clause types.
-// DynamoDB rejects expressions like "SET a = :v REMOVE a" with
-// "Two document paths overlap with each other".
-// Same-clause duplicates are allowed (second wins).
+// validateNoPathOverlap checks that no two paths of the expression overlap.
+// DynamoDB rejects expressions like "SET a = :v REMOVE a" and
+// "SET a.b = :v, a = :w" with "Two document paths overlap with each other".
 func validateNoPathOverlap(expr *ast.UpdateExpression, names map[string]string) error {
 	type pathEntry struct {
-		path      string
+		path      resolvedPath
 		clauseIdx int // 0=SET, 1=REMOVE, 2=ADD, 3=DELETE
 	}
 
@@ -700,13 +729,8 @@ func validateNoPathOverlap(expr *ast.UpdateExpression, names map[string]string) 
 		})
 	}
 
-	// Check for overlaps across different clause types
 	for i := 0; i < len(allPaths); i++ {
 		for j := i + 1; j < len(allPaths); j++ {
-			if allPaths[i].clauseIdx == allPaths[j].clauseIdx {
-				// Same clause type - allowed (second wins)
-				continue
-			}
 			if pathsOverlap(allPaths[i].path, allPaths[j].path) {
 				return fmt.Errorf(
 					"Two document paths overlap with each other; must remove or rewrite one of these paths; path one: [%s] via %s clause, path two: [%s] via %s clause",
@@ -720,56 +744,65 @@ func validateNoPathOverlap(expr *ast.UpdateExpression, names map[string]string) 
 	return nil
 }
 
-// resolvePath converts an AttributePath to a canonical string representation.
-func resolvePath(path *ast.AttributePath, names map[string]string) string {
-	var parts []string
-	for _, part := range path.Parts {
-		if part.Index != nil {
-			parts = append(parts, fmt.Sprintf("[%d]", *part.Index))
-		} else if part.Identifier != nil {
-			parts = append(parts, part.Identifier.GetName(names))
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	// Build path string: first part, then .name or [idx] for rest
-	result := parts[0]
-	for i := 1; i < len(parts); i++ {
-		if parts[i][0] == '[' {
-			result += parts[i]
-		} else {
-			result += "." + parts[i]
-		}
-	}
-	return result
+// resolvedPath is a document path with its name placeholders filled in.
+// It keeps the path's steps apart: an attribute may be called "a.b" or
+// "[0]", and that is one step, not two.
+type resolvedPath []pathStep
+
+type pathStep struct {
+	name  string
+	index *int
 }
 
-// pathsOverlap checks if two paths overlap (one is a prefix of the other).
-// For example, "a.b" and "a.b.c" overlap, but "a.b" and "a.c" do not.
-func pathsOverlap(path1, path2 string) bool {
-	// Exact match
-	if path1 == path2 {
-		return true
+func (s pathStep) equal(o pathStep) bool {
+	if s.index != nil || o.index != nil {
+		return s.index != nil && o.index != nil && *s.index == *o.index
 	}
+	return s.name == o.name
+}
 
-	// Check if one is a prefix of the other
-	// Need to be careful: "a" should overlap with "a.b" and "a[0]", but not "ab"
+func (p resolvedPath) String() string {
+	var b strings.Builder
+	for i, step := range p {
+		switch {
+		case step.index != nil:
+			fmt.Fprintf(&b, "[%d]", *step.index)
+		case i == 0:
+			b.WriteString(step.name)
+		default:
+			b.WriteString("." + step.name)
+		}
+	}
+	return b.String()
+}
+
+// resolvePath fills in the name placeholders of a path.
+func resolvePath(path *ast.AttributePath, names map[string]string) resolvedPath {
+	var steps resolvedPath
+	for _, part := range path.Parts {
+		if part.Index != nil {
+			steps = append(steps, pathStep{index: part.Index})
+		} else if part.Identifier != nil {
+			steps = append(steps, pathStep{name: part.Identifier.GetName(names)})
+		}
+	}
+	return steps
+}
+
+// pathsOverlap reports whether one path leads to the other: "a.b" overlaps
+// with "a.b", "a.b.c" and "a.b[0]", but not with "a.c".
+func pathsOverlap(path1, path2 resolvedPath) bool {
 	shorter, longer := path1, path2
-	if len(path1) > len(path2) {
-		shorter, longer = path2, path1
+	if len(shorter) > len(longer) {
+		shorter, longer = longer, shorter
 	}
-
 	if len(shorter) == 0 {
 		return false
 	}
-
-	// Check if longer starts with shorter followed by '.' or '['
-	if len(longer) > len(shorter) &&
-		longer[:len(shorter)] == shorter &&
-		(longer[len(shorter)] == '.' || longer[len(shorter)] == '[') {
-		return true
+	for i, step := range shorter {
+		if !step.equal(longer[i]) {
+			return false
+		}
 	}
-
-	return false
+	return true
 }
