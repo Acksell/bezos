@@ -6,7 +6,7 @@
 //
 // # Commands
 //
-//	ddb gen    Generate type-safe key constructors and schema files
+//	ddb gen    Generate type-safe key constructors and query builders
 //
 // # Quick Start
 //
@@ -16,7 +16,7 @@
 //
 //	var _ = indices.Add(index.PrimaryIndex[User]{...})
 //
-// Generate code and schema files:
+// Generate the code:
 //
 //	go generate ./...
 //
@@ -71,7 +71,7 @@ Usage:
   ddb <command> [flags]
 
 Commands:
-  gen     Generate type-safe key constructors and schema files
+  gen     Generate type-safe key constructors and query builders
 
 Examples:
   ddb gen

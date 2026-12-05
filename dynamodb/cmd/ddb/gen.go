@@ -42,14 +42,14 @@ func runGen() error {
 	fs := flag.NewFlagSet("gen", flag.ExitOnError)
 
 	fs.Usage = func() {
-		fmt.Println(`ddb gen - Generate type-safe key constructors and schema files
+		fmt.Println(`ddb gen - Generate type-safe key constructors and query builders
 
 Usage:
   ddb gen [flags]
 
 When invoked via go:generate (i.e. //go:generate ddb gen):
   - Creates gen/main.go if it doesn't exist (bootstraps the generator)
-  - Runs go run ./gen to generate index_gen.go and schema/ files
+  - Runs go run ./gen to generate index_gen.go
 
 When invoked from the CLI:
   - Discovers all gen/main.go files created by ddbgen in the repo
