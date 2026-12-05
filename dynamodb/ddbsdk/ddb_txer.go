@@ -54,8 +54,9 @@ func (tx *Tx) AddAction(actions ...Action) {
 	}
 }
 
-// Commit applies the actions atomically. A transaction with a single action
-// is sent as a plain write.
+// Commit applies the actions atomically. A transaction with a single put,
+// update or delete is sent as a plain write; a single condition check still
+// goes through TransactWriteItems.
 func (tx *Tx) Commit(ctx context.Context) error {
 	if len(tx.errs) > 0 {
 		return errors.Join(tx.errs...)
