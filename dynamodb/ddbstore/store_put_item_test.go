@@ -117,7 +117,7 @@ func TestStore_PutItem(t *testing.T) {
 			},
 		})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "sort key")
+		assert.Contains(t, err.Error(), "Missing the key sk")
 	})
 
 	t.Run("table without sort key", func(t *testing.T) {

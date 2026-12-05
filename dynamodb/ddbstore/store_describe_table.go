@@ -12,10 +12,10 @@ import (
 // DescribeTable returns information about a table.
 func (s *Store) DescribeTable(_ context.Context, params *dynamodb.DescribeTableInput, _ ...func(*dynamodb.Options)) (*dynamodb.DescribeTableOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
 	if params.TableName == nil || *params.TableName == "" {
-		return nil, fmt.Errorf("TableName is required")
+		return nil, validationErrorf("TableName is required")
 	}
 
 	s.mu.RLock()

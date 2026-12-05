@@ -229,7 +229,7 @@ func TestStore_CreateTable_RejectsInvalidDefinitions(t *testing.T) {
 		{
 			name: "two indexes with the same name",
 			input: &dynamodb.CreateTableInput{
-				TableName: aws.String("t"),
+				TableName: aws.String("tbl"),
 				KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
 				AttributeDefinitions: []types.AttributeDefinition{
 					{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
@@ -243,7 +243,7 @@ func TestStore_CreateTable_RejectsInvalidDefinitions(t *testing.T) {
 		{
 			name: "one attribute defined with two types",
 			input: &dynamodb.CreateTableInput{
-				TableName: aws.String("t"),
+				TableName: aws.String("tbl"),
 				KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
 				AttributeDefinitions: []types.AttributeDefinition{
 					{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},

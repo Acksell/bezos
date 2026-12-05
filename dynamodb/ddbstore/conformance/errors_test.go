@@ -155,6 +155,28 @@ var errorRows = []errorRow{
 		q.ExpressionAttributeValues[":hi"] = S("b")
 	})},
 
+	{"query_start_key_in_another_partition", codeValidation, func(t *testing.T, e *env) error {
+		q := e.partition(t, tableMain)
+		q.ExclusiveStartKey = item{"pk": S(e.pk(t, "other")), "sk": S("a")}
+		_, err := e.db.Query(ctx(t), q)
+		return err
+	}},
+	{"query_start_key_without_sort_key", codeValidation, func(t *testing.T, e *env) error {
+		q := e.partition(t, tableMain)
+		q.ExclusiveStartKey = item{"pk": S(e.pk(t))}
+		_, err := e.db.Query(ctx(t), q)
+		return err
+	}},
+	{"scan_segment_out_of_range", codeValidation, func(t *testing.T, e *env) error {
+		_, err := e.db.Scan(ctx(t), &dynamodb.ScanInput{
+			TableName: e.table(tableSimple), Segment: aws.Int32(4), TotalSegments: aws.Int32(4),
+		})
+		return err
+	}},
+	{"query_limit_zero", codeValidation, queryErr(func(q *dynamodb.QueryInput) {
+		q.Limit = aws.Int32(0)
+	})},
+
 	// Update expressions.
 	{"update_syntax_error", codeValidation, updateErr("SET str", nil)},
 	{"update_overlapping_paths", codeValidation, updateErr("SET m.a = :v, m = :v", item{":v": N("1")})},

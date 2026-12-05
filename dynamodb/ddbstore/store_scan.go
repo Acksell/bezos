@@ -1,121 +1,90 @@
 package ddbstore
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/ddbstore/conditionexpr"
 	"github.com/acksell/bezos/dynamodb/ddbstore/projectionexpr"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
-	"github.com/dgraph-io/badger/v4"
 )
 
-// Scan retrieves all items in a table, optionally with a filter.
+// Scan retrieves every item of a table or index, optionally filtered.
+//
+// The store returns the items in key order. Real DynamoDB returns them in
+// an order of its own, so do not rely on the order of a scan.
 func (s *Store) Scan(ctx context.Context, params *dynamodb.ScanInput, optFns ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
-
-	badgerEncoder, err := s.getBadgerKeyEncoder(params.TableName, params.IndexName)
+	if err := firstError(
+		errLegacyParameter(params.ScanFilter != nil, "ScanFilter", "FilterExpression"),
+		errLegacyParameter(params.ConditionalOperator != "", "ConditionalOperator", "FilterExpression"),
+		errLegacyParameter(params.AttributesToGet != nil, "AttributesToGet", "ProjectionExpression"),
+	); err != nil {
+		return nil, err
+	}
+	read, err := s.readTarget(params.TableName, params.IndexName, params.ConsistentRead)
 	if err != nil {
 		return nil, err
 	}
-
-	var items []map[string]types.AttributeValue
-	var lastKey map[string]types.AttributeValue
-
-	limit := 0
-	if params.Limit != nil {
-		limit = int(*params.Limit)
+	values, err := normalizeItem(params.ExpressionAttributeValues)
+	if err != nil {
+		return nil, err
 	}
+	read.filter, err = compileCondition("FilterExpression", params.FilterExpression, params.ExpressionAttributeNames, values)
+	if err != nil {
+		return nil, err
+	}
+	read.startKey = params.ExclusiveStartKey
+	read.limit = params.Limit
+	read.segment, read.totalSegments = params.Segment, params.TotalSegments
 
-	prefix := badgerEncoder.tablePrefix()
+	result, err := s.run(read)
+	if err != nil {
+		return nil, err
+	}
+	out := &dynamodb.ScanOutput{
+		Count:            int32(len(result.items)),
+		ScannedCount:     result.scanned,
+		LastEvaluatedKey: result.lastKey,
+	}
+	out.Items, err = selectItems(params.Select, params.ProjectionExpression, params.ExpressionAttributeNames, result.items)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
-	err = s.db.View(func(txn *badger.Txn) error {
-		opts := badger.DefaultIteratorOptions
-		opts.Prefix = prefix
+// readTarget resolves the table, or the index of it, that a Query or Scan
+// reads. The returned read covers the whole table or index.
+func (s *Store) readTarget(tableName, indexName *string, consistentRead *bool) (*rangeRead, error) {
+	tabl, err := s.getTable(tableName)
+	if err != nil {
+		return nil, err
+	}
+	if indexName == nil {
+		return &rangeRead{tabl: tabl, prefix: tablePrefix(tabl.definition.Name)}, nil
+	}
+	gsi, err := tabl.index(*indexName)
+	if err != nil {
+		return nil, err
+	}
+	if aws.ToBool(consistentRead) {
+		return nil, validationErrorf("Consistent reads are not supported on global secondary indexes")
+	}
+	return &rangeRead{tabl: tabl, gsi: gsi, prefix: gsi.prefix()}, nil
+}
 
-		it := txn.NewIterator(opts)
-		defer it.Close()
-
-		// Handle pagination
-		if params.ExclusiveStartKey != nil {
-			startPK, err := badgerEncoder.keyDefs.ExtractPrimaryKey(params.ExclusiveStartKey)
-			if err != nil {
-				return fmt.Errorf("extract start key: %w", err)
-			}
-			startKey, err := badgerEncoder.encodeKey(startPK)
-			if err != nil {
-				return fmt.Errorf("encode start key: %w", err)
-			}
-			it.Seek(startKey)
-			if it.Valid() {
-				it.Next() // Skip the start key (exclusive)
-			}
-		} else {
-			it.Seek(prefix)
+// selectItems shapes the items of a Query or Scan response: none at all for
+// Select COUNT, otherwise the projected attributes.
+func selectItems(sel types.Select, projection *string, names map[string]string, items []map[string]types.AttributeValue) ([]map[string]types.AttributeValue, error) {
+	if sel == types.SelectCount {
+		if projection != nil {
+			return nil, validationErrorf("Cannot specify the ProjectionExpression when choosing to get only the Count")
 		}
-
-		for it.Valid() {
-			if !bytes.HasPrefix(it.Item().Key(), prefix) {
-				break
-			}
-
-			var item map[string]types.AttributeValue
-			if err := it.Item().Value(func(val []byte) error {
-				var err error
-				item, err = DeserializeItem(val)
-				return err
-			}); err != nil {
-				return err
-			}
-
-			// Apply filter expression if present
-			if params.FilterExpression != nil {
-				input := conditionexpr.EvalInput{
-					ExpressionValues: params.ExpressionAttributeValues,
-					ExpressionNames:  params.ExpressionAttributeNames,
-				}
-				matches, err := conditionexpr.Eval(*params.FilterExpression, input, item)
-				if err != nil {
-					return fmt.Errorf("evaluate filter: %w", err)
-				}
-				if !matches {
-					it.Next()
-					continue
-				}
-			}
-
-			items = append(items, item)
-
-			if limit > 0 && len(items) >= limit {
-				lastKey = extractKeyAttributes(item, badgerEncoder.keyDefs)
-				break
-			}
-
-			it.Next()
-		}
-
-		return nil
-	})
-
-	if err != nil {
-		return nil, err
+		return nil, nil
 	}
-
-	// Apply projection expression to results
-	items, err = projectionexpr.ProjectAll(params.ProjectionExpression, params.ExpressionAttributeNames, items)
-	if err != nil {
-		return nil, err
-	}
-
-	count := int32(len(items))
-	return &dynamodb.ScanOutput{
-		Items:            items,
-		Count:            count,
-		ScannedCount:     count,
-		LastEvaluatedKey: lastKey,
-	}, nil
+	out, err := projectionexpr.ProjectAll(projection, names, items)
+	return out, asValidation("ProjectionExpression", err)
 }

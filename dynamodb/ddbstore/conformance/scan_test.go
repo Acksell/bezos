@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -56,6 +57,24 @@ var scanCases = []testCase{
 			require.LessOrEqual(t, len(p), 2)
 		}
 		require.Equal(t, []string{"a", "b", "c", "d", "e"}, sorted(strs(flatten(pages), "pk")))
+	}},
+	{"parallel_scan_segments_hold_every_item_once", func(t *testing.T, e *env) {
+		table := e.newTable(t, tableSimple)
+		var want []string
+		for i := 0; i < 40; i++ {
+			pk := fmt.Sprintf("item-%02d", i)
+			want = append(want, pk)
+			e.put(t, table, item{"pk": S(pk)})
+		}
+		var got []string
+		for segment := int32(0); segment < 4; segment++ {
+			pages := e.scanAll(t, &dynamodb.ScanInput{
+				TableName: table, ConsistentRead: aws.Bool(true), Limit: aws.Int32(7),
+				Segment: aws.Int32(segment), TotalSegments: aws.Int32(4),
+			})
+			got = append(got, strs(flatten(pages), "pk")...)
+		}
+		require.Equal(t, want, sorted(got))
 	}},
 	{"scan_filter_and_index", func(t *testing.T, e *env) {
 		table := e.newTable(t, tableMain)

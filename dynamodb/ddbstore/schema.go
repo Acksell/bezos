@@ -1,8 +1,6 @@
 package ddbstore
 
 import (
-	"fmt"
-
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -32,15 +30,17 @@ type keySchema struct {
 	SortKey      keyDef
 }
 
-type keyValues struct {
-	PartitionKey any
-	SortKey      any
+// attributes returns the key attributes in key order: the partition key,
+// then the sort key if there is one.
+func (k keySchema) attributes() []keyDef {
+	if k.SortKey.Name == "" {
+		return []keyDef{k.PartitionKey}
+	}
+	return []keyDef{k.PartitionKey, k.SortKey}
 }
 
-// primaryKey is the key of one item, in a table or in an index.
-type primaryKey struct {
-	Definition keySchema
-	Values     keyValues
+func (k keySchema) has(attribute string) bool {
+	return attribute == k.PartitionKey.Name || (k.SortKey.Name != "" && attribute == k.SortKey.Name)
 }
 
 type tableDefinition struct {
@@ -54,87 +54,22 @@ type gsiDefinition struct {
 	KeyDefinitions keySchema
 }
 
-func (t tableDefinition) ExtractPrimaryKey(doc map[string]types.AttributeValue) (primaryKey, error) {
-	return t.KeyDefinitions.ExtractPrimaryKey(doc)
-}
-
-func (g gsiDefinition) ExtractPrimaryKey(doc map[string]types.AttributeValue) (primaryKey, error) {
-	return g.KeyDefinitions.ExtractPrimaryKey(doc)
-}
-
-// ExtractPrimaryKey extracts the key values from a document and checks that
-// their types match the key schema.
-func (k keySchema) ExtractPrimaryKey(doc map[string]types.AttributeValue) (primaryKey, error) {
-	part, ok := doc[k.PartitionKey.Name]
-	if !ok {
-		return primaryKey{}, fmt.Errorf("partition key %q not found", k.PartitionKey.Name)
-	}
-	if err := attributeMatchesKind(k.PartitionKey.Kind, part); err != nil {
-		return primaryKey{}, fmt.Errorf("document key %q kind does not match definition: %w", k.PartitionKey.Name, err)
-	}
-	pk := primaryKey{
-		Definition: k,
-		Values:     keyValues{PartitionKey: keyValueFromAV(part)},
-	}
-	if k.SortKey.Name == "" {
-		return pk, nil
-	}
-	sort, ok := doc[k.SortKey.Name]
-	if !ok {
-		return primaryKey{}, fmt.Errorf("sort key %q not found on document", k.SortKey.Name)
-	}
-	if err := attributeMatchesKind(k.SortKey.Kind, sort); err != nil {
-		return primaryKey{}, fmt.Errorf("sort key %q kind does not match definition: %w", k.SortKey.Name, err)
-	}
-	pk.Values.SortKey = keyValueFromAV(sort)
-	return pk, nil
-}
-
-func attributeMatchesKind(want keyKind, v types.AttributeValue) error {
-	var got keyKind
-	switch v.(type) {
-	case *types.AttributeValueMemberS:
-		got = keyKindS
-	case *types.AttributeValueMemberN:
-		got = keyKindN
-	case *types.AttributeValueMemberB:
-		got = keyKindB
-	default:
-		return fmt.Errorf("unexpected key attribute type %T", v)
-	}
-	if got != want {
-		return fmt.Errorf("got key type %q want %q", got, want)
-	}
-	return nil
-}
-
-// keyValueFromAV must only be called after attributeMatchesKind succeeded.
-func keyValueFromAV(av types.AttributeValue) any {
-	switch v := av.(type) {
-	case *types.AttributeValueMemberS:
-		return v.Value
-	case *types.AttributeValueMemberN:
-		return v.Value
-	case *types.AttributeValueMemberB:
-		return v.Value
-	default:
-		panic(fmt.Sprintf("unsupported attribute value %T for dynamodb keys", v))
-	}
-}
-
 // newTableSchema builds the store's view of a table from a CreateTableInput.
 func newTableSchema(params *dynamodb.CreateTableInput) (*tableSchema, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
 	if params.TableName == nil || *params.TableName == "" {
-		return nil, fmt.Errorf("TableName is required")
+		return nil, validationErrorf("TableName is required")
+	}
+	if !validTableName(*params.TableName) {
+		return nil, validationErrorf("TableName must be 3 to 255 characters from a-z, A-Z, 0-9, '_', '-' and '.': %q", *params.TableName)
 	}
 	if len(params.KeySchema) == 0 {
-		return nil, fmt.Errorf("KeySchema is required")
+		return nil, validationErrorf("KeySchema is required")
 	}
 	if len(params.AttributeDefinitions) == 0 {
-		return nil, fmt.Errorf("AttributeDefinitions is required")
+		return nil, validationErrorf("AttributeDefinitions is required")
 	}
 
 	// Build attribute type lookup from AttributeDefinitions.
@@ -146,10 +81,10 @@ func newTableSchema(params *dynamodb.CreateTableInput) (*tableSchema, error) {
 		switch ad.AttributeType {
 		case keyKindS, keyKindN, keyKindB:
 		default:
-			return nil, fmt.Errorf("unsupported attribute type: %s", ad.AttributeType)
+			return nil, validationErrorf("unsupported attribute type: %s", ad.AttributeType)
 		}
 		if prev, ok := attrTypes[*ad.AttributeName]; ok && prev != ad.AttributeType {
-			return nil, fmt.Errorf("attribute %q is defined with conflicting types %s and %s", *ad.AttributeName, prev, ad.AttributeType)
+			return nil, validationErrorf("attribute %q is defined with conflicting types %s and %s", *ad.AttributeName, prev, ad.AttributeType)
 		}
 		attrTypes[*ad.AttributeName] = ad.AttributeType
 	}
@@ -170,12 +105,15 @@ func newTableSchema(params *dynamodb.CreateTableInput) (*tableSchema, error) {
 		if gsi.IndexName == nil {
 			continue
 		}
+		if !validTableName(*gsi.IndexName) {
+			return nil, validationErrorf("IndexName must be 3 to 255 characters from a-z, A-Z, 0-9, '_', '-' and '.': %q", *gsi.IndexName)
+		}
 		if _, exists := schema.gsis[*gsi.IndexName]; exists {
-			return nil, fmt.Errorf("duplicate index name: %s", *gsi.IndexName)
+			return nil, validationErrorf("duplicate index name: %s", *gsi.IndexName)
 		}
 		gsiKeyDefs, err := parseKeySchema(gsi.KeySchema, attrTypes)
 		if err != nil {
-			return nil, fmt.Errorf("GSI %s: %w", *gsi.IndexName, err)
+			return nil, validationErrorf("GSI %s: %v", *gsi.IndexName, err)
 		}
 		gsiDef := gsiDefinition{
 			Name:           *gsi.IndexName,
@@ -200,7 +138,7 @@ func parseKeySchema(ks []types.KeySchemaElement, attrTypes map[string]keyKind) (
 		}
 		kind, ok := attrTypes[*elem.AttributeName]
 		if !ok {
-			return def, fmt.Errorf("attribute %q in KeySchema not found in AttributeDefinitions", *elem.AttributeName)
+			return def, validationErrorf("attribute %q in KeySchema not found in AttributeDefinitions", *elem.AttributeName)
 		}
 		switch elem.KeyType {
 		case types.KeyTypeHash:
@@ -208,11 +146,27 @@ func parseKeySchema(ks []types.KeySchemaElement, attrTypes map[string]keyKind) (
 		case types.KeyTypeRange:
 			def.SortKey = keyDef{Name: *elem.AttributeName, Kind: kind}
 		default:
-			return def, fmt.Errorf("unknown key type: %s", elem.KeyType)
+			return def, validationErrorf("unknown key type: %s", elem.KeyType)
 		}
 	}
 	if def.PartitionKey.Name == "" {
-		return def, fmt.Errorf("HASH key is required in KeySchema")
+		return def, validationErrorf("HASH key is required in KeySchema")
 	}
 	return def, nil
+}
+
+// validTableName reports whether name is allowed as a table or index name.
+func validTableName(name string) bool {
+	if len(name) < 3 || len(name) > 255 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_', c == '-', c == '.':
+		default:
+			return false
+		}
+	}
+	return true
 }
