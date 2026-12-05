@@ -30,6 +30,7 @@ func normalizeItem(item map[string]types.AttributeValue) (map[string]types.Attri
 }
 
 func normalizeValue(av types.AttributeValue) (types.AttributeValue, error) {
+	// TODO(ai-review): documents nested deeper than 32 levels are accepted https://github.com/Acksell/bezos/pull/7#discussion_r4812381826
 	// A nil pointer of a member type would be dereferenced below.
 	if rv := reflect.ValueOf(av); rv.Kind() == reflect.Pointer && rv.IsNil() {
 		av = nil

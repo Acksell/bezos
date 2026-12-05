@@ -16,6 +16,7 @@ func (s *Store) TransactGetItems(ctx context.Context, params *dynamodb.TransactG
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	// TODO(ai-review): the 4 MB limit on the items of one transaction is not enforced https://github.com/Acksell/bezos/pull/7#discussion_r4812381872
 	if len(params.TransactItems) == 0 {
 		return nil, validationErrorf("TransactItems must hold at least one action")
 	}

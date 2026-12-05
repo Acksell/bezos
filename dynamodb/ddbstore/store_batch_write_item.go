@@ -19,6 +19,7 @@ func (s *Store) BatchWriteItem(ctx context.Context, params *dynamodb.BatchWriteI
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// TODO(ai-review): the 400 KB item and 16 MB request size limits are not enforced https://github.com/Acksell/bezos/pull/7#discussion_r4812381817
 	var actions []*action
 	targets := map[string]struct{}{}
 	for tableName, requests := range params.RequestItems {
