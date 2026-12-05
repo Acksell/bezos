@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/ast"
-	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // structs in this file require a second pass to convert to the AST.
@@ -17,8 +16,8 @@ type ambiguousKeyCondition struct {
 }
 
 func (c *ambiguousKeyCondition) Disambiguate(params *KeyConditionParserParams) (*ast.KeyCondition, error) {
-	pk := params.TableKeys.PartitionKey.Name
-	sk := params.TableKeys.SortKey.Name
+	pk := params.TableKeys.PartitionKey
+	sk := params.TableKeys.SortKey
 	leftname := c.Left.Identifier.GetName()
 	var rawPKCond *rawEqualCondition
 	var rawSKCond *rawEqualCondition
@@ -48,15 +47,15 @@ type rawEqualCondition struct {
 	EqualsValue ast.Value
 }
 
-func (r *rawEqualCondition) toPKCond(table table.PrimaryKeyDefinition) (ast.PartitionKeyCondition, error) {
-	if err := verifyPK(r.Identifier.GetName(), table); err != nil {
+func (r *rawEqualCondition) toPKCond(keys TableKeys) (ast.PartitionKeyCondition, error) {
+	if err := verifyPK(r.Identifier.GetName(), keys); err != nil {
 		return ast.PartitionKeyCondition{}, fmt.Errorf("verify pk: %w", err)
 	}
 	return ast.NewPartitionKeyCondition(r.Identifier, r.EqualsValue), nil
 }
 
-func (r *rawEqualCondition) toSKCond(table table.PrimaryKeyDefinition) (*ast.SortKeyCondition, error) {
-	if err := verifySK(r.Identifier.GetName(), table); err != nil {
+func (r *rawEqualCondition) toSKCond(keys TableKeys) (*ast.SortKeyCondition, error) {
+	if err := verifySK(r.Identifier.GetName(), keys); err != nil {
 		return nil, fmt.Errorf("verify sk: %w", err)
 	}
 	return ast.NewComparisonCondition(r.Identifier, ast.Equal, r.EqualsValue), nil

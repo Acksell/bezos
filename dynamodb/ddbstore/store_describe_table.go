@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -53,7 +52,7 @@ func buildTableDescription(schema *tableSchema) types.TableDescription {
 	}
 
 	// Collect all unique attribute definitions from table + GSI keys.
-	attrSet := make(map[string]table.KeyKind)
+	attrSet := make(map[string]keyKind)
 	attrSet[def.KeyDefinitions.PartitionKey.Name] = def.KeyDefinitions.PartitionKey.Kind
 	if def.KeyDefinitions.SortKey.Name != "" {
 		attrSet[def.KeyDefinitions.SortKey.Name] = def.KeyDefinitions.SortKey.Kind
@@ -69,7 +68,7 @@ func buildTableDescription(schema *tableSchema) types.TableDescription {
 	for name, kind := range attrSet {
 		attrDefs = append(attrDefs, types.AttributeDefinition{
 			AttributeName: aws.String(name),
-			AttributeType: keyKindToSDKScalar(kind),
+			AttributeType: kind,
 		})
 	}
 
@@ -112,18 +111,4 @@ func buildTableDescription(schema *tableSchema) types.TableDescription {
 	}
 
 	return desc
-}
-
-// keyKindToSDKScalar converts the internal KeyKind to an AWS SDK ScalarAttributeType.
-func keyKindToSDKScalar(kind table.KeyKind) types.ScalarAttributeType {
-	switch kind {
-	case table.KeyKindS:
-		return types.ScalarAttributeTypeS
-	case table.KeyKindN:
-		return types.ScalarAttributeTypeN
-	case table.KeyKindB:
-		return types.ScalarAttributeTypeB
-	default:
-		return types.ScalarAttributeTypeS
-	}
 }

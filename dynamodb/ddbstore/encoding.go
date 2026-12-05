@@ -9,8 +9,6 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/acksell/bezos/dynamodb/table"
-
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -38,10 +36,10 @@ const (
 type badgerKeyEncoder struct {
 	tableName string
 	indexName string // empty for base table
-	keyDefs   table.PrimaryKeyDefinition
+	keyDefs   keySchema
 }
 
-func (e *badgerKeyEncoder) encodeKey(pk table.PrimaryKey) ([]byte, error) {
+func (e *badgerKeyEncoder) encodeKey(pk primaryKey) ([]byte, error) {
 	return encodeBadgerKey(e.tableName, e.indexName, pk)
 }
 
@@ -54,7 +52,7 @@ func (e *badgerKeyEncoder) tablePrefix() []byte {
 }
 
 // encodeBadgerKey encodes a primary key into a BadgerDB key.
-func encodeBadgerKey(tableName, gsiName string, pk table.PrimaryKey) ([]byte, error) {
+func encodeBadgerKey(tableName, gsiName string, pk primaryKey) ([]byte, error) {
 	var buf bytes.Buffer
 
 	// Write table prefix
@@ -88,7 +86,7 @@ func encodeBadgerKey(tableName, gsiName string, pk table.PrimaryKey) ([]byte, er
 }
 
 // encodeBadgerPartitionPrefix returns a prefix for scanning all items with a given partition key.
-func encodeBadgerPartitionPrefix(tableName, gsiName string, pkKind table.KeyKind, partitionKey any) ([]byte, error) {
+func encodeBadgerPartitionPrefix(tableName, gsiName string, pkKind keyKind, partitionKey any) ([]byte, error) {
 	var buf bytes.Buffer
 
 	buf.WriteString(tableName)
@@ -121,11 +119,11 @@ func badgerTablePrefix(tableName, gsiName string) []byte {
 }
 
 // encodeKeyValue encodes a key value with proper ordering based on key kind.
-func encodeKeyValue(value any, kind table.KeyKind) ([]byte, error) {
+func encodeKeyValue(value any, kind keyKind) ([]byte, error) {
 	var buf bytes.Buffer
 
 	switch kind {
-	case table.KeyKindS:
+	case keyKindS:
 		buf.WriteByte(keyTypeString)
 		s, ok := value.(string)
 		if !ok {
@@ -134,7 +132,7 @@ func encodeKeyValue(value any, kind table.KeyKind) ([]byte, error) {
 		// Escape null bytes in strings to preserve separator integrity
 		buf.Write(escapeBytes([]byte(s)))
 
-	case table.KeyKindN:
+	case keyKindN:
 		buf.WriteByte(keyTypeNumber)
 		// Numbers in DynamoDB are stored as strings
 		var numStr string
@@ -156,7 +154,7 @@ func encodeKeyValue(value any, kind table.KeyKind) ([]byte, error) {
 		}
 		buf.Write(encoded)
 
-	case table.KeyKindB:
+	case keyKindB:
 		buf.WriteByte(keyTypeBinary)
 		var b []byte
 		switch v := value.(type) {

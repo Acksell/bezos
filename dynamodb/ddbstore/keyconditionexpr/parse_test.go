@@ -5,26 +5,20 @@ import (
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/ast"
-	"github.com/acksell/bezos/dynamodb/table"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	"github.com/stretchr/testify/require"
 )
 
-var singleTableKeys = table.PrimaryKeyDefinition{
-	PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-	SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
-}
+var singleTableKeys = TableKeys{PartitionKey: "pk", SortKey: "sk"}
 
-var tableKeysOnlyPK = table.PrimaryKeyDefinition{
-	PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-}
+var tableKeysOnlyPK = TableKeys{PartitionKey: "pk"}
 
 func TestKeyCondition(t *testing.T) {
 	tests := []struct {
 		name       string
 		cond       expression.KeyConditionBuilder
-		keyNames   table.PrimaryKeyDefinition
+		keyNames   TableKeys
 		wantPK     any
 		isvalid    bool
 		wantSKCond *ast.SortKeyCondition
@@ -39,7 +33,7 @@ func TestKeyCondition(t *testing.T) {
 		{
 			name:     "pk is reserved name", // (just one of hundreds, see IsReservedName function)
 			cond:     expression.KeyEqual(expression.Key("and"), expression.Value("abc")),
-			keyNames: table.PrimaryKeyDefinition{PartitionKey: table.KeyDef{Name: "and", Kind: table.KeyKindS}},
+			keyNames: TableKeys{PartitionKey: "and"},
 			isvalid:  false,
 		},
 		{
