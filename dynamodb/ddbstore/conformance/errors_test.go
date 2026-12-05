@@ -238,6 +238,30 @@ var errorRows = []errorRow{
 		q.Limit = aws.Int32(0)
 	})},
 
+	// Placeholders that no expression uses.
+	{"query_unused_value_placeholder", codeValidation, queryErr(func(q *dynamodb.QueryInput) {
+		q.ExpressionAttributeValues[":unused"] = S("x")
+	})},
+	{"query_unused_name_placeholder", codeValidation, queryErr(func(q *dynamodb.QueryInput) {
+		q.ExpressionAttributeNames = map[string]string{"#unused": "x"}
+	})},
+	{"get_unused_name_placeholder", codeValidation, func(t *testing.T, e *env) error {
+		_, err := e.db.GetItem(ctx(t), &dynamodb.GetItemInput{
+			TableName: e.table(tableMain), Key: item{"pk": S(e.pk(t)), "sk": S("a")},
+			ProjectionExpression:     aws.String("str"),
+			ExpressionAttributeNames: map[string]string{"#unused": "x"},
+		})
+		return err
+	}},
+	{"scan_unused_value_placeholder", codeValidation, func(t *testing.T, e *env) error {
+		_, err := e.db.Scan(ctx(t), &dynamodb.ScanInput{
+			TableName:                 e.table(tableMain),
+			FilterExpression:          aws.String("str = :v"),
+			ExpressionAttributeValues: item{":v": S("x"), ":unused": S("y")},
+		})
+		return err
+	}},
+
 	// Update expressions.
 	{"update_syntax_error", codeValidation, updateErr("SET str", nil)},
 	{"update_overlapping_paths", codeValidation, updateErr("SET m.a = :v, m = :v", item{":v": N("1")})},

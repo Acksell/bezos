@@ -191,6 +191,52 @@ func TopLevelNames(expr *ast.UpdateExpression, names map[string]string) (out []s
 	return out, nil
 }
 
+// Placeholders returns the expression attribute names (#name) and values
+// (:value) an update expression uses.
+func Placeholders(expr *ast.UpdateExpression) (names, values []string) {
+	path := func(p *ast.AttributePath) {
+		for _, part := range p.Parts {
+			if part.Identifier != nil && part.Identifier.NameExpression != nil {
+				names = append(names, part.Identifier.NameExpression.Alias)
+			}
+		}
+	}
+	var operand func(v ast.SetValue)
+	operand = func(v ast.SetValue) {
+		switch o := v.(type) {
+		case *ast.ExpressionAttributeValue:
+			values = append(values, o.Alias)
+		case *ast.AttributePath:
+			path(o)
+		case *ast.ArithmeticOp:
+			operand(o.Left)
+			operand(o.Right)
+		case *ast.IfNotExists:
+			path(o.Path)
+			operand(o.Value)
+		case *ast.ListAppend:
+			operand(o.List1)
+			operand(o.List2)
+		}
+	}
+	for _, action := range expr.SetActions {
+		path(action.Path)
+		operand(action.Value)
+	}
+	for _, action := range expr.RemoveActions {
+		path(action.Path)
+	}
+	for _, action := range expr.AddActions {
+		path(action.Path)
+		operand(action.Value)
+	}
+	for _, action := range expr.DeleteActions {
+		path(action.Path)
+		operand(action.Value)
+	}
+	return names, values
+}
+
 // getTopLevelName returns the top-level attribute name from a path.
 func getTopLevelName(path *ast.AttributePath, names map[string]string) string {
 	if len(path.Parts) > 0 && path.Parts[0].Identifier != nil {

@@ -57,3 +57,35 @@ func toKeyValue(attr types.AttributeValue) (ast.KeyValue, bool) {
 		return ast.KeyValue{}, false
 	}
 }
+
+// Placeholders returns the expression attribute names (#name) and values
+// (:value) a key condition uses.
+func Placeholders(cond *ast.KeyCondition) (names, values []string) {
+	name := func(id ast.Identifier) {
+		if n, ok := id.(*ast.ExpressionAttributeName); ok {
+			names = append(names, n.Alias)
+		}
+	}
+	value := func(v ast.Value) {
+		if ev, ok := v.(*ast.ExpressionAttributeValue); ok {
+			values = append(values, ev.Alias)
+		}
+	}
+	name(cond.PartitionKeyCond.KeyName)
+	value(cond.PartitionKeyCond.EqualsValue)
+	if sk := cond.SortKeyCond; sk != nil {
+		switch {
+		case sk.Between != nil:
+			name(sk.Between.KeyName)
+			value(sk.Between.Lower)
+			value(sk.Between.Upper)
+		case sk.BeginsWith != nil:
+			name(sk.BeginsWith.KeyName)
+			value(sk.BeginsWith.Prefix)
+		case sk.Compare != nil:
+			name(sk.Compare.KeyName)
+			value(sk.Compare.Value)
+		}
+	}
+	return names, values
+}

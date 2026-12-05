@@ -285,6 +285,19 @@ var queryCases = append([]testCase{
 		require.Len(t, items, 1)
 		requireItem(t, item{"sk": S("a"), "x": S("1")}, items[0])
 	}},
+	{"placeholders_each_used_by_a_different_expression", func(t *testing.T, e *env) {
+		e.put(t, e.table(tableMain), item{"pk": S(e.pk(t)), "sk": S("a"), "x": S("1"), "y": S("2")})
+		e.put(t, e.table(tableMain), item{"pk": S(e.pk(t)), "sk": S("b"), "x": S("3"), "y": S("4")})
+		q := e.partition(t, tableMain)
+		q.KeyConditionExpression = aws.String("#p = :pk")
+		q.FilterExpression = aws.String("#x = :x")
+		q.ProjectionExpression = aws.String("#y")
+		q.ExpressionAttributeNames = map[string]string{"#p": "pk", "#x": "x", "#y": "y"}
+		q.ExpressionAttributeValues[":x"] = S("3")
+		items := e.queryAll(t, q)
+		require.Len(t, items, 1)
+		requireItem(t, item{"y": S("4")}, items[0])
+	}},
 	{"select_count_returns_no_items", func(t *testing.T, e *env) {
 		e.seed(t, "a", "b", "c")
 		q := e.partition(t, tableMain)

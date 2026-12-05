@@ -137,6 +137,11 @@ func (s *Store) preparePut(tabl *tableSchema, item map[string]types.AttributeVal
 	if err != nil {
 		return nil, err
 	}
+	var use placeholderUse
+	use.addCondition(compiled)
+	if err := use.check(names, values); err != nil {
+		return nil, err
+	}
 	return &action{tabl: tabl, key: key, cond: compiled, put: item}, nil
 }
 
@@ -151,6 +156,22 @@ func (s *Store) prepareDelete(tabl *tableSchema, key map[string]types.AttributeV
 
 // prepareCheck prepares an action that only evaluates a condition.
 func (s *Store) prepareCheck(tabl *tableSchema, key map[string]types.AttributeValue, cond *string, names map[string]string, values map[string]types.AttributeValue) (*action, error) {
+	a, err := s.prepareKeyed(tabl, key, cond, names, values)
+	if err != nil {
+		return nil, err
+	}
+	var use placeholderUse
+	use.addCondition(a.cond)
+	if err := use.check(names, values); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// prepareKeyed prepares the part that every action on an existing key
+// shares: the key and the condition. It leaves checking for unused
+// placeholders to its caller, which knows the other expressions.
+func (s *Store) prepareKeyed(tabl *tableSchema, key map[string]types.AttributeValue, cond *string, names map[string]string, values map[string]types.AttributeValue) (*action, error) {
 	if key == nil {
 		return nil, validationErrorf("Key is required")
 	}
@@ -170,34 +191,39 @@ func (s *Store) prepareCheck(tabl *tableSchema, key map[string]types.AttributeVa
 }
 
 func (s *Store) prepareUpdate(tabl *tableSchema, key map[string]types.AttributeValue, update, cond *string, names map[string]string, values map[string]types.AttributeValue) (*action, error) {
-	a, err := s.prepareCheck(tabl, key, cond, names, values)
+	a, err := s.prepareKeyed(tabl, key, cond, names, values)
 	if err != nil {
 		return nil, err
 	}
-	key, _ = normalizeItem(key)
-	values, err = normalizeItem(values)
-	if err != nil {
-		return nil, err
-	}
-	a.update = &updateAction{key: key, names: names, values: values}
-	if update == nil {
-		return a, nil
-	}
+	var use placeholderUse
+	use.addCondition(a.cond)
 
-	expr, err := updateexpr.Parse(*update)
+	key, _ = normalizeItem(key)
+	normalized, err := normalizeItem(values)
 	if err != nil {
-		return nil, asValidation("UpdateExpression", err)
+		return nil, err
 	}
-	written, err := updateexpr.TopLevelNames(expr, names)
-	if err != nil {
-		return nil, asValidation("UpdateExpression", err)
-	}
-	for _, name := range written {
-		if tabl.definition.KeyDefinitions.has(name) {
-			return nil, validationErrorf("One or more parameter values were invalid: Cannot update attribute %s. This attribute is part of the key", name)
+	a.update = &updateAction{key: key, names: names, values: normalized}
+	if update != nil {
+		expr, err := updateexpr.Parse(*update)
+		if err != nil {
+			return nil, asValidation("UpdateExpression", err)
 		}
+		written, err := updateexpr.TopLevelNames(expr, names)
+		if err != nil {
+			return nil, asValidation("UpdateExpression", err)
+		}
+		for _, name := range written {
+			if tabl.definition.KeyDefinitions.has(name) {
+				return nil, validationErrorf("One or more parameter values were invalid: Cannot update attribute %s. This attribute is part of the key", name)
+			}
+		}
+		a.update.expr = expr
+		use.add(updateexpr.Placeholders(expr))
 	}
-	a.update.expr = expr
+	if err := use.check(names, values); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 

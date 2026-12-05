@@ -51,13 +51,7 @@ func gapsByCase(gaps []knownGap) map[string]string {
 
 // storeKnownGaps lists the cases the store fails today, by reason. Fixing a
 // gap means deleting its lines.
-var storeKnownGaps = []knownGap{
-	{"placeholders that no expression uses are not rejected", []string{
-		"Condition/unused_name_placeholder",
-		"Condition/unused_value_placeholder",
-		"Errors/update_unused_value_placeholder",
-	}},
-}
+var storeKnownGaps = []knownGap{}
 
 // awsClient builds a DynamoDB client from the standard AWS environment
 // variables. It reads static credentials only, which keeps the AWS config

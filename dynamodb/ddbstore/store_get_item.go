@@ -58,6 +58,13 @@ func (s *Store) requestKey(tableName *string, key map[string]types.AttributeValu
 // getItemAt reads the item stored under badgerKey and applies the
 // projection. It returns nil when the item does not exist.
 func (s *Store) getItemAt(txn *badger.Txn, badgerKey []byte, projection *string, names map[string]string) (map[string]types.AttributeValue, error) {
+	var use placeholderUse
+	if err := use.addProjection(projection); err != nil {
+		return nil, err
+	}
+	if err := use.check(names, nil); err != nil {
+		return nil, err
+	}
 	item, err := loadItem(txn, badgerKey)
 	if err != nil || item == nil {
 		return nil, err
