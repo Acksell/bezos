@@ -2,125 +2,80 @@ package ddbstore
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/dgraph-io/badger/v4"
 )
 
-// BatchWriteItem performs multiple put/delete operations.
+// maxBatchWriteItems is the most requests DynamoDB accepts in one batch.
+const maxBatchWriteItems = 25
+
+// BatchWriteItem puts and deletes several items. The store always processes
+// every request, so UnprocessedItems is never set.
 func (s *Store) BatchWriteItem(ctx context.Context, params *dynamodb.BatchWriteItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.BatchWriteItemOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
-	if params.RequestItems == nil {
-		return nil, fmt.Errorf("request items is required")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	// TODO(ai-review): the 400 KB item and 16 MB request size limits are not enforced https://github.com/Acksell/bezos/pull/7#discussion_r4812381817
+	var actions []*action
+	targets := map[string]struct{}{}
+	for tableName, requests := range params.RequestItems {
+		tabl, err := s.getTable(&tableName)
+		if err != nil {
+			return nil, err
+		}
+		if len(requests) == 0 {
+			return nil, validationErrorf("The batch write request list for a table cannot be null or empty: %s", tableName)
+		}
+		for _, req := range requests {
+			var a *action
+			switch {
+			case req.PutRequest != nil && req.DeleteRequest == nil:
+				if req.PutRequest.Item == nil {
+					return nil, validationErrorf("Item is required")
+				}
+				a, err = s.preparePut(tabl, req.PutRequest.Item, nil, nil, nil)
+			case req.DeleteRequest != nil && req.PutRequest == nil:
+				a, err = s.prepareDelete(tabl, req.DeleteRequest.Key, nil, nil, nil)
+			default:
+				return nil, validationErrorf("Supplied WriteRequest must hold exactly one of PutRequest and DeleteRequest")
+			}
+			if err != nil {
+				return nil, err
+			}
+			if _, dup := targets[string(a.key)]; dup {
+				return nil, validationErrorf("Provided list of item keys contains duplicates")
+			}
+			targets[string(a.key)] = struct{}{}
+			actions = append(actions, a)
+		}
+	}
+	if len(actions) == 0 {
+		return nil, validationErrorf("RequestItems must hold at least one request")
+	}
+	if len(actions) > maxBatchWriteItems {
+		return nil, validationErrorf("Too many items requested for the BatchWriteItem call")
 	}
 
-	unprocessed := make(map[string][]types.WriteRequest)
-
-	err := s.db.Update(func(txn *badger.Txn) error {
-		for tableName, writeRequests := range params.RequestItems {
-			tabl, err := s.getTable(&tableName)
+	// Real DynamoDB applies the requests of a batch independently. Applying
+	// them together is one of the orders it could have chosen.
+	err := s.update(func(txn *badger.Txn) error {
+		for _, a := range actions {
+			out, err := a.plan(txn, "", "")
 			if err != nil {
 				return err
 			}
-
-			for _, req := range writeRequests {
-				switch {
-				case req.PutRequest != nil:
-					pk, err := tabl.definition.ExtractPrimaryKey(req.PutRequest.Item)
-					if err != nil {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					key, err := tabl.encodeKey(pk)
-					if err != nil {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					itemBytes, err := SerializeItem(req.PutRequest.Item)
-					if err != nil {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					// Get old item for GSI maintenance
-					var oldItem map[string]types.AttributeValue
-					if badgerItem, err := txn.Get(key); err == nil {
-						badgerItem.Value(func(val []byte) error {
-							oldItem, _ = DeserializeItem(val)
-							return nil
-						})
-					}
-
-					if err := txn.Set(key, itemBytes); err != nil {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					// Update GSIs
-					for _, gsi := range tabl.gsis {
-						s.updateGSI(txn, gsi, req.PutRequest.Item, oldItem)
-					}
-
-				case req.DeleteRequest != nil:
-					pk, err := tabl.definition.ExtractPrimaryKey(req.DeleteRequest.Key)
-					if err != nil {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					key, err := tabl.encodeKey(pk)
-					if err != nil {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					// Get old item for GSI cleanup
-					var oldItem map[string]types.AttributeValue
-					if badgerItem, err := txn.Get(key); err == nil {
-						badgerItem.Value(func(val []byte) error {
-							oldItem, _ = DeserializeItem(val)
-							return nil
-						})
-					}
-
-					if err := txn.Delete(key); err != nil && err != badger.ErrKeyNotFound {
-						unprocessed[tableName] = append(unprocessed[tableName], req)
-						continue
-					}
-
-					// Delete from GSIs
-					if oldItem != nil {
-						for _, gsi := range tabl.gsis {
-							pkAttr := gsi.definition.KeyDefinitions.PartitionKey.Name
-							if _, hasPK := oldItem[pkAttr]; hasPK {
-								if gsiPK, err := gsi.definition.ExtractPrimaryKey(oldItem); err == nil {
-									if gsiKey, err := gsi.encodeKey(gsiPK); err == nil {
-										txn.Delete(gsiKey)
-									}
-								}
-							}
-						}
-					}
-
-				default:
-					return fmt.Errorf("empty write request")
-				}
+			if err := s.commit(txn, a, out); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-
-	return &dynamodb.BatchWriteItemOutput{
-		UnprocessedItems: unprocessed,
-	}, nil
+	return &dynamodb.BatchWriteItemOutput{}, nil
 }

@@ -10,8 +10,8 @@ import (
 //todo add some more of these, instead of defining them inline in the peg file, so that we can test them.
 
 func fromPKSK(part, sort any, keys TableKeys) (*ast.KeyCondition, error) {
-	pk := astutil.CastTo[ast.PartitionKeyCondition](part)
-	if err := verifyPK(pk.KeyName.GetName(), keys); err != nil {
+	pk, err := astutil.CastTo[*rawEqualCondition](part).toPKCond(keys)
+	if err != nil {
 		return nil, err
 	}
 	if sort == nil {

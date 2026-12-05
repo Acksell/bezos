@@ -2,27 +2,37 @@ package ddbstore
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/gob"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"math"
-	"strconv"
 
+	"github.com/acksell/bezos/dynamodb/ddbstore/internal/number"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// Key encoding for BadgerDB that supports proper lexicographic ordering.
-// Key format: [tablePrefix][separator][partitionKey][separator][sortKey]
+// Every item is one Badger entry, and so is every index entry. Badger keeps
+// its entries sorted by key, so the keys are built to sort the way DynamoDB
+// orders items: by partition key, then by sort key.
 //
-// For GSIs: [tablePrefix][$gsi:][gsiName][separator][partitionKey][separator][sortKey]
+//	table item:   't' 0x00 table 0x00 partitionKey 0x00 [sortKey 0x00]
+//	index entry:  'i' 0x00 table 0x00 index 0x00 indexPartitionKey 0x00 [indexSortKey 0x00]
+//	                  tablePartitionKey 0x00 [tableSortKey 0x00]
 //
-// The separator byte (0x00) is used to separate components.
-// Keys are encoded to preserve sort order for all DynamoDB key types (S, N, B).
+// An index entry ends with the key of the item in the table. Many items can
+// share an index key; the table key keeps their entries apart, and it is
+// what DynamoDB returns as part of an index's LastEvaluatedKey.
+//
+// Each key value is written as a component: a type marker followed by bytes
+// that sort the way the values do. A component never contains 0x00, so the
+// 0x00 after it is unambiguous and a shorter value sorts before any longer
+// value it is a prefix of.
 
 const (
 	keySeparator byte = 0x00
-	gsiMarker         = "$gsi:"
+
+	spaceTable byte = 't'
+	spaceIndex byte = 'i'
 )
 
 // Key type markers for encoding
@@ -32,200 +42,125 @@ const (
 	keyTypeBinary byte = 'B'
 )
 
-// badgerKeyEncoder provides encoding helpers for Query/Scan on either a table or GSI.
-type badgerKeyEncoder struct {
-	tableName string
-	indexName string // empty for base table
-	keyDefs   keySchema
+// tablePrefix is the prefix of every item of a table.
+func tablePrefix(table string) []byte {
+	key := []byte{spaceTable, keySeparator}
+	key = append(key, table...)
+	return append(key, keySeparator)
 }
 
-func (e *badgerKeyEncoder) encodeKey(pk primaryKey) ([]byte, error) {
-	return encodeBadgerKey(e.tableName, e.indexName, pk)
+// indexPrefix is the prefix of every entry of an index.
+func indexPrefix(table, index string) []byte {
+	key := []byte{spaceIndex, keySeparator}
+	key = append(key, table...)
+	key = append(key, keySeparator)
+	key = append(key, index...)
+	return append(key, keySeparator)
 }
 
-func (e *badgerKeyEncoder) encodePartitionPrefix(val any) ([]byte, error) {
-	return encodeBadgerPartitionPrefix(e.tableName, e.indexName, e.keyDefs.PartitionKey.Kind, val)
+// tableIndexesPrefix is the prefix of the entries of every index of a table.
+func tableIndexesPrefix(table string) []byte {
+	key := []byte{spaceIndex, keySeparator}
+	key = append(key, table...)
+	return append(key, keySeparator)
 }
 
-func (e *badgerKeyEncoder) tablePrefix() []byte {
-	return badgerTablePrefix(e.tableName, e.indexName)
-}
+// errKeyMissing reports that an item has no value for a key attribute.
+var errKeyMissing = errors.New("Missing the key")
 
-// encodeBadgerKey encodes a primary key into a BadgerDB key.
-func encodeBadgerKey(tableName, gsiName string, pk primaryKey) ([]byte, error) {
-	var buf bytes.Buffer
-
-	// Write table prefix
-	buf.WriteString(tableName)
-
-	// Write GSI marker if applicable
-	if gsiName != "" {
-		buf.WriteString(gsiMarker)
-		buf.WriteString(gsiName)
-	}
-	buf.WriteByte(keySeparator)
-
-	// Encode partition key
-	pkBytes, err := encodeKeyValue(pk.Values.PartitionKey, pk.Definition.PartitionKey.Kind)
-	if err != nil {
-		return nil, fmt.Errorf("encode partition key: %w", err)
-	}
-	buf.Write(pkBytes)
-	buf.WriteByte(keySeparator)
-
-	// Encode sort key if present
-	if pk.Definition.SortKey.Name != "" {
-		skBytes, err := encodeKeyValue(pk.Values.SortKey, pk.Definition.SortKey.Kind)
-		if err != nil {
-			return nil, fmt.Errorf("encode sort key: %w", err)
+// encodeKeyComponent encodes the value of one key attribute. It fails when
+// the value is not of the type the key schema declares, or is empty.
+func encodeKeyComponent(av types.AttributeValue, def keyDef) ([]byte, error) {
+	switch v := av.(type) {
+	case nil:
+		return nil, errKeyMissing
+	case *types.AttributeValueMemberS:
+		if def.Kind != keyKindS {
+			break
 		}
-		buf.Write(skBytes)
-	}
-
-	return buf.Bytes(), nil
-}
-
-// encodeBadgerPartitionPrefix returns a prefix for scanning all items with a given partition key.
-func encodeBadgerPartitionPrefix(tableName, gsiName string, pkKind keyKind, partitionKey any) ([]byte, error) {
-	var buf bytes.Buffer
-
-	buf.WriteString(tableName)
-	if gsiName != "" {
-		buf.WriteString(gsiMarker)
-		buf.WriteString(gsiName)
-	}
-	buf.WriteByte(keySeparator)
-
-	pkBytes, err := encodeKeyValue(partitionKey, pkKind)
-	if err != nil {
-		return nil, fmt.Errorf("encode partition key: %w", err)
-	}
-	buf.Write(pkBytes)
-	buf.WriteByte(keySeparator)
-
-	return buf.Bytes(), nil
-}
-
-// badgerTablePrefix returns the prefix for all keys in a table/GSI.
-func badgerTablePrefix(tableName, gsiName string) []byte {
-	var buf bytes.Buffer
-	buf.WriteString(tableName)
-	if gsiName != "" {
-		buf.WriteString(gsiMarker)
-		buf.WriteString(gsiName)
-	}
-	buf.WriteByte(keySeparator)
-	return buf.Bytes()
-}
-
-// encodeKeyValue encodes a key value with proper ordering based on key kind.
-func encodeKeyValue(value any, kind keyKind) ([]byte, error) {
-	var buf bytes.Buffer
-
-	switch kind {
-	case keyKindS:
-		buf.WriteByte(keyTypeString)
-		s, ok := value.(string)
-		if !ok {
-			return nil, fmt.Errorf("expected string for S key, got %T", value)
+		if v.Value == "" {
+			return nil, fmt.Errorf("the AttributeValue for a key attribute cannot contain an empty string value. Key: %s", def.Name)
 		}
-		// Escape null bytes in strings to preserve separator integrity
-		buf.Write(escapeBytes([]byte(s)))
-
-	case keyKindN:
-		buf.WriteByte(keyTypeNumber)
-		// Numbers in DynamoDB are stored as strings
-		var numStr string
-		switch v := value.(type) {
-		case string:
-			numStr = v
-		case float64:
-			numStr = strconv.FormatFloat(v, 'f', -1, 64)
-		case int:
-			numStr = strconv.Itoa(v)
-		case int64:
-			numStr = strconv.FormatInt(v, 10)
-		default:
-			return nil, fmt.Errorf("expected number for N key, got %T", value)
+		return append([]byte{keyTypeString}, escapeBytes([]byte(v.Value))...), nil
+	case *types.AttributeValueMemberN:
+		if def.Kind != keyKindN {
+			break
 		}
-		encoded, err := encodeNumber(numStr)
+		n, err := number.Parse(v.Value)
 		if err != nil {
 			return nil, err
 		}
-		buf.Write(encoded)
-
-	case keyKindB:
-		buf.WriteByte(keyTypeBinary)
-		var b []byte
-		switch v := value.(type) {
-		case []byte:
-			b = v
-		case string:
-			b = []byte(v)
-		default:
-			return nil, fmt.Errorf("expected binary for B key, got %T", value)
+		return append([]byte{keyTypeNumber}, n.SortKey()...), nil
+	case *types.AttributeValueMemberB:
+		if def.Kind != keyKindB {
+			break
 		}
-		buf.Write(escapeBytes(b))
+		if len(v.Value) == 0 {
+			return nil, fmt.Errorf("the AttributeValue for a key attribute cannot contain an empty binary value. Key: %s", def.Name)
+		}
+		return append([]byte{keyTypeBinary}, escapeBytes(v.Value)...), nil
+	}
+	return nil, fmt.Errorf("type mismatch for key %s expected: %s actual: %s", def.Name, def.Kind, attributeTypeName(av))
+}
 
+// appendKey appends the components of the key that doc has in this schema,
+// each followed by the separator.
+func (k keySchema) appendKey(dst []byte, doc map[string]types.AttributeValue) ([]byte, error) {
+	for _, def := range k.attributes() {
+		component, err := encodeKeyComponent(doc[def.Name], def)
+		if err != nil {
+			if errors.Is(err, errKeyMissing) {
+				return nil, fmt.Errorf("%w %s in the item", errKeyMissing, def.Name)
+			}
+			return nil, err
+		}
+		dst = append(dst, component...)
+		dst = append(dst, keySeparator)
+	}
+	return dst, nil
+}
+
+// firstComponent returns the first key component of a key, given what
+// precedes it.
+func firstComponent(key, prefix []byte) []byte {
+	rest := key[len(prefix):]
+	if i := bytes.IndexByte(rest, keySeparator); i >= 0 {
+		return rest[:i]
+	}
+	return rest
+}
+
+func attributeTypeName(av types.AttributeValue) string {
+	switch av.(type) {
+	case *types.AttributeValueMemberS:
+		return "S"
+	case *types.AttributeValueMemberN:
+		return "N"
+	case *types.AttributeValueMemberB:
+		return "B"
+	case *types.AttributeValueMemberBOOL:
+		return "BOOL"
+	case *types.AttributeValueMemberNULL:
+		return "NULL"
+	case *types.AttributeValueMemberSS:
+		return "SS"
+	case *types.AttributeValueMemberNS:
+		return "NS"
+	case *types.AttributeValueMemberBS:
+		return "BS"
+	case *types.AttributeValueMemberL:
+		return "L"
+	case *types.AttributeValueMemberM:
+		return "M"
 	default:
-		return nil, fmt.Errorf("unsupported key kind: %s", kind)
+		return fmt.Sprintf("%T", av)
 	}
-
-	return buf.Bytes(), nil
 }
 
-// encodeNumber encodes a number string for lexicographic ordering.
-// Uses a scheme that preserves numeric ordering when compared as bytes.
-// Format: [sign byte][magnitude bytes]
-// Positive numbers: 0x80 + encoded big-endian float64
-// Negative numbers: 0x7F - encoded big-endian float64 (inverted for reverse order)
-func encodeNumber(numStr string) ([]byte, error) {
-	f, err := strconv.ParseFloat(numStr, 64)
-	if err != nil {
-		return nil, fmt.Errorf("parse number %q: %w", numStr, err)
-	}
-
-	bits := math.Float64bits(f)
-	buf := make([]byte, 9)
-
-	if f >= 0 {
-		// For positive numbers (including +0), flip the sign bit
-		// This makes positive numbers sort after negative numbers
-		buf[0] = 0x80
-		bits ^= (1 << 63) // flip sign bit
-	} else {
-		// For negative numbers, invert all bits
-		// This makes more negative numbers sort before less negative numbers
-		buf[0] = 0x7F
-		bits = ^bits
-	}
-
-	binary.BigEndian.PutUint64(buf[1:], bits)
-	return buf, nil
-}
-
-// decodeNumber decodes a number from the encoded format back to string.
-func decodeNumber(encoded []byte) (string, error) {
-	if len(encoded) != 9 {
-		return "", fmt.Errorf("invalid encoded number length: %d", len(encoded))
-	}
-
-	bits := binary.BigEndian.Uint64(encoded[1:])
-
-	if encoded[0] == 0x80 {
-		// Positive number - flip sign bit back
-		bits ^= (1 << 63)
-	} else {
-		// Negative number - invert all bits back
-		bits = ^bits
-	}
-
-	f := math.Float64frombits(bits)
-	return strconv.FormatFloat(f, 'f', -1, 64), nil
-}
-
-// escapeBytes escapes null bytes (0x00) in the input to preserve separator integrity.
-// Uses 0x01 0x01 for literal 0x00, and 0x01 0x02 for literal 0x01.
+// escapeBytes rewrites bytes so that the result contains no 0x00 and still
+// sorts the way the input does: 0x00 becomes 0x01 0x01, and 0x01 becomes
+// 0x01 0x02. Escaping works byte by byte, so the escaped form of a prefix is
+// a prefix of the escaped form.
 func escapeBytes(b []byte) []byte {
 	var buf bytes.Buffer
 	for _, c := range b {
@@ -238,28 +173,6 @@ func escapeBytes(b []byte) []byte {
 			buf.WriteByte(0x02)
 		default:
 			buf.WriteByte(c)
-		}
-	}
-	return buf.Bytes()
-}
-
-// unescapeBytes reverses the escaping done by escapeBytes.
-func unescapeBytes(b []byte) []byte {
-	var buf bytes.Buffer
-	for i := 0; i < len(b); i++ {
-		if b[i] == 0x01 && i+1 < len(b) {
-			switch b[i+1] {
-			case 0x01:
-				buf.WriteByte(0x00)
-				i++
-			case 0x02:
-				buf.WriteByte(0x01)
-				i++
-			default:
-				buf.WriteByte(b[i])
-			}
-		} else {
-			buf.WriteByte(b[i])
 		}
 	}
 	return buf.Bytes()

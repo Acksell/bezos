@@ -123,3 +123,7 @@ func newTestStore(t *testing.T, tables ...testTable) *Store {
 	})
 	return store
 }
+
+func ptrStr(s string) *string {
+	return &s
+}

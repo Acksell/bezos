@@ -50,10 +50,12 @@ func Apply(expr *ast.UpdateExpression, input EvalInput, oldItem map[string]types
 		}
 	}()
 
-	// Make a copy of the old item to work with
-	doc := make(map[string]types.AttributeValue)
+	// Work on a copy. Nested values are changed in place, so the copy has
+	// to go all the way down: oldItem must stay as it was, both for the
+	// caller and for the ALL_OLD and UPDATED_OLD return values.
+	doc := make(map[string]types.AttributeValue, len(oldItem))
 	for k, v := range oldItem {
-		doc[k] = v
+		doc[k] = copyValue(v)
 	}
 
 	// Validate that no two paths overlap
@@ -805,4 +807,25 @@ func pathsOverlap(path1, path2 resolvedPath) bool {
 		}
 	}
 	return true
+}
+
+// copyValue copies the maps and lists of a value. Scalars and sets are
+// shared: they are replaced, never modified in place.
+func copyValue(av types.AttributeValue) types.AttributeValue {
+	switch v := av.(type) {
+	case *types.AttributeValueMemberL:
+		out := make([]types.AttributeValue, len(v.Value))
+		for i, elem := range v.Value {
+			out[i] = copyValue(elem)
+		}
+		return &types.AttributeValueMemberL{Value: out}
+	case *types.AttributeValueMemberM:
+		out := make(map[string]types.AttributeValue, len(v.Value))
+		for k, elem := range v.Value {
+			out[k] = copyValue(elem)
+		}
+		return &types.AttributeValueMemberM{Value: out}
+	default:
+		return av
+	}
 }

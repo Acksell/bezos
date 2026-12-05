@@ -2,354 +2,182 @@ package ddbstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
-	"github.com/acksell/bezos/dynamodb/ddbstore/conditionexpr"
-	"github.com/acksell/bezos/dynamodb/ddbstore/updateexpr"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 	"github.com/dgraph-io/badger/v4"
 )
 
-// TransactWriteItems performs multiple write operations atomically.
+// maxTransactItems is the most actions DynamoDB accepts in one transaction.
+const maxTransactItems = 100
+
+// TransactWriteItems applies all of its actions, or none of them.
 func (s *Store) TransactWriteItems(ctx context.Context, params *dynamodb.TransactWriteItemsInput, optFns ...func(*dynamodb.Options)) (*dynamodb.TransactWriteItemsOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
-	if params.TransactItems == nil {
-		return nil, fmt.Errorf("transact items is required")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	// TODO(ai-review): ClientRequestToken is ignored, so a retried transaction applies twice https://github.com/Acksell/bezos/pull/7#discussion_r4812381802
+	// TODO(ai-review): the 400 KB item and 4 MB transaction size limits are not enforced https://github.com/Acksell/bezos/pull/7#discussion_r4812381902
+	if len(params.TransactItems) == 0 {
+		return nil, validationErrorf("TransactItems must hold at least one action")
+	}
+	if len(params.TransactItems) > maxTransactItems {
+		return nil, validationErrorf("TransactItems can hold at most %d actions", maxTransactItems)
 	}
 
-	err := s.db.Update(func(txn *badger.Txn) error {
-		// First pass: validate all conditions
-		for i, item := range params.TransactItems {
-			switch {
-			case item.Put != nil:
-				if item.Put.ConditionExpression != nil {
-					tabl, err := s.getTable(item.Put.TableName)
-					if err != nil {
-						return err
-					}
+	actions := make([]*action, len(params.TransactItems))
+	onFailure := make([]types.ReturnValuesOnConditionCheckFailure, len(params.TransactItems))
+	targets := make(map[string]struct{}, len(params.TransactItems))
+	for i, item := range params.TransactItems {
+		a, err := s.prepareTransactItem(item)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkReturnOnFailure(returnSettingOf(item)); err != nil {
+			return nil, err
+		}
+		if _, dup := targets[string(a.key)]; dup {
+			return nil, validationErrorf("Transaction request cannot include multiple operations on one item")
+		}
+		targets[string(a.key)] = struct{}{}
+		actions[i] = a
+		onFailure[i] = returnSettingOf(item)
+	}
 
-					pk, err := tabl.definition.ExtractPrimaryKey(item.Put.Item)
-					if err != nil {
-						return err
-					}
-
-					key, err := tabl.encodeKey(pk)
-					if err != nil {
-						return err
-					}
-
-					var existingItem map[string]types.AttributeValue
-					if badgerItem, err := txn.Get(key); err == nil {
-						badgerItem.Value(func(val []byte) error {
-							existingItem, _ = DeserializeItem(val)
-							return nil
-						})
-					}
-
-					input := conditionexpr.EvalInput{
-						ExpressionValues: item.Put.ExpressionAttributeValues,
-						ExpressionNames:  item.Put.ExpressionAttributeNames,
-					}
-					valid, err := conditionexpr.Eval(*item.Put.ConditionExpression, input, existingItem)
-					if err != nil {
-						return fmt.Errorf("item %d: evaluate condition: %w", i, err)
-					}
-					if !valid {
-						return &types.TransactionCanceledException{
-							Message: ptrStr(fmt.Sprintf("Transaction cancelled, condition check failed for item %d", i)),
-						}
-					}
-				}
-
-			case item.Delete != nil:
-				if item.Delete.ConditionExpression != nil {
-					tabl, err := s.getTable(item.Delete.TableName)
-					if err != nil {
-						return err
-					}
-
-					pk, err := tabl.definition.ExtractPrimaryKey(item.Delete.Key)
-					if err != nil {
-						return err
-					}
-
-					key, err := tabl.encodeKey(pk)
-					if err != nil {
-						return err
-					}
-
-					var existingItem map[string]types.AttributeValue
-					if badgerItem, err := txn.Get(key); err == nil {
-						badgerItem.Value(func(val []byte) error {
-							existingItem, _ = DeserializeItem(val)
-							return nil
-						})
-					}
-
-					input := conditionexpr.EvalInput{
-						ExpressionValues: item.Delete.ExpressionAttributeValues,
-						ExpressionNames:  item.Delete.ExpressionAttributeNames,
-					}
-					valid, err := conditionexpr.Eval(*item.Delete.ConditionExpression, input, existingItem)
-					if err != nil {
-						return fmt.Errorf("item %d: evaluate condition: %w", i, err)
-					}
-					if !valid {
-						return &types.TransactionCanceledException{
-							Message: ptrStr(fmt.Sprintf("Transaction cancelled, condition check failed for item %d", i)),
-						}
-					}
-				}
-
-			case item.ConditionCheck != nil:
-				tabl, err := s.getTable(item.ConditionCheck.TableName)
-				if err != nil {
-					return err
-				}
-
-				pk, err := tabl.definition.ExtractPrimaryKey(item.ConditionCheck.Key)
-				if err != nil {
-					return err
-				}
-
-				key, err := tabl.encodeKey(pk)
-				if err != nil {
-					return err
-				}
-
-				var existingItem map[string]types.AttributeValue
-				if badgerItem, err := txn.Get(key); err == nil {
-					badgerItem.Value(func(val []byte) error {
-						existingItem, _ = DeserializeItem(val)
-						return nil
-					})
-				}
-
-				input := conditionexpr.EvalInput{
-					ExpressionValues: item.ConditionCheck.ExpressionAttributeValues,
-					ExpressionNames:  item.ConditionCheck.ExpressionAttributeNames,
-				}
-				valid, err := conditionexpr.Eval(*item.ConditionCheck.ConditionExpression, input, existingItem)
-				if err != nil {
-					return fmt.Errorf("item %d: evaluate condition: %w", i, err)
-				}
-				if !valid {
-					return &types.TransactionCanceledException{
-						Message: ptrStr(fmt.Sprintf("Transaction cancelled, condition check failed for item %d", i)),
-					}
-				}
-
-			case item.Update != nil:
-				tabl, err := s.getTable(item.Update.TableName)
-				if err != nil {
-					return err
-				}
-
-				pk, err := tabl.definition.ExtractPrimaryKey(item.Update.Key)
-				if err != nil {
-					return err
-				}
-
-				key, err := tabl.encodeKey(pk)
-				if err != nil {
-					return err
-				}
-
-				var existingItem map[string]types.AttributeValue
-				if badgerItem, err := txn.Get(key); err == nil {
-					badgerItem.Value(func(val []byte) error {
-						existingItem, _ = DeserializeItem(val)
-						return nil
-					})
-				}
-
-				// Evaluate condition expression if present
-				if item.Update.ConditionExpression != nil {
-					input := conditionexpr.EvalInput{
-						ExpressionValues: item.Update.ExpressionAttributeValues,
-						ExpressionNames:  item.Update.ExpressionAttributeNames,
-					}
-					valid, err := conditionexpr.Eval(*item.Update.ConditionExpression, input, existingItem)
-					if err != nil {
-						return fmt.Errorf("item %d: evaluate condition: %w", i, err)
-					}
-					if !valid {
-						return &types.TransactionCanceledException{
-							Message: ptrStr(fmt.Sprintf("Transaction cancelled, condition check failed for item %d", i)),
-						}
-					}
-				}
+	err := s.update(func(txn *badger.Txn) error {
+		// Work out every action first. Nothing is written unless all of
+		// them can go ahead.
+		outcomes := make([]*outcome, len(actions))
+		reasons := make([]types.CancellationReason, len(actions))
+		cancelled := false
+		for i, a := range actions {
+			out, err := a.plan(txn, "", onFailure[i])
+			reason, isReason := cancellationReason(err)
+			if !isReason {
+				return err
+			}
+			if err != nil {
+				cancelled = true
+			}
+			outcomes[i], reasons[i] = out, reason
+		}
+		if cancelled {
+			return errTransactionCancelled(reasons)
+		}
+		for i, a := range actions {
+			if err := s.commit(txn, a, outcomes[i]); err != nil {
+				return err
 			}
 		}
-
-		// Second pass: perform all writes
-		for _, item := range params.TransactItems {
-			switch {
-			case item.Put != nil:
-				tabl, err := s.getTable(item.Put.TableName)
-				if err != nil {
-					return err
-				}
-
-				pk, err := tabl.definition.ExtractPrimaryKey(item.Put.Item)
-				if err != nil {
-					return err
-				}
-
-				key, err := tabl.encodeKey(pk)
-				if err != nil {
-					return err
-				}
-
-				// Get old item for GSI maintenance
-				var oldItem map[string]types.AttributeValue
-				if badgerItem, err := txn.Get(key); err == nil {
-					badgerItem.Value(func(val []byte) error {
-						oldItem, _ = DeserializeItem(val)
-						return nil
-					})
-				}
-
-				itemBytes, err := SerializeItem(item.Put.Item)
-				if err != nil {
-					return err
-				}
-
-				if err := txn.Set(key, itemBytes); err != nil {
-					return err
-				}
-
-				// Update GSIs
-				for _, gsi := range tabl.gsis {
-					if err := s.updateGSI(txn, gsi, item.Put.Item, oldItem); err != nil {
-						return err
-					}
-				}
-
-			case item.Delete != nil:
-				tabl, err := s.getTable(item.Delete.TableName)
-				if err != nil {
-					return err
-				}
-
-				pk, err := tabl.definition.ExtractPrimaryKey(item.Delete.Key)
-				if err != nil {
-					return err
-				}
-
-				key, err := tabl.encodeKey(pk)
-				if err != nil {
-					return err
-				}
-
-				// Get old item for GSI cleanup
-				var oldItem map[string]types.AttributeValue
-				if badgerItem, err := txn.Get(key); err == nil {
-					badgerItem.Value(func(val []byte) error {
-						oldItem, _ = DeserializeItem(val)
-						return nil
-					})
-				}
-
-				if err := txn.Delete(key); err != nil && err != badger.ErrKeyNotFound {
-					return err
-				}
-
-				// Delete from GSIs
-				if oldItem != nil {
-					for _, gsi := range tabl.gsis {
-						pkAttr := gsi.definition.KeyDefinitions.PartitionKey.Name
-						if _, hasPK := oldItem[pkAttr]; hasPK {
-							if gsiPK, err := gsi.definition.ExtractPrimaryKey(oldItem); err == nil {
-								if gsiKey, err := gsi.encodeKey(gsiPK); err == nil {
-									txn.Delete(gsiKey)
-								}
-							}
-						}
-					}
-				}
-
-			case item.ConditionCheck != nil:
-				// Already validated, nothing to write
-
-			case item.Update != nil:
-				tabl, err := s.getTable(item.Update.TableName)
-				if err != nil {
-					return err
-				}
-
-				pk, err := tabl.definition.ExtractPrimaryKey(item.Update.Key)
-				if err != nil {
-					return err
-				}
-
-				key, err := tabl.encodeKey(pk)
-				if err != nil {
-					return err
-				}
-
-				// Get existing item
-				var oldItem map[string]types.AttributeValue
-				if badgerItem, err := txn.Get(key); err == nil {
-					badgerItem.Value(func(val []byte) error {
-						oldItem, _ = DeserializeItem(val)
-						return nil
-					})
-				}
-
-				// Parse and apply the update expression
-				updateExpr, err := updateexpr.Parse(*item.Update.UpdateExpression)
-				if err != nil {
-					return fmt.Errorf("parse update expression: %w", err)
-				}
-
-				// Start with existing item or empty, ensure key attributes
-				baseItem := make(map[string]types.AttributeValue)
-				for k, v := range oldItem {
-					baseItem[k] = v
-				}
-				for k, v := range item.Update.Key {
-					baseItem[k] = v
-				}
-
-				// Apply the update expression
-				evalInput := updateexpr.EvalInput{
-					ExpressionNames:  item.Update.ExpressionAttributeNames,
-					ExpressionValues: item.Update.ExpressionAttributeValues,
-				}
-				evalOutput, err := updateexpr.Apply(updateExpr, evalInput, baseItem)
-				if err != nil {
-					return fmt.Errorf("apply update expression: %w", err)
-				}
-
-				// Serialize and write
-				itemBytes, err := SerializeItem(evalOutput.Item)
-				if err != nil {
-					return err
-				}
-
-				if err := txn.Set(key, itemBytes); err != nil {
-					return err
-				}
-
-				// Update GSIs
-				for _, gsi := range tabl.gsis {
-					if err := s.updateGSI(txn, gsi, evalOutput.Item, oldItem); err != nil {
-						return err
-					}
-				}
-			}
-		}
-
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-
 	return &dynamodb.TransactWriteItemsOutput{}, nil
+}
+
+func (s *Store) prepareTransactItem(item types.TransactWriteItem) (*action, error) {
+	set := 0
+	for _, present := range []bool{item.Put != nil, item.Update != nil, item.Delete != nil, item.ConditionCheck != nil} {
+		if present {
+			set++
+		}
+	}
+	if set != 1 {
+		return nil, validationErrorf("TransactItems can only contain one of Check, Put, Update or Delete")
+	}
+
+	switch {
+	case item.Put != nil:
+		tabl, err := s.getTable(item.Put.TableName)
+		if err != nil {
+			return nil, err
+		}
+		if item.Put.Item == nil {
+			return nil, validationErrorf("Item is required")
+		}
+		return s.preparePut(tabl, item.Put.Item, item.Put.ConditionExpression, item.Put.ExpressionAttributeNames, item.Put.ExpressionAttributeValues)
+	case item.Update != nil:
+		tabl, err := s.getTable(item.Update.TableName)
+		if err != nil {
+			return nil, err
+		}
+		if item.Update.UpdateExpression == nil {
+			return nil, validationErrorf("UpdateExpression is required")
+		}
+		return s.prepareUpdate(tabl, item.Update.Key, item.Update.UpdateExpression, item.Update.ConditionExpression, item.Update.ExpressionAttributeNames, item.Update.ExpressionAttributeValues)
+	case item.Delete != nil:
+		tabl, err := s.getTable(item.Delete.TableName)
+		if err != nil {
+			return nil, err
+		}
+		return s.prepareDelete(tabl, item.Delete.Key, item.Delete.ConditionExpression, item.Delete.ExpressionAttributeNames, item.Delete.ExpressionAttributeValues)
+	default:
+		tabl, err := s.getTable(item.ConditionCheck.TableName)
+		if err != nil {
+			return nil, err
+		}
+		if item.ConditionCheck.ConditionExpression == nil {
+			return nil, validationErrorf("ConditionExpression is required")
+		}
+		return s.prepareCheck(tabl, item.ConditionCheck.Key, item.ConditionCheck.ConditionExpression, item.ConditionCheck.ExpressionAttributeNames, item.ConditionCheck.ExpressionAttributeValues)
+	}
+}
+
+func returnSettingOf(item types.TransactWriteItem) types.ReturnValuesOnConditionCheckFailure {
+	switch {
+	case item.Put != nil:
+		return item.Put.ReturnValuesOnConditionCheckFailure
+	case item.Update != nil:
+		return item.Update.ReturnValuesOnConditionCheckFailure
+	case item.Delete != nil:
+		return item.Delete.ReturnValuesOnConditionCheckFailure
+	case item.ConditionCheck != nil:
+		return item.ConditionCheck.ReturnValuesOnConditionCheckFailure
+	}
+	return ""
+}
+
+// cancellationReason turns the error of one action into the reason DynamoDB
+// reports for it. A nil error is the reason "None". ok is false for errors
+// that are not about the request, such as a storage failure.
+func cancellationReason(err error) (reason types.CancellationReason, ok bool) {
+	if err == nil {
+		return types.CancellationReason{Code: aws.String("None")}, true
+	}
+	var failed *types.ConditionalCheckFailedException
+	if errors.As(err, &failed) {
+		return types.CancellationReason{
+			Code:    aws.String("ConditionalCheckFailed"),
+			Message: aws.String("The conditional request failed"),
+			Item:    failed.Item,
+		}, true
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "ValidationException" {
+		return types.CancellationReason{
+			Code:    aws.String("ValidationError"),
+			Message: aws.String(apiErr.ErrorMessage()),
+		}, true
+	}
+	return types.CancellationReason{}, false
+}
+
+func errTransactionCancelled(reasons []types.CancellationReason) error {
+	codes := make([]string, len(reasons))
+	for i, r := range reasons {
+		codes[i] = aws.ToString(r.Code)
+	}
+	return &types.TransactionCanceledException{
+		Message:             aws.String(fmt.Sprintf("Transaction cancelled, please refer cancellation reasons for specific reasons [%s]", strings.Join(codes, ", "))),
+		CancellationReasons: reasons,
+	}
 }

@@ -143,6 +143,26 @@ var itemCases = []testCase{
 		requireItem(t, want, out.Attributes)
 		requireItem(t, want, e.get(t, e.table(tableMain), key))
 	}},
+	{"update_return_values", func(t *testing.T, e *env) {
+		key := item{"pk": S(e.pk(t)), "sk": S("a")}
+		old := merge(key, item{"a": N("1"), "b": S("b"), "m": M(item{"x": N("1")})})
+		e.put(t, e.table(tableMain), old)
+
+		update := func(expr string, values item, ret types.ReturnValue) item {
+			out, err := e.db.UpdateItem(ctx(t), &dynamodb.UpdateItemInput{
+				TableName: e.table(tableMain), Key: key,
+				UpdateExpression: aws.String(expr), ExpressionAttributeValues: values, ReturnValues: ret,
+			})
+			require.NoError(t, err)
+			return out.Attributes
+		}
+		require.Empty(t, update("SET a = :v", item{":v": N("2")}, types.ReturnValueNone))
+		requireItem(t, item{"a": N("2")}, update("SET a = :v", item{":v": N("3")}, types.ReturnValueUpdatedOld))
+		requireItem(t, item{"a": N("4")}, update("SET a = :v", item{":v": N("4")}, types.ReturnValueUpdatedNew))
+		// The old item is returned as it was, nested values included.
+		requireItem(t, merge(old, item{"a": N("4")}), update("SET m.x = :v", item{":v": N("2")}, types.ReturnValueAllOld))
+		requireItem(t, merge(old, item{"a": N("4"), "m": M(item{"x": N("3")})}), update("SET m.x = :v", item{":v": N("3")}, types.ReturnValueAllNew))
+	}},
 	{"update_with_failed_condition_changes_nothing", func(t *testing.T, e *env) {
 		key := item{"pk": S(e.pk(t)), "sk": S("a")}
 		it := merge(key, item{"v": N("1")})

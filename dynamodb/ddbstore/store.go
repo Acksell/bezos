@@ -2,15 +2,17 @@ package ddbstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/dgraph-io/badger/v4"
 )
 
-// Store is a DynamoDB-compatible store backed by BadgerDB.
-// It provides full ACID guarantees and supports all major DynamoDB operations.
+// Store is a DynamoDB-compatible store backed by BadgerDB. It implements the
+// method set of the AWS SDK's DynamoDB client for the operations it supports.
 type Store struct {
 	db     *badger.DB
 	mu     sync.RWMutex
@@ -68,41 +70,33 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// getTable looks up a table. The caller holds s.mu: every item operation
+// takes the read lock for its whole duration, so that CreateTable and
+// DeleteTable, which take the write lock, never run alongside a read or a
+// write of the table they change.
 func (s *Store) getTable(tableName *string) (*tableSchema, error) {
-	if tableName == nil {
-		return nil, fmt.Errorf("table name is required")
+	if tableName == nil || *tableName == "" {
+		return nil, validationErrorf("TableName is required")
 	}
-	s.mu.RLock()
 	schema, ok := s.tables[*tableName]
-	s.mu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("table not found: %s", *tableName)
+		return nil, errTableNotFound()
 	}
 	return schema, nil
 }
 
-// Used in query/scan to get the appropriate key encoder based on table and index name.
-func (s *Store) getBadgerKeyEncoder(tableName *string, indexName *string) (*badgerKeyEncoder, error) {
-	schema, err := s.getTable(tableName)
-	if err != nil {
-		return nil, err
+// update runs fn in a read-write transaction. Badger aborts a transaction
+// that read something another transaction changed in the meantime; DynamoDB
+// would simply apply the two writes one after the other, so update retries.
+func (s *Store) update(fn func(txn *badger.Txn) error) error {
+	const attempts = 50
+	var err error
+	for i := 0; i < attempts; i++ {
+		if err = s.db.Update(fn); !errors.Is(err, badger.ErrConflict) {
+			return err
+		}
 	}
-	if indexName == nil || *indexName == "" {
-		return &badgerKeyEncoder{
-			tableName: schema.definition.Name,
-			indexName: "",
-			keyDefs:   schema.definition.KeyDefinitions,
-		}, nil
-	}
-	gsi, ok := schema.gsis[*indexName]
-	if !ok {
-		return nil, fmt.Errorf("GSI not found: %s", *indexName)
-	}
-	return &badgerKeyEncoder{
-		tableName: gsi.tableName,
-		indexName: gsi.definition.Name,
-		keyDefs:   gsi.definition.KeyDefinitions,
-	}, nil
+	return fmt.Errorf("gave up after %d conflicting attempts: %w", attempts, err)
 }
 
 type tableSchema struct {
@@ -110,8 +104,49 @@ type tableSchema struct {
 	gsis       map[string]*gsiSchema
 }
 
-func (t *tableSchema) encodeKey(pk primaryKey) ([]byte, error) {
-	return encodeBadgerKey(t.definition.Name, "", pk)
+// itemKey returns the Badger key of the item that has doc's key attributes.
+// doc may be a whole item.
+func (t *tableSchema) itemKey(doc map[string]types.AttributeValue) ([]byte, error) {
+	key, err := t.definition.KeyDefinitions.appendKey(tablePrefix(t.definition.Name), doc)
+	if err != nil {
+		return nil, validationErrorf("One or more parameter values were invalid: %v", err)
+	}
+	return key, nil
+}
+
+// keyOnlyKey is itemKey for the Key of a request, which must hold the key
+// attributes and nothing else.
+func (t *tableSchema) keyOnlyKey(key map[string]types.AttributeValue) ([]byte, error) {
+	if len(key) != len(t.definition.KeyDefinitions.attributes()) {
+		return nil, validationErrorf("The provided key element does not match the schema")
+	}
+	for _, def := range t.definition.KeyDefinitions.attributes() {
+		if _, ok := key[def.Name]; !ok {
+			return nil, validationErrorf("The provided key element does not match the schema")
+		}
+	}
+	return t.itemKey(key)
+}
+
+// index returns the named index.
+func (t *tableSchema) index(name string) (*gsiSchema, error) {
+	gsi, ok := t.gsis[name]
+	if !ok {
+		return nil, validationErrorf("The table does not have the specified index: %s", name)
+	}
+	return gsi, nil
+}
+
+// checkIndexKeys rejects an item whose value for an index key attribute has
+// the wrong type. An item that lacks an index key attribute is fine: it is
+// just not part of that index.
+func (t *tableSchema) checkIndexKeys(doc map[string]types.AttributeValue) error {
+	for _, gsi := range t.gsis {
+		if _, _, err := gsi.entryKey(t, doc); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type gsiSchema struct {
@@ -119,6 +154,24 @@ type gsiSchema struct {
 	definition gsiDefinition
 }
 
-func (g *gsiSchema) encodeKey(pk primaryKey) ([]byte, error) {
-	return encodeBadgerKey(g.tableName, g.definition.Name, pk)
+func (g *gsiSchema) prefix() []byte {
+	return indexPrefix(g.tableName, g.definition.Name)
+}
+
+// entryKey returns the Badger key of doc's entry in the index. indexed is
+// false when doc lacks one of the index's key attributes, in which case it
+// has no entry.
+func (g *gsiSchema) entryKey(t *tableSchema, doc map[string]types.AttributeValue) (key []byte, indexed bool, err error) {
+	key, err = g.definition.KeyDefinitions.appendKey(g.prefix(), doc)
+	if errors.Is(err, errKeyMissing) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, validationErrorf("One or more parameter values were invalid: index %s: %v", g.definition.Name, err)
+	}
+	key, err = t.definition.KeyDefinitions.appendKey(key, doc)
+	if err != nil {
+		return nil, false, validationErrorf("One or more parameter values were invalid: %v", err)
+	}
+	return key, true, nil
 }

@@ -117,7 +117,7 @@ func TestStore_PutItem(t *testing.T) {
 			},
 		})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "sort key")
+		assert.Contains(t, err.Error(), "Missing the key sk")
 	})
 
 	t.Run("table without sort key", func(t *testing.T) {
@@ -393,4 +393,18 @@ func TestStore_GSI(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, result.Items, 0)
 	})
+}
+
+func TestStore_PutItem_RejectsNilMemberValue(t *testing.T) {
+	store := newTestStore(t, singleTableDesign)
+	var missing *types.AttributeValueMemberS
+	_, err := store.PutItem(context.Background(), &dynamodb.PutItemInput{
+		TableName: &singleTableDesign.Name,
+		Item: map[string]types.AttributeValue{
+			"pk": &types.AttributeValueMemberS{Value: "p"},
+			"sk": &types.AttributeValueMemberS{Value: "s"},
+			"v":  missing,
+		},
+	})
+	require.ErrorContains(t, err, "ValidationException")
 }

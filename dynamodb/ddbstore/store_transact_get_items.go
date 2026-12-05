@@ -2,79 +2,55 @@ package ddbstore
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/ddbstore/projectionexpr"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/dgraph-io/badger/v4"
 )
 
-// TransactGetItems retrieves multiple items atomically.
+// TransactGetItems retrieves several items as of one moment. The responses
+// are in request order; an item that does not exist gets an empty response.
 func (s *Store) TransactGetItems(ctx context.Context, params *dynamodb.TransactGetItemsInput, optFns ...func(*dynamodb.Options)) (*dynamodb.TransactGetItemsOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
-	if params.TransactItems == nil {
-		return nil, fmt.Errorf("transact items is required")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	// TODO(ai-review): the 4 MB limit on the items of one transaction is not enforced https://github.com/Acksell/bezos/pull/7#discussion_r4812381872
+	if len(params.TransactItems) == 0 {
+		return nil, validationErrorf("TransactItems must hold at least one action")
+	}
+	if len(params.TransactItems) > maxTransactItems {
+		return nil, validationErrorf("TransactItems can hold at most %d actions", maxTransactItems)
 	}
 
 	response := &dynamodb.TransactGetItemsOutput{
 		Responses: make([]types.ItemResponse, 0, len(params.TransactItems)),
 	}
-
+	targets := make(map[string]struct{}, len(params.TransactItems))
 	err := s.db.View(func(txn *badger.Txn) error {
-		for _, item := range params.TransactItems {
-			if item.Get == nil {
-				return fmt.Errorf("empty transact get item request")
+		for _, action := range params.TransactItems {
+			if action.Get == nil {
+				return validationErrorf("Get is required")
 			}
-
-			tabl, err := s.getTable(item.Get.TableName)
+			badgerKey, err := s.requestKey(action.Get.TableName, action.Get.Key)
 			if err != nil {
 				return err
 			}
-
-			pk, err := tabl.definition.ExtractPrimaryKey(item.Get.Key)
+			if _, dup := targets[string(badgerKey)]; dup {
+				return validationErrorf("Transaction request cannot include multiple operations on one item")
+			}
+			targets[string(badgerKey)] = struct{}{}
+			item, err := s.getItemAt(txn, badgerKey, action.Get.ProjectionExpression, action.Get.ExpressionAttributeNames)
 			if err != nil {
 				return err
 			}
-
-			key, err := tabl.encodeKey(pk)
-			if err != nil {
-				return err
-			}
-
-			badgerItem, err := txn.Get(key)
-			if err == badger.ErrKeyNotFound {
-				response.Responses = append(response.Responses, types.ItemResponse{})
-				continue
-			}
-			if err != nil {
-				return err
-			}
-
-			var docItem map[string]types.AttributeValue
-			if err := badgerItem.Value(func(val []byte) error {
-				docItem, err = DeserializeItem(val)
-				return err
-			}); err != nil {
-				return err
-			}
-
-			// Apply projection expression if specified
-			docItem, err = projectionexpr.Project(item.Get.ProjectionExpression, item.Get.ExpressionAttributeNames, docItem)
-			if err != nil {
-				return err
-			}
-
-			response.Responses = append(response.Responses, types.ItemResponse{Item: docItem})
+			response.Responses = append(response.Responses, types.ItemResponse{Item: item})
 		}
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-
 	return response, nil
 }

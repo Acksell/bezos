@@ -2,80 +2,72 @@ package ddbstore
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/ddbstore/projectionexpr"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/dgraph-io/badger/v4"
 )
 
-// BatchGetItem retrieves multiple items by their primary keys.
+// maxBatchGetItems is the most keys DynamoDB accepts in one batch.
+const maxBatchGetItems = 100
+
+// BatchGetItem retrieves several items by key. Items that do not exist are
+// left out of the response. The store always processes every key, so
+// UnprocessedKeys is never set.
 func (s *Store) BatchGetItem(ctx context.Context, params *dynamodb.BatchGetItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.BatchGetItemOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
-	if params.RequestItems == nil {
-		return nil, fmt.Errorf("request items is required")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	total := 0
+	for _, request := range params.RequestItems {
+		if err := errLegacyParameter(request.AttributesToGet != nil, "AttributesToGet", "ProjectionExpression"); err != nil {
+			return nil, err
+		}
+		if len(request.Keys) == 0 {
+			return nil, validationErrorf("The list of keys for a table cannot be null or empty")
+		}
+		total += len(request.Keys)
+	}
+	if total == 0 {
+		return nil, validationErrorf("RequestItems must hold at least one key")
+	}
+	if total > maxBatchGetItems {
+		return nil, validationErrorf("Too many items requested for the BatchGetItem call")
 	}
 
 	response := &dynamodb.BatchGetItemOutput{
 		Responses: make(map[string][]map[string]types.AttributeValue),
-		// UnprocessedKeys is left nil - in a real DynamoDB this would contain
-		// keys that couldn't be processed due to throughput limits. Since this
-		// is a local store without throughput constraints, all keys are always processed.
-		// todo: Simulate failures & unprocessedkeys
 	}
-
 	err := s.db.View(func(txn *badger.Txn) error {
-		for tableName, keysAndAttrs := range params.RequestItems {
-			tabl, err := s.getTable(&tableName)
-			if err != nil {
-				return err
-			}
-
-			for _, keyAttrs := range keysAndAttrs.Keys {
-				pk, err := tabl.definition.ExtractPrimaryKey(keyAttrs)
+		for tableName, request := range params.RequestItems {
+			// A table that was asked for is in the response, even if
+			// none of its keys matched.
+			response.Responses[tableName] = []map[string]types.AttributeValue{}
+			seen := make(map[string]struct{}, len(request.Keys))
+			for _, key := range request.Keys {
+				badgerKey, err := s.requestKey(&tableName, key)
 				if err != nil {
 					return err
 				}
-
-				key, err := tabl.encodeKey(pk)
+				if _, dup := seen[string(badgerKey)]; dup {
+					return validationErrorf("Provided list of item keys contains duplicates")
+				}
+				seen[string(badgerKey)] = struct{}{}
+				item, err := s.getItemAt(txn, badgerKey, request.ProjectionExpression, request.ExpressionAttributeNames)
 				if err != nil {
 					return err
 				}
-
-				badgerItem, err := txn.Get(key)
-				if err == badger.ErrKeyNotFound {
-					continue // Item not found, skip
+				if item != nil {
+					response.Responses[tableName] = append(response.Responses[tableName], item)
 				}
-				if err != nil {
-					return err
-				}
-
-				var item map[string]types.AttributeValue
-				if err := badgerItem.Value(func(val []byte) error {
-					item, err = DeserializeItem(val)
-					return err
-				}); err != nil {
-					return err
-				}
-
-				// Apply projection expression if specified
-				item, err = projectionexpr.Project(keysAndAttrs.ProjectionExpression, keysAndAttrs.ExpressionAttributeNames, item)
-				if err != nil {
-					return err
-				}
-
-				response.Responses[tableName] = append(response.Responses[tableName], item)
 			}
 		}
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}
-
 	return response, nil
 }

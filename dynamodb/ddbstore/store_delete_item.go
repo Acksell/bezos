@@ -2,9 +2,7 @@ package ddbstore
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/ddbstore/conditionexpr"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/dgraph-io/badger/v4"
@@ -13,109 +11,49 @@ import (
 // DeleteItem removes an item by its primary key.
 func (s *Store) DeleteItem(ctx context.Context, params *dynamodb.DeleteItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.DeleteItemOutput, error) {
 	if params == nil {
-		return nil, fmt.Errorf("params is required")
+		return nil, validationErrorf("params is required")
 	}
-	if params.Key == nil {
-		return nil, fmt.Errorf("key is required")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := firstError(
+		errLegacyParameter(params.Expected != nil, "Expected", "ConditionExpression"),
+		errLegacyParameter(params.ConditionalOperator != "", "ConditionalOperator", "ConditionExpression"),
+	); err != nil {
+		return nil, err
+	}
+	switch params.ReturnValues {
+	case "", types.ReturnValueNone, types.ReturnValueAllOld:
+	default:
+		return nil, validationErrorf("ReturnValues can only be ALL_OLD or NONE")
+	}
+	if err := checkReturnOnFailure(params.ReturnValuesOnConditionCheckFailure); err != nil {
+		return nil, err
 	}
 
 	tabl, err := s.getTable(params.TableName)
 	if err != nil {
 		return nil, err
 	}
-
-	pk, err := tabl.definition.ExtractPrimaryKey(params.Key)
+	del, err := s.prepareDelete(tabl, params.Key, params.ConditionExpression, params.ExpressionAttributeNames, params.ExpressionAttributeValues)
 	if err != nil {
-		return nil, fmt.Errorf("extract primary key: %w", err)
+		return nil, err
 	}
 
-	key, err := tabl.encodeKey(pk)
-	if err != nil {
-		return nil, fmt.Errorf("encode key: %w", err)
-	}
-
-	var oldItem map[string]types.AttributeValue
-
-	err = s.db.Update(func(txn *badger.Txn) error {
-		// Get existing item for return values and GSI cleanup
-		existingItem, err := txn.Get(key)
-		if err != nil && err != badger.ErrKeyNotFound {
+	var result *outcome
+	err = s.update(func(txn *badger.Txn) error {
+		result, err = del.plan(txn, "", params.ReturnValuesOnConditionCheckFailure)
+		if err != nil {
 			return err
 		}
-
-		if err == badger.ErrKeyNotFound {
-			// Item doesn't exist - evaluate condition against empty document
-			if params.ConditionExpression != nil {
-				input := conditionexpr.EvalInput{
-					ExpressionValues: params.ExpressionAttributeValues,
-					ExpressionNames:  params.ExpressionAttributeNames,
-				}
-				valid, err := conditionexpr.Eval(*params.ConditionExpression, input, nil)
-				if err != nil {
-					return fmt.Errorf("evaluate condition: %w", err)
-				}
-				if !valid {
-					return &types.ConditionalCheckFailedException{
-						Message: ptrStr("The conditional request failed"),
-					}
-				}
-			}
-			return nil // Nothing to delete
-		}
-
-		if err := existingItem.Value(func(val []byte) error {
-			oldItem, err = DeserializeItem(val)
-			return err
-		}); err != nil {
-			return err
-		}
-
-		// Evaluate condition expression
-		if params.ConditionExpression != nil {
-			input := conditionexpr.EvalInput{
-				ExpressionValues: params.ExpressionAttributeValues,
-				ExpressionNames:  params.ExpressionAttributeNames,
-			}
-			valid, err := conditionexpr.Eval(*params.ConditionExpression, input, oldItem)
-			if err != nil {
-				return fmt.Errorf("evaluate condition: %w", err)
-			}
-			if !valid {
-				return &types.ConditionalCheckFailedException{
-					Message: ptrStr("The conditional request failed"),
-				}
-			}
-		}
-
-		// Delete from main table
-		if err := txn.Delete(key); err != nil {
-			return err
-		}
-
-		// Delete from GSIs
-		for _, gsi := range tabl.gsis {
-			pkAttr := gsi.definition.KeyDefinitions.PartitionKey.Name
-			if _, hasPK := oldItem[pkAttr]; hasPK {
-				gsiPK, err := gsi.definition.ExtractPrimaryKey(oldItem)
-				if err == nil {
-					gsiKey, err := gsi.encodeKey(gsiPK)
-					if err == nil {
-						txn.Delete(gsiKey) // Ignore errors
-					}
-				}
-			}
-		}
-
-		return nil
+		return s.commit(txn, del, result)
 	})
-
 	if err != nil {
 		return nil, err
 	}
 
 	out := &dynamodb.DeleteItemOutput{}
-	if params.ReturnValues == types.ReturnValueAllOld && oldItem != nil {
-		out.Attributes = oldItem
+	if params.ReturnValues == types.ReturnValueAllOld {
+		out.Attributes = result.oldItem
 	}
 	return out, nil
 }
