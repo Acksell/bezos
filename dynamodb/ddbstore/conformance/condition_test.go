@@ -136,6 +136,71 @@ var conditionRows = []conditionRow{
 	{name: "size_compared_with_greater_than", expr: "size(str) > :n", values: item{":n": N("4")}, want: true},
 	{name: "size_of_missing_attribute", expr: "size(absent) > :n", values: item{":n": N("0")}, want: false},
 
+	// Attributes that do not exist: never equal to anything, not even to
+	// each other, and never ordered.
+	{name: "two_missing_attributes_are_not_equal", expr: "absent = absent2", want: false},
+	{name: "two_missing_attributes_not_equal_is_true", expr: "absent <> absent2", want: true},
+	{name: "two_missing_attributes_less_than_is_false", expr: "absent < absent2", want: false},
+	{name: "two_missing_attributes_greater_or_equal_is_false", expr: "absent >= absent2", want: false},
+	{name: "between_missing_attributes_is_false", expr: "absent BETWEEN absent2 AND absent3", want: false},
+	{name: "in_missing_attribute_is_false", expr: "absent IN (:a)", values: item{":a": N("5")}, want: false},
+
+	// A value of a type the operator cannot handle is rejected when it is
+	// written in the request, and merely does not match when it comes from
+	// the item.
+	{name: "less_than_list_value_is_rejected", expr: "num < :v", values: item{":v": L(N("1"))}, errCode: codeValidation},
+	{name: "less_than_list_value_on_the_left_is_rejected", expr: ":v < num", values: item{":v": L(N("1"))}, errCode: codeValidation},
+	{name: "greater_or_equal_bool_value_is_rejected", expr: "num >= :v", values: item{":v": BOOL(true)}, errCode: codeValidation},
+	{name: "less_than_list_attribute_is_false", expr: "num < lst", want: false},
+	{name: "between_list_values_is_rejected", expr: "num BETWEEN :lo AND :hi", values: item{":lo": L(N("1")), ":hi": L(N("9"))}, errCode: codeValidation},
+	{name: "between_values_out_of_order_is_rejected", expr: "num BETWEEN :lo AND :hi", values: item{":lo": N("9"), ":hi": N("1")}, errCode: codeValidation},
+	{name: "between_values_of_different_types_is_rejected", expr: "num BETWEEN :lo AND :hi", values: item{":lo": N("1"), ":hi": S("z")}, errCode: codeValidation},
+	{name: "between_size_and_a_string_value_is_false", expr: "num BETWEEN size(str) AND :hi", values: item{":hi": S("z")}, want: false},
+	{name: "between_attribute_bounds_out_of_order_is_false", expr: "num BETWEEN big AND :hi", values: item{":hi": N("1")}, want: false},
+	{name: "between_attribute_bound_of_another_type_is_false", expr: "num BETWEEN m.n AND :hi", values: item{":hi": S("z")}, want: false},
+	{name: "between_list_attributes_is_false", expr: "num BETWEEN lst AND m.l", want: false},
+	{name: "less_than_binary_compares_unsigned_bytes", expr: "bin < :v", values: item{":v": B(128)}, want: true},
+
+	// IN.
+	{name: "in_with_values_of_different_types", expr: "num IN (:a, :b)", values: item{":a": S("dog"), ":b": N("5")}, want: true},
+	{name: "in_without_values_is_rejected", expr: "num IN ()", errCode: codeValidation},
+
+	// Functions: what they accept beyond what the documentation says.
+	{name: "attribute_type_unknown_type_is_rejected", expr: "attribute_type(str, :t)", values: item{":t": S("DOG")}, errCode: codeValidation},
+	{name: "attribute_type_needs_a_value_for_the_type", expr: "attribute_type(str, m.child)", errCode: codeValidation},
+	{name: "attribute_exists_of_a_value_is_rejected", expr: "attribute_exists(:v)", values: item{":v": S("str")}, errCode: codeValidation},
+	{name: "attribute_exists_in_a_comparison_is_rejected", expr: "attribute_exists(str) < :n", values: item{":n": N("1")}, errCode: codeValidation},
+	{name: "begins_with_number_value_is_rejected", expr: "begins_with(str, :p)", values: item{":p": N("2")}, errCode: codeValidation},
+	{name: "begins_with_size_is_rejected", expr: "begins_with(size(str), :p)", values: item{":p": S("a")}, errCode: codeValidation},
+	{name: "begins_with_number_attribute_is_false", expr: "begins_with(num, :p)", values: item{":p": S("5")}, want: false},
+	{name: "begins_with_prefix_from_an_attribute", expr: "begins_with(:s, str)", values: item{":s": S("hello world")}, want: true},
+	{name: "begins_with_prefix_attribute_of_another_type_is_false", expr: "begins_with(str, num)", want: false},
+	{name: "contains_binary_subsequence", expr: "contains(bin, :v)", values: item{":v": B(2, 3)}, want: true},
+	{name: "contains_binary_no_subsequence", expr: "contains(bin, :v)", values: item{":v": B(3, 2)}, want: false},
+	{name: "contains_set_value_in_binary_is_false", expr: "contains(bin, :v)", values: item{":v": NS("1", "2")}, want: false},
+	{name: "contains_operand_from_an_attribute", expr: "contains(ss, lst[0])", want: true},
+	{name: "contains_same_attribute_is_rejected", expr: "contains(str, str)", errCode: codeValidation},
+	{name: "size_of_number_attribute_is_false", expr: "size(num) = :n", values: item{":n": N("1")}, want: false},
+	{name: "size_of_bool_attribute_is_false", expr: "size(yes) = :n", values: item{":n": N("1")}, want: false},
+	{name: "size_of_null_attribute_is_false", expr: "size(nul) = :n", values: item{":n": N("1")}, want: false},
+	{name: "size_compared_with_a_string_is_false", expr: "size(str) = :n", values: item{":n": S("dog")}, want: false},
+	{name: "size_compared_with_an_attribute", expr: "size(str) = num", want: true},
+	{name: "size_not_equal", expr: "size(str) <> :n", values: item{":n": N("4")}, want: true},
+	{name: "size_less_or_equal", expr: "size(str) <= :n", values: item{":n": N("5")}, want: true},
+	{name: "size_of_a_string_value", expr: "size(:s) >= :n", values: item{":s": S("abc"), ":n": N("2")}, want: true},
+	{name: "size_of_a_number_value_is_rejected", expr: "size(:s) >= :n", values: item{":s": N("123"), ":n": N("2")}, errCode: codeValidation},
+	{name: "size_of_size_is_rejected", expr: "size(size(str)) >= :n", values: item{":n": N("2")}, errCode: codeValidation},
+	{name: "size_with_two_arguments_is_rejected", expr: "size(str, str) = :n", values: item{":n": N("5")}, errCode: codeValidation},
+	{name: "size_alone_is_rejected", expr: "size(str)", errCode: codeValidation},
+	{name: "unknown_function_in_a_comparison_is_rejected", expr: "dog(str) = :v", values: item{":v": N("5")}, errCode: codeValidation},
+	{name: "if_not_exists_is_rejected", expr: "if_not_exists(str, str) = :v", values: item{":v": S("hello")}, errCode: codeValidation},
+	{name: "list_append_is_rejected", expr: "list_append(lst, lst) = :v", values: item{":v": L(S("a"))}, errCode: codeValidation},
+
+	// Parentheses.
+	{name: "single_parentheses", expr: "(str = :v)", values: item{":v": S("hello")}, want: true},
+	{name: "parenthesised_operand_is_not_redundant", expr: "((str = :v) AND num = :n)", values: item{":v": S("hello"), ":n": N("5")}, want: true},
+	{name: "empty_expression_is_rejected", expr: "", errCode: codeValidation},
+
 	// Logic.
 	{name: "not", expr: "NOT str = :v", values: item{":v": S("other")}, want: true},
 	{name: "not_true", expr: "NOT str = :v", values: item{":v": S("hello")}, want: false},

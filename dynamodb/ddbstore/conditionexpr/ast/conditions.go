@@ -253,12 +253,6 @@ func NewBetweenExpr(val, low, high any) *BetweenExpr {
 func (b *BetweenExpr) Eval(input Input, doc map[string]AttributeValue) bool {
 	lo, loOk := b.Low.GetValue(input, doc)
 	hi, hiOk := b.High.GetValue(input, doc)
-	if loOk && hiOk && isValue(b.Low) && isValue(b.High) {
-		// DynamoDB rejects bounds it can see are the wrong way round.
-		if cmp, ok := compare(*lo, *hi); ok && cmp > 0 {
-			invalid("The BETWEEN operator requires upper bound to be greater than or equal to lower bound")
-		}
-	}
 	val, valOk := b.Val.GetValue(input, doc)
 	if !loOk || !hiOk || !valOk {
 		return false
@@ -266,11 +260,6 @@ func (b *BetweenExpr) Eval(input Input, doc map[string]AttributeValue) bool {
 	aboveLow, ok1 := compare(*val, *lo)
 	belowHigh, ok2 := compare(*val, *hi)
 	return ok1 && ok2 && aboveLow >= 0 && belowHigh <= 0
-}
-
-func isValue(e Expression) bool {
-	_, ok := e.(*ExpressionAttributeValue)
-	return ok
 }
 
 type BetweenExpr struct {
@@ -485,15 +474,7 @@ func NewFunctionCallExpr(namev, argsv any) *FunctionCall {
 	if len(args) != def.nArgs {
 		invalid("Incorrect number of operands for operator or function; operator or function: %s, number of operands: %d", name, len(args))
 	}
-	if _, ok := args[0].(*AttributePath); !ok {
-		invalid("The first operand of %s must be a document path", name)
-	}
 	return &FunctionCall{FunctionName: name, Args: args, AttributeType: def.typ}
-}
-
-// path returns the document path every function takes as first operand.
-func (f *FunctionCall) path() *AttributePath {
-	return f.Args[0].(*AttributePath)
 }
 
 // GetValue evaluates a function used as an operand. Only size returns a
@@ -502,29 +483,34 @@ func (f *FunctionCall) GetValue(input Input, doc map[string]AttributeValue) (*Op
 	if f.FunctionName != "size" {
 		invalid("The function is not allowed to be used this way in an expression; function: %s", f.FunctionName)
 	}
-	attr, exists := resolvePath(f.path().Parts, input, doc)
+	attr, exists := f.Args[0].GetValue(input, doc)
 	if !exists {
 		return nil, false
 	}
-	var size int
-	switch attr.Type {
-	case STRING:
-		size = utf8.RuneCountInString(attr.Value.(string))
-	case BINARY:
-		size = len(attr.Value.([]byte))
-	case STRING_SET, NUMBER_SET:
-		size = len(attr.Value.([]string))
-	case BINARY_SET:
-		size = len(attr.Value.([][]byte))
-	case LIST:
-		size = len(attr.Value.([]AttributeValue))
-	case MAP:
-		size = len(attr.Value.(map[string]AttributeValue))
-	default:
-		// Numbers, booleans and nulls have no size.
+	size, ok := sizeOf(*attr)
+	if !ok {
 		return nil, false
 	}
 	return &Operand{Value: strconv.Itoa(size), Type: NUMBER}, true
+}
+
+// sizeOf returns the size of a value. Numbers, booleans and nulls have none.
+func sizeOf(v AttributeValue) (int, bool) {
+	switch v.Type {
+	case STRING:
+		return utf8.RuneCountInString(v.Value.(string)), true
+	case BINARY:
+		return len(v.Value.([]byte)), true
+	case STRING_SET, NUMBER_SET:
+		return len(v.Value.([]string)), true
+	case BINARY_SET:
+		return len(v.Value.([][]byte)), true
+	case LIST:
+		return len(v.Value.([]AttributeValue)), true
+	case MAP:
+		return len(v.Value.(map[string]AttributeValue)), true
+	}
+	return 0, false
 }
 
 // Eval evaluates a function used as a condition.
@@ -532,7 +518,7 @@ func (f *FunctionCall) Eval(input Input, doc map[string]AttributeValue) bool {
 	if f.FunctionName == "size" {
 		invalid("The function is not allowed to be used this way in an expression; function: size")
 	}
-	attr, exists := resolvePath(f.path().Parts, input, doc)
+	first, exists := f.Args[0].GetValue(input, doc)
 
 	switch f.FunctionName {
 	case "attribute_exists":
@@ -541,37 +527,32 @@ func (f *FunctionCall) Eval(input Input, doc map[string]AttributeValue) bool {
 		return !exists
 	}
 
-	operand, operandOk := f.Args[1].GetValue(input, doc)
-	if f.FunctionName == "attribute_type" {
-		// The type is checked even when the attribute is missing.
-		if !operandOk || operand.Type != STRING || !isTypeName(operand.Value.(string)) {
-			invalid("Invalid attribute type name found; the second operand of attribute_type must be one of S, N, B, SS, NS, BS, BOOL, NULL, L, M")
-		}
-		return exists && string(attr.Type) == operand.Value.(string)
-	}
-	if !exists || !operandOk {
+	second, secondOk := f.Args[1].GetValue(input, doc)
+	if !exists || !secondOk {
 		return false
 	}
 
 	switch f.FunctionName {
+	case "attribute_type":
+		return string(first.Type) == second.Value.(string)
 	case "begins_with":
 		switch {
-		case attr.Type == STRING && operand.Type == STRING:
-			return strings.HasPrefix(attr.Value.(string), operand.Value.(string))
-		case attr.Type == BINARY && operand.Type == BINARY:
-			return bytes.HasPrefix(attr.Value.([]byte), operand.Value.([]byte))
+		case first.Type == STRING && second.Type == STRING:
+			return strings.HasPrefix(first.Value.(string), second.Value.(string))
+		case first.Type == BINARY && second.Type == BINARY:
+			return bytes.HasPrefix(first.Value.([]byte), second.Value.([]byte))
 		}
 		return false
 	case "contains":
-		switch attr.Type {
+		switch first.Type {
 		case STRING:
-			return operand.Type == STRING && strings.Contains(attr.Value.(string), operand.Value.(string))
+			return second.Type == STRING && strings.Contains(first.Value.(string), second.Value.(string))
 		case BINARY:
-			return operand.Type == BINARY && bytes.Contains(attr.Value.([]byte), operand.Value.([]byte))
+			return second.Type == BINARY && bytes.Contains(first.Value.([]byte), second.Value.([]byte))
 		case STRING_SET, NUMBER_SET, BINARY_SET:
-			return contains(setMembers(attr), *operand)
+			return contains(setMembers(*first), *second)
 		case LIST:
-			return contains(attr.Value.([]AttributeValue), *operand)
+			return contains(first.Value.([]AttributeValue), *second)
 		}
 		return false
 	default:
