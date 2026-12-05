@@ -9,6 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue v1.14.5
 	github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression v1.7.27
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.33.2
+	github.com/aws/smithy-go v1.24.2
 	github.com/dgraph-io/badger/v4 v4.9.1
 	github.com/stretchr/testify v1.10.0
 	golang.org/x/exp v0.0.0-20240613232115-7f521ea00fb8
@@ -21,7 +22,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.21.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.7 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/endpoint-discovery v1.9.13 // indirect
-	github.com/aws/smithy-go v1.24.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/dgraph-io/ristretto/v2 v2.2.0 // indirect

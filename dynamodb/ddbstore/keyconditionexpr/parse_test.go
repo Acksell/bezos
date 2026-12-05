@@ -7,6 +7,7 @@ import (
 	"github.com/acksell/bezos/dynamodb/ddbstore/keyconditionexpr/ast"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -236,4 +237,21 @@ func TestKeyCondition(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A query shares one set of expression values between its key condition and
+// its filter, so the values can hold types that are never valid as a key.
+func TestParse_IgnoresValuesThatCannotBeKeys(t *testing.T) {
+	values := map[string]types.AttributeValue{
+		":pk":   &types.AttributeValueMemberS{Value: "abc"},
+		":tags": &types.AttributeValueMemberSS{Value: []string{"a"}},
+		":flag": &types.AttributeValueMemberBOOL{Value: true},
+	}
+
+	cond, err := Parse("pk = :pk", ParseParams{ExpressionAttributeValues: values, TableKeys: singleTableKeys})
+	require.NoError(t, err)
+	require.Equal(t, "abc", cond.PartitionKeyCond.EqualsValue.GetValue().Value)
+
+	_, err = Parse("pk = :tags", ParseParams{ExpressionAttributeValues: values, TableKeys: singleTableKeys})
+	require.Error(t, err, "a set cannot be a key value")
 }
