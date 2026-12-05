@@ -149,6 +149,32 @@ var itemCases = []testCase{
 		requireItem(t, merge(old, item{"a": N("4")}), update("SET m.x = :v", item{":v": N("2")}, types.ReturnValueAllOld))
 		requireItem(t, merge(old, item{"a": N("4"), "m": M(item{"x": N("3")})}), update("SET m.x = :v", item{":v": N("3")}, types.ReturnValueAllNew))
 	}},
+	{"update_return_values_of_a_nested_path", func(t *testing.T, e *env) {
+		key := item{"pk": S(e.pk(t)), "sk": S("a")}
+		e.put(t, e.table(tableMain), merge(key, item{"m": M(item{"x": N("1"), "y": N("2")}), "l": L(N("1"), N("2"), N("3"))}))
+
+		update := func(expr string, values item, ret types.ReturnValue) item {
+			out, err := e.db.UpdateItem(ctx(t), &dynamodb.UpdateItemInput{
+				TableName: e.table(tableMain), Key: key,
+				UpdateExpression: aws.String(expr), ExpressionAttributeValues: values, ReturnValues: ret,
+			})
+			require.NoError(t, err)
+			return out.Attributes
+		}
+		// Only the part of the attribute that the update touched comes back.
+		oldMap := update("SET m.x = :v", item{":v": N("5")}, types.ReturnValueUpdatedOld)
+		newMap := update("SET m.x = :v", item{":v": N("6")}, types.ReturnValueUpdatedNew)
+		oldList := update("SET l[1] = :v", item{":v": N("7")}, types.ReturnValueUpdatedOld)
+		newList := update("SET l[1] = :v", item{":v": N("8")}, types.ReturnValueUpdatedNew)
+		removed := update("REMOVE m.y", nil, types.ReturnValueUpdatedOld)
+		gone := update("REMOVE m.x", nil, types.ReturnValueUpdatedNew)
+		requireItem(t, item{"m": M(item{"x": N("1")})}, oldMap)
+		requireItem(t, item{"m": M(item{"x": N("6")})}, newMap)
+		requireItem(t, item{"l": L(N("2"))}, oldList)
+		requireItem(t, item{"l": L(N("8"))}, newList)
+		requireItem(t, item{"m": M(item{"y": N("2")})}, removed)
+		require.Empty(t, gone)
+	}},
 	{"update_with_failed_condition_changes_nothing", func(t *testing.T, e *env) {
 		key := item{"pk": S(e.pk(t)), "sk": S("a")}
 		it := merge(key, item{"v": N("1")})

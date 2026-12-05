@@ -36,6 +36,24 @@ func (e *env) partition(t *testing.T, table string) *dynamodb.QueryInput {
 	}
 }
 
+// requireEndOfQuery checks the response to a query whose limit landed
+// exactly on the last item. DynamoDB may or may not return a key then; it was
+// seen doing both for the same request, on a table and on an index. When it
+// does, the key names the last item and the next page is empty.
+func (e *env) requireEndOfQuery(t *testing.T, q *dynamodb.QueryInput, out *dynamodb.QueryOutput, lastKey item) {
+	t.Helper()
+	if len(out.LastEvaluatedKey) == 0 {
+		return
+	}
+	requireItem(t, lastKey, out.LastEvaluatedKey)
+	next := *q
+	next.ExclusiveStartKey = out.LastEvaluatedKey
+	out, err := e.db.Query(ctx(t), &next)
+	require.NoError(t, err)
+	require.Empty(t, out.Items)
+	require.Empty(t, out.LastEvaluatedKey)
+}
+
 // sortKeyRow is a sort key condition and the sort keys it selects, in
 // ascending order, from "a#1", "a#2", "b#1", "b#2", "c#1".
 type sortKeyRow struct {
@@ -166,7 +184,7 @@ var queryCases = append([]testCase{
 		require.Equal(t, []string{"e"}, strs(out.Items, "sk"))
 		require.Empty(t, out.LastEvaluatedKey, "the partition ended before the limit was reached")
 	}},
-	{"limit_reached_on_the_last_item_still_returns_a_key", func(t *testing.T, e *env) {
+	{"limit_reached_on_the_last_item_may_return_a_key", func(t *testing.T, e *env) {
 		e.seed(t, "a", "b")
 		q := e.partition(t, tableMain)
 		q.Limit = aws.Int32(2)
@@ -174,12 +192,44 @@ var queryCases = append([]testCase{
 		out, err := e.db.Query(ctx(t), q)
 		require.NoError(t, err)
 		require.Equal(t, []string{"a", "b"}, strs(out.Items, "sk"))
-		requireItem(t, item{"pk": S(e.pk(t)), "sk": S("b")}, out.LastEvaluatedKey)
+		e.requireEndOfQuery(t, q, out, item{"pk": S(e.pk(t)), "sk": S("b")})
+	}},
+	{"limit_reached_on_the_last_item_backwards_may_return_a_key", func(t *testing.T, e *env) {
+		e.seed(t, "a", "b")
+		q := e.partition(t, tableMain)
+		q.Limit = aws.Int32(2)
+		q.ScanIndexForward = aws.Bool(false)
 
-		q.ExclusiveStartKey = out.LastEvaluatedKey
-		out, err = e.db.Query(ctx(t), q)
+		out, err := e.db.Query(ctx(t), q)
+		require.NoError(t, err)
+		require.Equal(t, []string{"b", "a"}, strs(out.Items, "sk"))
+		e.requireEndOfQuery(t, q, out, item{"pk": S(e.pk(t)), "sk": S("a")})
+	}},
+	{"limit_reached_with_a_filter_on_the_last_item_may_return_a_key", func(t *testing.T, e *env) {
+		e.seed(t, "a", "b")
+		q := e.partition(t, tableMain)
+		q.FilterExpression = aws.String("n >= :n")
+		q.ExpressionAttributeValues[":n"] = N("9")
+		q.Limit = aws.Int32(2)
+
+		out, err := e.db.Query(ctx(t), q)
 		require.NoError(t, err)
 		require.Empty(t, out.Items)
+		require.EqualValues(t, 2, out.ScannedCount)
+		e.requireEndOfQuery(t, q, out, item{"pk": S(e.pk(t)), "sk": S("b")})
+	}},
+	{"limit_reached_on_the_last_item_of_the_sort_key_range_returns_no_key", func(t *testing.T, e *env) {
+		e.seed(t, "a", "b", "c")
+		q := e.partition(t, tableMain)
+		q.KeyConditionExpression = aws.String("pk = :pk AND sk <= :sk")
+		q.ExpressionAttributeValues[":sk"] = S("b")
+		q.Limit = aws.Int32(2)
+
+		// The next item of the partition lies beyond the range, so DynamoDB
+		// knows the query is complete. It returned no key in every run.
+		out, err := e.db.Query(ctx(t), q)
+		require.NoError(t, err)
+		require.Equal(t, []string{"a", "b"}, strs(out.Items, "sk"))
 		require.Empty(t, out.LastEvaluatedKey)
 	}},
 	{"limit_pages_backwards", func(t *testing.T, e *env) {

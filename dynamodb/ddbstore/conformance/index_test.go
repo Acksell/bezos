@@ -225,6 +225,20 @@ var indexCases = []testCase{
 		}
 		require.Equal(t, []string{"a", "b", "c", "d", "e"}, sorted(got), "every item exactly once")
 	}},
+	{"index_limit_reached_on_the_last_item_may_return_a_key", func(t *testing.T, e *env) {
+		pk := e.pk(t)
+		for _, sk := range []string{"a", "b"} {
+			e.put(t, e.table(tableMain), item{"pk": S(pk), "sk": S(sk), "gsi1pk": S(pk), "gsi1sk": S(sk)})
+		}
+		e.requireIndex(t, e.gsi1(pk), "a", "b")
+
+		q := e.gsi1(pk)
+		q.Limit = aws.Int32(2)
+		out, err := e.db.Query(ctx(t), q)
+		require.NoError(t, err)
+		require.Equal(t, []string{"a", "b"}, strs(out.Items, "sk"))
+		e.requireEndOfQuery(t, q, out, item{"pk": S(pk), "sk": S("b"), "gsi1pk": S(pk), "gsi1sk": S("b")})
+	}},
 	{"index_pages_with_a_sort_key", func(t *testing.T, e *env) {
 		pk := e.pk(t)
 		e.put(t, e.table(tableMain), item{"pk": S(pk), "sk": S("a"), "gsi1pk": S(pk), "gsi1sk": S("1")})
