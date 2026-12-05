@@ -21,7 +21,7 @@ type DynamoKeyValue interface {
 // QueryDef itself is a QueryBuilder, so you can:
 // #1 Pass a QueryDef{} struct literal directly.
 //
-//	db.NewQuery(ddbsdk.QueryDef{
+//	db.NewQuery(ddbsdk.QueryDef[ddbsdk.Item]{
 //	   Table:    usersTable,
 //	   Partition: "USER#Ninja123",
 //	   SortKey:  ddbsdk.BeginsWith("PROFILE#"),
@@ -41,8 +41,13 @@ type DynamoKeyValue interface {
 //
 //	q := UserIndex.QueryPartition("Ninja123").ProfileBeginsWith("")
 //	db.NewQuery(q).Descending().PageSize(20)
-type QueryBuilder interface {
-	Build() QueryDef
+//
+// The type parameter T is what each item of the result is decoded into.
+// Generated code sets it to the entity of the index, so the query above
+// returns users. A query built by hand with [QueryPartition] has T = [Item]
+// and returns the raw items.
+type QueryBuilder[T any] interface {
+	Build() QueryDef[T]
 }
 
 // QueryDef defines a query against a DynamoDB table or GSI.
@@ -54,7 +59,9 @@ type QueryBuilder interface {
 // Typically, generated code wraps these calls to provide type-safe, format-aware query methods.
 //
 // Fields are exported to allow struct literal initialization as an escape hatch.
-type QueryDef struct {
+//
+// T is the type each item is decoded into; see [QueryBuilder].
+type QueryDef[T any] struct {
 	Table     table.TableDefinition
 	IndexName *string
 	Partition any
@@ -62,35 +69,53 @@ type QueryDef struct {
 }
 
 // Build returns itself, implementing [QueryBuilder].
-func (qd QueryDef) Build() QueryDef { return qd }
+func (qd QueryDef[T]) Build() QueryDef[T] { return qd }
 
 // QueryPartition creates a QueryDef for a partition key query on the given table.
 // The partition value is constrained to valid DynamoDB key types.
-func QueryPartition[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef {
-	return QueryDef{
+//
+// The query returns raw items. Use [QueryPartitionOf] for a query whose
+// items are all one entity.
+func QueryPartition[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[Item] {
+	return QueryPartitionOf[Item](t, partition)
+}
+
+// QueryPartitionOf is [QueryPartition] for a query whose items all decode
+// into T:
+//
+//	q := ddbsdk.QueryPartitionOf[Order](ordersTable, "TENANT#t1").
+//		WithSKCondition(ddbsdk.BeginsWith("ORDER#"))
+//
+// Nothing checks that the partition holds only that entity. If other
+// entities share it, narrow the query with a sort key condition, as
+// generated code does.
+func QueryPartitionOf[T any, P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[T] {
+	return QueryDef[T]{
 		Table:     t,
 		Partition: partition,
 	}
 }
 
 // OnIndex sets the GSI name to query. Returns a new QueryDef.
-func (qd QueryDef) OnIndex(name string) QueryDef {
+func (qd QueryDef[T]) OnIndex(name string) QueryDef[T] {
 	qd.IndexName = &name
 	return qd
 }
 
 // WithSKCondition sets the sort key condition for the query. Returns a new QueryDef.
-func (qd QueryDef) WithSKCondition(sk SortKeyCondition) QueryDef {
+func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 	qd.SortKey = sk
 	return qd
 }
 
 // Querier executes DynamoDB queries with configurable options.
 // Create with [Client.NewQuery] or [NewQuerier], then configure with method chaining.
-type Querier struct {
+//
+// T is the type each item is decoded into; see [QueryBuilder].
+type Querier[T any] struct {
 	awsddb ddbiface.ReadWriteClient
 
-	queryDef QueryDef
+	queryDef QueryDef[T]
 
 	//internal, not exposed to user
 	lastCursor map[string]types.AttributeValue
@@ -106,8 +131,8 @@ type Querier struct {
 const defaultPageSize = 10
 
 // NewQuerier creates a Querier from a QueryBuilder.
-func NewQuerier(ddb ddbiface.ReadWriteClient, qb QueryBuilder) *Querier {
-	return &Querier{
+func NewQuerier[T any](ddb ddbiface.ReadWriteClient, qb QueryBuilder[T]) *Querier[T] {
+	return &Querier[T]{
 		awsddb:   ddb,
 		queryDef: qb.Build(),
 		pageSize: defaultPageSize,
@@ -121,28 +146,28 @@ func NewQuerier(ddb ddbiface.ReadWriteClient, qb QueryBuilder) *Querier {
 // consistent, whether or not EventuallyConsistent is called: DynamoDB cannot
 // read a GSI consistently, so such a query may miss a write made just before
 // it.
-func (q *Querier) EventuallyConsistent() *Querier {
+func (q *Querier[T]) EventuallyConsistent() *Querier[T] {
 	q.eventuallyConsistent = true
 	return q
 }
 
 // Descending returns results in descending sort key order.
 // By default, results are returned in ascending order.
-func (q *Querier) Descending() *Querier {
+func (q *Querier[T]) Descending() *Querier[T] {
 	q.descending = true
 	return q
 }
 
 // PageSize sets the maximum number of items to return per page.
 // Default is 10.
-func (q *Querier) PageSize(limit int) *Querier {
+func (q *Querier[T]) PageSize(limit int) *Querier[T] {
 	q.pageSize = int32(limit)
 	return q
 }
 
 // Projection limits the attributes returned in the response.
 // Only the specified attributes will be retrieved from DynamoDB.
-func (q *Querier) Projection(attrs ...string) *Querier {
+func (q *Querier[T]) Projection(attrs ...string) *Querier[T] {
 	q.projectionAttributes = attrs
 	return q
 }
@@ -150,18 +175,19 @@ func (q *Querier) Projection(attrs ...string) *Querier {
 // Filter applies a filter expression to the query results.
 // Filter expressions are applied after the query but before results are returned.
 // Note: filtered items still consume read capacity.
-func (q *Querier) Filter(filter expression2.ConditionBuilder) *Querier {
+func (q *Querier[T]) Filter(filter expression2.ConditionBuilder) *Querier[T] {
 	q.filter = filter
 	return q
 }
 
 // QueryResult holds the results of a query page.
-type QueryResult struct {
-	Items  []Item
+type QueryResult[T any] struct {
+	Items  []T
 	IsDone bool
 }
 
-func (q *Querier) Next(ctx context.Context) (*QueryResult, error) {
+// Next fetches the next page of the query.
+func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	b := expression2.NewBuilder()
 
 	// Get the appropriate key definitions (GSI or primary table)
@@ -226,15 +252,21 @@ func (q *Querier) Next(ctx context.Context) (*QueryResult, error) {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
+	items, err := decodeItems[T](res.Items)
+	if err != nil {
+		return nil, err
+	}
+
 	q.lastCursor = res.LastEvaluatedKey
-	return &QueryResult{
-		Items:  res.Items,
+	return &QueryResult[T]{
+		Items:  items,
 		IsDone: res.LastEvaluatedKey == nil,
 	}, nil
 }
 
-func (q *Querier) QueryAll(ctx context.Context) (*QueryResult, error) {
-	var allItems []Item
+// QueryAll fetches every remaining page of the query.
+func (q *Querier[T]) QueryAll(ctx context.Context) (*QueryResult[T], error) {
+	var allItems []T
 	for {
 		res, err := q.Next(ctx)
 		if err != nil {
@@ -245,7 +277,7 @@ func (q *Querier) QueryAll(ctx context.Context) (*QueryResult, error) {
 			break
 		}
 	}
-	return &QueryResult{
+	return &QueryResult[T]{
 		Items:  allItems,
 		IsDone: true,
 	}, nil

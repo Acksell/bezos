@@ -496,6 +496,29 @@ func needsTimeImport(idx indexData) bool {
 // =============================================================================
 
 var tmplFuncs = template.FuncMap{
+	// resultType is what a read on the index decodes its items into.
+	"resultType": func(idx indexData) string {
+		if idx.HasEntity() {
+			return idx.EntityType
+		}
+		return "ddbsdk.Item"
+	},
+	// entityCondition is the sort key condition that limits a query of a
+	// whole partition to the entity of the index: the constant sort key, or
+	// the literal text every sort key of the entity starts with. It is empty
+	// when the sort key has neither, and then nothing tells the entity apart
+	// from others in the partition.
+	"entityCondition": func(kd *keyData) string {
+		switch {
+		case kd == nil:
+			return ""
+		case kd.IsConstant:
+			return fmt.Sprintf("ddbsdk.Equals(%s)", kd.FormatExpr)
+		case kd.LiteralPrefix != "":
+			return fmt.Sprintf("ddbsdk.BeginsWith(%q)", kd.LiteralPrefix)
+		}
+		return ""
+	},
 	"allParams": func(idx indexData) string {
 		var parts []string
 		for _, p := range idx.PartitionKey.Params {

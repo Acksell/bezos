@@ -27,13 +27,14 @@ type Writer interface {
 	DeleteItem(context.Context, DeleteItemAction) error
 }
 
-// Reader looks items up by key and queries them.
+// Reader looks items up by key and returns them raw.
 //
 // Lookups are strongly consistent unless [WithEventualConsistency] is given.
+//
+// The typed reads, [Client.Get] and [Client.NewQuery], are not part of this
+// interface: they are generic methods, and Go does not allow those in an
+// interface.
 type Reader interface {
-	// NewQuery prepares a query of one partition of a table or index.
-	NewQuery(QueryBuilder) *Querier
-
 	// GetItem retrieves a single item. It returns nil if there is none.
 	GetItem(context.Context, GetItemRequest, ...GetOption) (Item, error)
 	// GetItemsTx retrieves several items in one transaction, so they are
