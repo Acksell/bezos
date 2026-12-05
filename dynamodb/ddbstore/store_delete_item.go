@@ -13,6 +13,8 @@ func (s *Store) DeleteItem(ctx context.Context, params *dynamodb.DeleteItemInput
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.Expected != nil, "Expected", "ConditionExpression"),
 		errLegacyParameter(params.ConditionalOperator != "", "ConditionalOperator", "ConditionExpression"),

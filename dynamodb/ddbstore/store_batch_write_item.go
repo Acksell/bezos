@@ -16,6 +16,8 @@ func (s *Store) BatchWriteItem(ctx context.Context, params *dynamodb.BatchWriteI
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	var actions []*action
 	targets := map[string]struct{}{}

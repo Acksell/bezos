@@ -13,6 +13,8 @@ func (s *Store) GetItem(ctx context.Context, params *dynamodb.GetItemInput, optF
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := errLegacyParameter(params.AttributesToGet != nil, "AttributesToGet", "ProjectionExpression"); err != nil {
 		return nil, err
 	}

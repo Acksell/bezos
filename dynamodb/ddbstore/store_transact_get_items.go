@@ -14,6 +14,8 @@ func (s *Store) TransactGetItems(ctx context.Context, params *dynamodb.TransactG
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if len(params.TransactItems) == 0 {
 		return nil, validationErrorf("TransactItems must hold at least one action")
 	}

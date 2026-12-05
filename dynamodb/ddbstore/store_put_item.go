@@ -13,6 +13,8 @@ func (s *Store) PutItem(ctx context.Context, params *dynamodb.PutItemInput, optF
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if params.Item == nil {
 		return nil, validationErrorf("Item is required")
 	}

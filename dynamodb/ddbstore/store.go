@@ -70,13 +70,15 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// getTable looks up a table. The caller holds s.mu: every item operation
+// takes the read lock for its whole duration, so that CreateTable and
+// DeleteTable, which take the write lock, never run alongside a read or a
+// write of the table they change.
 func (s *Store) getTable(tableName *string) (*tableSchema, error) {
 	if tableName == nil || *tableName == "" {
 		return nil, validationErrorf("TableName is required")
 	}
-	s.mu.RLock()
 	schema, ok := s.tables[*tableName]
-	s.mu.RUnlock()
 	if !ok {
 		return nil, errTableNotFound()
 	}

@@ -15,6 +15,8 @@ func (s *Store) Query(ctx context.Context, params *dynamodb.QueryInput, optFns .
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.KeyConditions != nil, "KeyConditions", "KeyConditionExpression"),
 		errLegacyParameter(params.QueryFilter != nil, "QueryFilter", "FilterExpression"),

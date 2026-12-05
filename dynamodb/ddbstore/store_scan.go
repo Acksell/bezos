@@ -17,6 +17,8 @@ func (s *Store) Scan(ctx context.Context, params *dynamodb.ScanInput, optFns ...
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.ScanFilter != nil, "ScanFilter", "FilterExpression"),
 		errLegacyParameter(params.ConditionalOperator != "", "ConditionalOperator", "FilterExpression"),

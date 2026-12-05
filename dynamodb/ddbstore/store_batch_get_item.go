@@ -18,6 +18,8 @@ func (s *Store) BatchGetItem(ctx context.Context, params *dynamodb.BatchGetItemI
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	total := 0
 	for _, request := range params.RequestItems {
 		if err := errLegacyParameter(request.AttributesToGet != nil, "AttributesToGet", "ProjectionExpression"); err != nil {

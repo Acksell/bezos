@@ -12,6 +12,8 @@ func (s *Store) UpdateItem(ctx context.Context, params *dynamodb.UpdateItemInput
 	if params == nil {
 		return nil, validationErrorf("params is required")
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if err := firstError(
 		errLegacyParameter(params.AttributeUpdates != nil, "AttributeUpdates", "UpdateExpression"),
 		errLegacyParameter(params.Expected != nil, "Expected", "ConditionExpression"),

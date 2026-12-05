@@ -15,12 +15,9 @@ func (s *Store) DeleteTable(_ context.Context, params *dynamodb.DeleteTableInput
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if params.TableName == nil {
-		return nil, validationErrorf("TableName is required")
-	}
-	schema, ok := s.tables[*params.TableName]
-	if !ok {
-		return nil, errTableNotFound()
+	schema, err := s.getTable(params.TableName)
+	if err != nil {
+		return nil, err
 	}
 	for _, prefix := range [][]byte{tablePrefix(*params.TableName), tableIndexesPrefix(*params.TableName)} {
 		if err := s.deletePrefix(prefix); err != nil {
