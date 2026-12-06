@@ -45,7 +45,7 @@ func TestQuery_NoSortKeyCondition(t *testing.T) {
 	}
 
 	// Query all items with pk="user#1"
-	qb := QueryPartition(queryTestTable, "user#1")
+	qb := PartitionQuery(queryTestTable, "user#1")
 	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
@@ -78,7 +78,7 @@ func TestQuery_WithEquals(t *testing.T) {
 	}
 
 	// Query with sort key equals
-	qb := QueryPartition(queryTestTable, "user#1").WithSKCondition(Equals("profile#2"))
+	qb := PartitionQuery(queryTestTable, "user#1").WithSKCondition(Equals("profile#2"))
 	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
@@ -121,7 +121,7 @@ func TestQuery_WithBeginsWith(t *testing.T) {
 	}
 
 	// Query with sort key begins with "profile#"
-	qb := QueryPartition(queryTestTable, "user#1").WithSKCondition(BeginsWith("profile#"))
+	qb := PartitionQuery(queryTestTable, "user#1").WithSKCondition(BeginsWith("profile#"))
 	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
@@ -155,7 +155,7 @@ func TestQuery_WithBetween(t *testing.T) {
 	}
 
 	// Query with Between
-	qb := QueryPartition(queryTestTable, "user#1").WithSKCondition(Between("2024-01-10", "2024-01-31"))
+	qb := PartitionQuery(queryTestTable, "user#1").WithSKCondition(Between("2024-01-10", "2024-01-31"))
 	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
@@ -188,7 +188,7 @@ func TestQuery_WithGreaterThan(t *testing.T) {
 	}
 
 	// Query with GreaterThan
-	qb := QueryPartition(queryTestTable, "scores").WithSKCondition(GreaterThan("150"))
+	qb := PartitionQuery(queryTestTable, "scores").WithSKCondition(GreaterThan("150"))
 	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
@@ -221,7 +221,7 @@ func TestQuery_WithLessThan(t *testing.T) {
 	}
 
 	// Query with LessThan
-	qb := QueryPartition(queryTestTable, "scores").WithSKCondition(LessThan("250"))
+	qb := PartitionQuery(queryTestTable, "scores").WithSKCondition(LessThan("250"))
 	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
@@ -253,7 +253,7 @@ func TestQuery_Pagination(t *testing.T) {
 	}
 
 	// Query with pagination
-	qb := QueryPartition(queryTestTable, "user#1")
+	qb := PartitionQuery(queryTestTable, "user#1")
 	querier := db.NewQuery(qb)
 
 	// Get first page
@@ -301,7 +301,7 @@ func TestQuery_WithFilterExpression(t *testing.T) {
 	}
 
 	// Query with filter for age > 28
-	qb := QueryPartition(queryTestTable, "user#1")
+	qb := PartitionQuery(queryTestTable, "user#1")
 	filter := expression.GreaterThan(expression.Name("age"), expression.Value(28))
 	querier := db.NewQuery(qb).Filter(filter)
 
@@ -335,8 +335,9 @@ func TestQuery_WithProjection(t *testing.T) {
 	}
 
 	// Query with projection - only get name field
-	qb := QueryPartition(queryTestTable, "user#1")
-	querier := db.NewQuery(qb).Projection("pk", "sk", "name")
+	qb := PartitionQuery(queryTestTable, "user#1")
+	qb.Attributes = []string{"pk", "sk", "name"}
+	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
 	if err != nil {
@@ -381,7 +382,7 @@ func TestQuery_Descending(t *testing.T) {
 	}
 
 	// Query in descending order
-	qb := QueryPartition(queryTestTable, "user#1")
+	qb := PartitionQuery(queryTestTable, "user#1")
 	querier := db.NewQuery(qb).Descending()
 
 	result, err := querier.QueryAll(ctx)
@@ -461,7 +462,7 @@ func TestQuery_OnGSI(t *testing.T) {
 		t.Fatalf("got %v, want ErrIndexNotStronglyConsistent", err)
 	}
 
-	qb := QueryPartition(gsiTable, "email#alice@test.com").OnIndex("ByEmail")
+	qb := PartitionQuery(gsiTable, "email#alice@test.com").OnIndex("ByEmail")
 	querier := db.EventuallyConsistent().NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)

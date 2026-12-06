@@ -55,7 +55,11 @@ func (r EventuallyConsistentReader) GetItem(ctx context.Context, l Lookup) (Item
 	if err := checkLookups([]Lookup{l}); err != nil {
 		return nil, err
 	}
-	return r.c.getItem(ctx, l.Request(), false)
+	req, err := l.Request()
+	if err != nil {
+		return nil, err
+	}
+	return r.c.getItem(ctx, req, false)
 }
 
 // GetItemsBatch is [Client.GetItemsBatch] with eventually consistent reads.

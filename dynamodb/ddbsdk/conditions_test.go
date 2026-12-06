@@ -28,7 +28,7 @@ func TestQueryDefFilter(t *testing.T) {
 	putTyped(t, db, &testEntity{PK: "p", SK: "2", Name: "a note"}, "note")
 	putTyped(t, db, &testEntity{PK: "p", SK: "3", Name: "second"}, "order")
 
-	q := QueryPartitionOf[testEntity](clientTestTable, "p").
+	q := PartitionQueryOf[testEntity](clientTestTable, "p").
 		WithFilter(expression.Name("type").Equal(expression.Value("order")))
 	res, err := db.NewQuery(q).QueryAll(ctx)
 	if err != nil {

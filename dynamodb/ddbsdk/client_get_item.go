@@ -2,7 +2,10 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/acksell/bezos/dynamodb/table"
 
@@ -16,8 +19,11 @@ import (
 // lookups of different entities go in one call:
 //
 //	items, err := db.GetItemsBatch(ctx, UserIndex.Get("Ninja123"), OrderIndex.Get("t1", "o1"))
+//
+// Request fails for a lookup that cannot be made, such as one projected
+// onto a struct that is not a projection of its entity.
 type Lookup interface {
-	Request() GetItemRequest
+	Request() (GetItemRequest, error)
 }
 
 // GetItemRequest identifies an item to retrieve with optional projection.
@@ -29,7 +35,7 @@ type GetItemRequest struct {
 }
 
 // Request returns the request itself, implementing [Lookup].
-func (r GetItemRequest) Request() GetItemRequest { return r }
+func (r GetItemRequest) Request() (GetItemRequest, error) { return r, nil }
 
 // GetDef describes the lookup of one item that decodes into T. Generated
 // code builds it from the key params of an index:
@@ -38,13 +44,19 @@ func (r GetItemRequest) Request() GetItemRequest { return r }
 //
 // Build one by hand with [NewGet].
 type GetDef[T any] struct {
-	Table      table.TableDefinition
-	Key        table.PrimaryKey
-	Projection []string // Optional: limits which attributes are returned
+	Table table.TableDefinition
+	Key   table.PrimaryKey
+
+	// Attributes limits the attributes fetched; empty fetches the whole
+	// item. [GetDef.Projection] sets it from the struct projected onto.
+	Attributes []string
 
 	// TagKey is the struct tag T is decoded with, such as "json". Empty
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
+
+	projected bool
+	err       error
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -52,24 +64,113 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 	return GetDef[T]{Table: t, Key: key}
 }
 
-// Project limits the attributes that are retrieved. Fields of T that are not
-// retrieved keep their zero value. Returns a new GetDef.
-func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
-	d.Projection = attrs
-	return d
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of T, and decodes the item into a P:
+//
+//	type UserName struct {
+//		ID   string `dynamodbav:"id"`
+//		Name string `dynamodbav:"name"`
+//	}
+//	name, err := db.Get(ctx, UserIndex.Get(id).Projection[UserName]()) // *UserName
+//
+// Every attribute of P must be an attribute of T with the same type;
+// otherwise the read fails with [ErrNotAProjection]. Use
+// [MustBeProjectionOf] to check that at start-up. The key attributes are
+// always read too, so that [GetDef.From] can find the item.
+func (d GetDef[T]) Projection[P any]() GetDef[P] {
+	attrs, err := projectionAttributes[T, P](d.TagKey)
+	return GetDef[P]{
+		Table:      d.Table,
+		Key:        d.Key,
+		Attributes: withKeyAttributes(attrs, d.Table),
+		TagKey:     d.TagKey,
+		projected:  true,
+		err:        errors.Join(d.err, err),
+	}
 }
 
 // WithTagKey decodes the item with the struct tag tagKey, such as "json",
-// instead of "dynamodbav". Returns a new GetDef.
+// instead of "dynamodbav". Returns a new GetDef. Call it before
+// [GetDef.Projection]: after it, another tag key makes the read fail.
 func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
+	if d.projected && tagKey != d.TagKey {
+		d.err = errors.Join(d.err, errTagKeyAfterProjection)
+	}
 	d.TagKey = tagKey
 	return d
 }
 
+var errTagKeyAfterProjection = errors.New("ddbsdk: WithTagKey after Projection; set the tag key before projecting")
+
 // Request returns the lookup as a raw [GetItemRequest], implementing
 // [Lookup].
-func (d GetDef[T]) Request() GetItemRequest {
-	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: d.Projection}
+func (d GetDef[T]) Request() (GetItemRequest, error) {
+	if d.err != nil {
+		return GetItemRequest{}, d.err
+	}
+	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: d.Attributes}, nil
+}
+
+// From finds the item of this lookup among the results of
+// [Client.GetItemsBatch] or [Client.GetItemsTx], by its key, and decodes it
+// into T. It returns nil if the item is not among them. The lookups can be
+// of different entities:
+//
+//	user := UserIndex.Get("a")
+//	order := OrderIndex.Get("t1", "o1")
+//	items, err := db.GetItemsTx(ctx, user, order)
+//	u, err := user.From(items)  // *User
+//	o, err := order.From(items) // *Order
+//
+// and of projections, decoded into the projection:
+//
+//	name := UserIndex.Get("a").Projection[UserName]()
+//	items, err := db.GetItemsBatch(ctx, name, order)
+//	n, err := name.From(items) // *UserName
+//
+// It matches by key alone, so it cannot tell apart items of two tables
+// that have the same key attributes and values; read those in separate
+// calls.
+func (d GetDef[T]) From(items []Item) (*T, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	// TODO(ai-review): items of two tables with the same key match alike;
+	// results that keep the table of each item (the agreed read batch,
+	// keyed by ItemKey) would fix that.
+	key := d.Key.DDB()
+	for _, item := range items {
+		if item == nil || !hasKey(item, key) {
+			continue
+		}
+		v, err := decodeItem[T](trimItem(item, d.Attributes, d.Table), d.TagKey)
+		if err != nil {
+			return nil, err
+		}
+		return &v, nil
+	}
+	return nil, nil
+}
+
+// trimItem leaves out of item the attributes a projection did not ask for:
+// in a batch, an item can hold more, asked for by another lookup of the same
+// table. It only matters for raw items; a struct ignores what it lacks.
+func trimItem(item Item, attrs []string, t table.TableDefinition) Item {
+	if len(attrs) == 0 {
+		return item
+	}
+	keep := map[string]bool{}
+	for _, a := range withKeyAttributes(attrs, t) {
+		top, _, _ := strings.Cut(a, ".")
+		keep[top] = true
+	}
+	out := make(Item, len(keep))
+	for name, v := range item {
+		if keep[name] {
+			out[name] = v
+		}
+	}
+	return out
 }
 
 // Get retrieves a single item with a strongly consistent read and decodes it
@@ -79,7 +180,10 @@ func (c *Client) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
 }
 
 func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent bool) (*T, error) {
-	req := def.Request()
+	req, err := def.Request()
+	if err != nil {
+		return nil, err
+	}
 	item, err := c.getItem(ctx, req, consistent)
 	if err != nil || item == nil {
 		return nil, err
@@ -97,7 +201,11 @@ func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
 	if err := checkLookups([]Lookup{l}); err != nil {
 		return nil, err
 	}
-	return c.getItem(ctx, l.Request(), true)
+	req, err := l.Request()
+	if err != nil {
+		return nil, err
+	}
+	return c.getItem(ctx, req, true)
 }
 
 func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (Item, error) {
@@ -146,7 +254,10 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, err
 	}
 	transactItems := make([]types.TransactGetItem, 0, len(lookups))
 	for _, l := range lookups {
-		item := l.Request()
+		item, err := l.Request()
+		if err != nil {
+			return nil, err
+		}
 		get := &types.Get{
 			TableName: &item.Table.Name,
 			Key:       item.Key.DDB(),
@@ -180,9 +291,10 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, err
 // deliberately not supported: make another call with
 // EventuallyConsistent().GetItemsBatch for those.
 //
+// Lookups of one table with different projections are sent as the union of
+// them; use [GetDef.From] to get each item as its lookup asked for it.
+//
 // TODO: improve the retrying API.
-// TODO: improve the projection API. All lookups of a table are read with
-// the projection of the first one given for that table.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) ([]Item, error) {
 	return c.getItemsBatch(ctx, lookups, true)
 }
@@ -231,32 +343,64 @@ func checkLookups(lookups []Lookup) error {
 	return nil
 }
 
+// buildBatchRequestItems groups the lookups by table, asking for each key
+// once. BatchGetItem takes one
+// projection per table, so lookups of one table with different projections
+// are sent the union of them, and a lookup without a projection makes the
+// whole items of its table be read. [GetDef.From] trims each item back to
+// its own projection.
 func buildBatchRequestItems(lookups []Lookup, consistent bool) (map[string]types.KeysAndAttributes, error) {
 	if err := checkLookups(lookups); err != nil {
 		return nil, err
 	}
-	requestItems := make(map[string]types.KeysAndAttributes)
-
+	type tableLookups struct {
+		keys  []map[string]types.AttributeValue
+		attrs []string
+		whole bool
+	}
+	byTable := map[string]*tableLookups{}
+	var order []string
 	for _, l := range lookups {
-		item := l.Request()
-		tableName := item.Table.Name
+		item, err := l.Request()
+		if err != nil {
+			return nil, err
+		}
+		tl, ok := byTable[item.Table.Name]
+		if !ok {
+			tl = &tableLookups{}
+			byTable[item.Table.Name] = tl
+			order = append(order, item.Table.Name)
+		}
+		// BatchGetItem rejects a key asked for twice, such as two
+		// projections of one item; both find it in the results.
+		key := item.Key.DDB()
+		if !slices.ContainsFunc(tl.keys, func(k map[string]types.AttributeValue) bool {
+			return len(k) == len(key) && hasKey(k, key)
+		}) {
+			tl.keys = append(tl.keys, key)
+		}
+		if len(item.Projection) == 0 {
+			tl.whole = true
+		}
+		for _, a := range item.Projection {
+			tl.attrs = appendUnique(tl.attrs, a)
+		}
+	}
 
-		keysAndAttrs, exists := requestItems[tableName]
-		if !exists {
-			keysAndAttrs = types.KeysAndAttributes{
-				ConsistentRead: ptr(consistent),
-			}
-
-			// For BatchGetItem, projection is per-table, use first item's projection
-			if err := applyProjectionToKeysAndAttributes(&keysAndAttrs, item.Projection); err != nil {
+	requestItems := make(map[string]types.KeysAndAttributes, len(order))
+	for _, name := range order {
+		tl := byTable[name]
+		keysAndAttrs := types.KeysAndAttributes{
+			ConsistentRead: ptr(consistent),
+			Keys:           tl.keys,
+		}
+		if !tl.whole {
+			if err := applyProjectionToKeysAndAttributes(&keysAndAttrs, tl.attrs); err != nil {
 				return nil, fmt.Errorf("failed to apply projection: %w", err)
 			}
 		}
-
-		keysAndAttrs.Keys = append(keysAndAttrs.Keys, item.Key.DDB())
-		requestItems[tableName] = keysAndAttrs
+		requestItems[name] = keysAndAttrs
 	}
-
 	return requestItems, nil
 }
 

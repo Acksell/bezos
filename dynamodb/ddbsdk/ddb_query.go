@@ -2,6 +2,7 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
@@ -27,15 +28,15 @@ type DynamoKeyValue interface {
 //	   SortKey:  ddbsdk.BeginsWith("PROFILE#"),
 //	}).Descending().PageSize(20)
 //
-// #2 Use [QueryPartition] and chain [QueryDef.OnIndex] and [QueryDef.WithSKCondition]:
+// #2 Use [PartitionQuery] and chain [QueryDef.OnIndex] and [QueryDef.WithSKCondition]:
 //
 //	// Create a QueryDef for partition key "USER#Ninja123"
-//	q := QueryPartition(usersTable, "USER#Ninja123").
+//	q := PartitionQuery(usersTable, "USER#Ninja123").
 //		WithSKCondition(BeginsWith("PROFILE#"))
 //	db.NewQuery(q).Descending().PageSize(20)
 //
 //	// The same on a GSI, which can only be read eventually consistently:
-//	g := QueryPartition(usersTable, "EMAIL#ninja@example.com").OnIndex("GSI1")
+//	g := PartitionQuery(usersTable, "EMAIL#ninja@example.com").OnIndex("GSI1")
 //	db.EventuallyConsistent().NewQuery(g)
 //
 // #3 Use an external library that builds queries.
@@ -47,7 +48,7 @@ type DynamoKeyValue interface {
 //
 // The type parameter T is what each item of the result is decoded into.
 // Generated code sets it to the entity of the index, so the query above
-// returns users. A query built by hand with [QueryPartition] has T = [Item]
+// returns users. A query built by hand with [PartitionQuery] has T = [Item]
 // and returns the raw items.
 //
 // A QueryBuilder can be read with strong consistency, so both
@@ -75,7 +76,7 @@ type EventuallyConsistentQueryBuilder[T any] interface {
 // QueryDef defines a query against a DynamoDB table or GSI.
 // It holds the table, optional index name, partition key value, and optional sort key condition.
 //
-// Use [QueryPartition] to create a QueryDef, then optionally chain [QueryDef.OnIndex]
+// Use [PartitionQuery] to create a QueryDef, then optionally chain [QueryDef.OnIndex]
 // and [QueryDef.WithSKCondition] to configure the query.
 //
 // Typically, generated code wraps these calls to provide type-safe, format-aware query methods.
@@ -97,6 +98,13 @@ type QueryDef[T any] struct {
 	// TagKey is the struct tag T is decoded with, such as "json". Empty
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
+
+	// Attributes limits the attributes read; empty reads whole items.
+	// [QueryDef.Projection] sets it from the struct projected onto.
+	Attributes []string
+
+	projected bool
+	err       error
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -105,25 +113,25 @@ func (qd QueryDef[T]) Build() QueryDef[T] { return qd }
 // BuildEventuallyConsistent returns itself, implementing [EventuallyConsistentQueryBuilder].
 func (qd QueryDef[T]) BuildEventuallyConsistent() QueryDef[T] { return qd }
 
-// QueryPartition creates a QueryDef for a partition key query on the given table.
+// PartitionQuery creates a QueryDef for a partition key query on the given table.
 // The partition value is constrained to valid DynamoDB key types.
 //
-// The query returns raw items. Use [QueryPartitionOf] for a query whose
+// The query returns raw items. Use [PartitionQueryOf] for a query whose
 // items are all one entity.
-func QueryPartition[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[Item] {
-	return QueryPartitionOf[Item](t, partition)
+func PartitionQuery[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[Item] {
+	return PartitionQueryOf[Item](t, partition)
 }
 
-// QueryPartitionOf is [QueryPartition] for a query whose items all decode
+// PartitionQueryOf is [PartitionQuery] for a query whose items all decode
 // into T:
 //
-//	q := ddbsdk.QueryPartitionOf[Order](ordersTable, "TENANT#t1").
+//	q := ddbsdk.PartitionQueryOf[Order](ordersTable, "TENANT#t1").
 //		WithSKCondition(ddbsdk.BeginsWith("ORDER#"))
 //
 // Nothing checks that the partition holds only that entity. If other
 // entities share it, narrow the query with a sort key condition, as
 // generated code does.
-func QueryPartitionOf[T any, P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[T] {
+func PartitionQueryOf[T any, P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[T] {
 	return QueryDef[T]{
 		Table:     t,
 		Partition: partition,
@@ -177,15 +185,43 @@ func (g GSIQueryDef[T]) WithFilter(c expression2.ConditionBuilder) GSIQueryDef[T
 }
 
 // WithTagKey decodes the items with the struct tag tagKey, such as "json",
-// instead of "dynamodbav". Returns a new QueryDef.
+// instead of "dynamodbav". Returns a new QueryDef. Call it before
+// [QueryDef.Projection]: after it, another tag key makes the query fail.
 func (qd QueryDef[T]) WithTagKey(tagKey string) QueryDef[T] {
+	if qd.projected && tagKey != qd.TagKey {
+		qd.err = errors.Join(qd.err, errTagKeyAfterProjection)
+	}
 	qd.TagKey = tagKey
 	return qd
 }
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of T, and decodes the items into P; see
+// [GetDef.Projection]. The key attributes of the table are always read
+// too. Returns a new QueryDef.
+func (qd QueryDef[T]) Projection[P any]() QueryDef[P] {
+	attrs, err := projectionAttributes[T, P](qd.TagKey)
+	return QueryDef[P]{
+		Table:      qd.Table,
+		IndexName:  qd.IndexName,
+		Partition:  qd.Partition,
+		SortKey:    qd.SortKey,
+		Filter:     qd.Filter,
+		TagKey:     qd.TagKey,
+		Attributes: withKeyAttributes(attrs, qd.Table),
+		projected:  true,
+		err:        errors.Join(qd.err, err),
+	}
+}
+
+// Projection is [QueryDef.Projection]. Returns a new GSIQueryDef.
+func (g GSIQueryDef[T]) Projection[P any]() GSIQueryDef[P] {
+	return GSIQueryDef[P]{qd: g.qd.Projection[P]()}
+}
+
 // WithTagKey is [QueryDef.WithTagKey]. Returns a new GSIQueryDef.
 func (g GSIQueryDef[T]) WithTagKey(tagKey string) GSIQueryDef[T] {
-	g.qd.TagKey = tagKey
+	g.qd = g.qd.WithTagKey(tagKey)
 	return g
 }
 
@@ -203,10 +239,9 @@ type Querier[T any] struct {
 	lastCursor map[string]types.AttributeValue
 
 	// Options set via method chaining
-	pageSize             int32
-	descending           bool
-	filter               expression2.ConditionBuilder
-	projectionAttributes []string
+	pageSize   int32
+	descending bool
+	filter     expression2.ConditionBuilder
 }
 
 const defaultPageSize = 10
@@ -244,13 +279,6 @@ func (q *Querier[T]) PageSize(limit int) *Querier[T] {
 	return q
 }
 
-// Projection limits the attributes returned in the response.
-// Only the specified attributes will be retrieved from DynamoDB.
-func (q *Querier[T]) Projection(attrs ...string) *Querier[T] {
-	q.projectionAttributes = attrs
-	return q
-}
-
 // Filter applies a filter expression to the query results.
 // Filter expressions are applied after the query but before results are returned.
 // Note: filtered items still consume read capacity.
@@ -267,6 +295,9 @@ type QueryResult[T any] struct {
 
 // Next fetches the next page of the query.
 func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
+	if q.queryDef.err != nil {
+		return nil, q.queryDef.err
+	}
 	if q.queryDef.IndexName != nil && q.consistent {
 		// Only reachable with a QueryDef literal that sets IndexName:
 		// OnIndex and generated GSI queries do not compile with NewQuery.
@@ -301,9 +332,9 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		b = b.WithFilter(filter)
 	}
 
-	if len(q.projectionAttributes) > 0 {
+	if len(q.queryDef.Attributes) > 0 {
 		var proj expression2.ProjectionBuilder
-		for i, attr := range q.projectionAttributes {
+		for i, attr := range q.queryDef.Attributes {
 			if i == 0 {
 				proj = expression2.NamesList(expression2.Name(attr))
 			} else {
