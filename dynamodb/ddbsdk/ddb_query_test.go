@@ -462,7 +462,7 @@ func TestQuery_OnGSI(t *testing.T) {
 	}
 
 	qb := QueryPartition(gsiTable, "email#alice@test.com").OnIndex("ByEmail")
-	querier := db.NewEventualQuery(qb)
+	querier := db.EventuallyConsistent().NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
 	if err != nil {

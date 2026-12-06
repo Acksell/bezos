@@ -208,32 +208,32 @@ func TestGetter_Consistency(t *testing.T) {
 			item, err := db.GetItem(ctx, req)
 			return item != nil, err
 		}, true},
-		{"GetItemEventual", func(db *Client) (bool, error) {
-			item, err := db.GetItemEventual(ctx, req)
+		{"EventuallyConsistent().GetItem", func(db *Client) (bool, error) {
+			item, err := db.EventuallyConsistent().GetItem(ctx, req)
 			return item != nil, err
 		}, false},
 		{"Get is strongly consistent", func(db *Client) (bool, error) {
 			e, err := db.Get(ctx, def)
 			return e != nil, err
 		}, true},
-		{"GetEventual", func(db *Client) (bool, error) {
-			e, err := db.GetEventual(ctx, def)
+		{"EventuallyConsistent().Get", func(db *Client) (bool, error) {
+			e, err := db.EventuallyConsistent().Get(ctx, def)
 			return e != nil, err
 		}, false},
 		{"GetItemsBatch is strongly consistent", func(db *Client) (bool, error) {
 			items, err := db.GetItemsBatch(ctx, req)
 			return len(items) == 1, err
 		}, true},
-		{"GetItemsBatchEventual", func(db *Client) (bool, error) {
-			items, err := db.GetItemsBatchEventual(ctx, def)
+		{"EventuallyConsistent().GetItemsBatch", func(db *Client) (bool, error) {
+			items, err := db.EventuallyConsistent().GetItemsBatch(ctx, def)
 			return len(items) == 1, err
 		}, false},
 		{"NewQuery is strongly consistent", func(db *Client) (bool, error) {
 			res, err := db.NewQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
 			return err == nil && len(res.Items) == 1, err
 		}, true},
-		{"NewEventualQuery", func(db *Client) (bool, error) {
-			res, err := db.NewEventualQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
+		{"EventuallyConsistent().NewQuery", func(db *Client) (bool, error) {
+			res, err := db.EventuallyConsistent().NewQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
 			return err == nil && len(res.Items) == 1, err
 		}, false},
 	}

@@ -29,16 +29,15 @@ type Writer interface {
 
 // Reader looks items up by key and returns them raw.
 //
-// Each read is strongly consistent, and its Eventual variant eventually
-// consistent; see [Lookup] for what they take.
+// Each read is strongly consistent; EventuallyConsistent returns the same
+// reads with eventual consistency. See [Lookup] for what they take.
 //
-// The typed reads, [Client.Get] and [Client.NewQuery] and their Eventual
-// variants, are not part of this interface: they are generic methods, and Go
-// does not allow those in an interface.
+// The typed reads, [Client.Get] and [Client.NewQuery], are not part of this
+// interface: they are generic methods, and Go does not allow those in an
+// interface.
 type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
 	GetItem(context.Context, Lookup) (Item, error)
-	GetItemEventual(context.Context, Lookup) (Item, error)
 	// GetItemsTx retrieves several items in one transaction, so they are
 	// read as of one moment (serializable isolation). A transaction is
 	// always strongly consistent.
@@ -55,7 +54,10 @@ type Reader interface {
 	//
 	// Maximum 100 items per batch (DynamoDB limit).
 	GetItemsBatch(context.Context, ...Lookup) ([]Item, error)
-	GetItemsBatchEventual(context.Context, ...Lookup) ([]Item, error)
+
+	// EventuallyConsistent returns the reads with eventual consistency;
+	// see [Client.EventuallyConsistent].
+	EventuallyConsistent() EventuallyConsistentReader
 }
 
 // Item represents a raw DynamoDB item as returned from Get operations.
