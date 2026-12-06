@@ -49,6 +49,7 @@ type Put struct {
 	ttlExpiry     *time.Time
 	gsiKeys       []table.PrimaryKey
 	discriminator *index.Discriminator
+	tagKey        string
 
 	c expression2.ConditionBuilder
 }

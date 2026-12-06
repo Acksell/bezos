@@ -92,6 +92,10 @@ type QueryDef[T any] struct {
 	// items still consume read capacity, and a page can hold fewer items
 	// than the page size even when more follow.
 	Discriminator *index.Discriminator
+
+	// TagKey is the struct tag T is decoded with, such as "json". Empty
+	// means "dynamodbav". Generated code sets it from the index definition.
+	TagKey string
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -166,6 +170,19 @@ func (g GSIQueryDef[T]) WithSKCondition(sk SortKeyCondition) GSIQueryDef[T] {
 // GSIQueryDef.
 func (g GSIQueryDef[T]) WithDiscriminator(d *index.Discriminator) GSIQueryDef[T] {
 	g.qd.Discriminator = d
+	return g
+}
+
+// WithTagKey decodes the items with the struct tag tagKey, such as "json",
+// instead of "dynamodbav". Returns a new QueryDef.
+func (qd QueryDef[T]) WithTagKey(tagKey string) QueryDef[T] {
+	qd.TagKey = tagKey
+	return qd
+}
+
+// WithTagKey is [QueryDef.WithTagKey]. Returns a new GSIQueryDef.
+func (g GSIQueryDef[T]) WithTagKey(tagKey string) GSIQueryDef[T] {
+	g.qd.TagKey = tagKey
 	return g
 }
 
@@ -322,7 +339,7 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	items, err := decodeItems[T](res.Items)
+	items, err := decodeItems[T](res.Items, q.queryDef.TagKey)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
-	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	dynamodbv2 "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -54,6 +53,13 @@ func (p *Put) WithDiscriminator(d *index.Discriminator) *Put {
 	return p
 }
 
+// WithTagKey encodes the entity with the struct tag tagKey, such as "json",
+// instead of "dynamodbav". Generated code sets it from the index definition.
+func (p *Put) WithTagKey(tagKey string) *Put {
+	p.tagKey = tagKey
+	return p
+}
+
 // WithCondition adds a condition expression and returns a PutWithCondition.
 // PutWithCondition cannot be used with BatchWriteItem.
 func (p *Put) WithCondition(c expression2.ConditionBuilder) *PutWithCondition {
@@ -62,7 +68,7 @@ func (p *Put) WithCondition(c expression2.ConditionBuilder) *PutWithCondition {
 }
 
 func (p *Put) Build() (expression2.Expression, map[string]types.AttributeValue, error) {
-	entity, err := attributevalue.MarshalMap(p.Entity)
+	entity, err := encodeEntity(p.Entity, p.tagKey)
 	if err != nil {
 		return expression2.Expression{}, nil, fmt.Errorf("failed to marshal entity to dynamodb map: %w", err)
 	}
@@ -224,6 +230,12 @@ func (p *PutWithCondition) WithGSIKeys(keys ...table.PrimaryKey) *PutWithConditi
 // WithDiscriminator is [Put.WithDiscriminator].
 func (p *PutWithCondition) WithDiscriminator(d *index.Discriminator) *PutWithCondition {
 	p.put.WithDiscriminator(d)
+	return p
+}
+
+// WithTagKey is [Put.WithTagKey].
+func (p *PutWithCondition) WithTagKey(tagKey string) *PutWithCondition {
+	p.put.WithTagKey(tagKey)
 	return p
 }
 

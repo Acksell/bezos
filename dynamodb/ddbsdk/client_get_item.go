@@ -47,6 +47,10 @@ type GetDef[T any] struct {
 	// returns [ErrOtherEntity] for an item that does not hold its value.
 	// Generated code sets it from the index definition.
 	Discriminator *index.Discriminator
+
+	// TagKey is the struct tag T is decoded with, such as "json". Empty
+	// means "dynamodbav". Generated code sets it from the index definition.
+	TagKey string
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -65,6 +69,13 @@ func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
 // value d declares. A nil d checks nothing. Returns a new GetDef.
 func (d GetDef[T]) WithDiscriminator(disc *index.Discriminator) GetDef[T] {
 	d.Discriminator = disc
+	return d
+}
+
+// WithTagKey decodes the item with the struct tag tagKey, such as "json",
+// instead of "dynamodbav". Returns a new GetDef.
+func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
+	d.TagKey = tagKey
 	return d
 }
 
@@ -99,7 +110,7 @@ func getTyped[T any](ctx context.Context, c *Client, def GetDef[T], consistent b
 	if err := checkDiscriminator(item, def.Discriminator); err != nil {
 		return nil, err
 	}
-	v, err := decodeItem[T](item)
+	v, err := decodeItem[T](item, def.TagKey)
 	if err != nil {
 		return nil, err
 	}

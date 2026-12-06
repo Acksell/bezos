@@ -123,6 +123,11 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	secondaryField := rv.FieldByName("Secondary")
 	discriminator, _ := rv.FieldByName("Discriminator").Interface().(*index.Discriminator)
 	allowAmbiguousKeys := rv.FieldByName("AllowAmbiguousKeys").Bool()
+	tagKey := rv.FieldByName("TagKey").String()
+	fieldTag := tagKey
+	if fieldTag == "" {
+		fieldTag = index.DefaultTagKey
+	}
 
 	tbl, ok := tableField.Interface().(table.TableDefinition)
 	if !ok {
@@ -159,12 +164,13 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	// Extract entity struct fields with dynamodbav tags.
+	// Extract entity struct fields with their tags (dynamodbav, or the
+	// index's TagKey).
 	var fields []fieldInfo
 	if entityType.Kind() == reflect.Struct {
 		for i := 0; i < entityType.NumField(); i++ {
 			f := entityType.Field(i)
-			tag := f.Tag.Get("dynamodbav")
+			tag := f.Tag.Get(fieldTag)
 			if tag == "" || tag == "-" {
 				continue
 			}
@@ -179,7 +185,7 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	if err := checkDiscriminatorField(discriminator, entityType); err != nil {
+	if err := checkDiscriminatorField(discriminator, entityType, fieldTag); err != nil {
 		return indexInfo{}, err
 	}
 
@@ -204,19 +210,21 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 
 		Discriminator:      discriminator,
 		AllowAmbiguousKeys: allowAmbiguousKeys,
+		TagKey:             tagKey,
+		FieldTag:           fieldTag,
 	}, nil
 }
 
 // checkDiscriminatorField checks that an entity field stored in the
 // discriminator attribute, if the entity has one, can hold its value. The
 // entity needs no such field: the SDK writes the value itself.
-func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) error {
+func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type, fieldTag string) error {
 	if d == nil || entityType.Kind() != reflect.Struct || len(d.Path()) != 1 {
 		return nil
 	}
 	for i := 0; i < entityType.NumField(); i++ {
 		f := entityType.Field(i)
-		tag := f.Tag.Get("dynamodbav")
+		tag := f.Tag.Get(fieldTag)
 		if commaIdx := strings.IndexByte(tag, ','); commaIdx != -1 {
 			tag = tag[:commaIdx]
 		}

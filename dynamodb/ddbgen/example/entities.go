@@ -67,3 +67,13 @@ type Comment struct {
 
 // IsValid implements ddbsdk.DynamoEntity.
 func (c *Comment) IsValid() error { return nil }
+
+// Bookmark uses json tags only. Its index sets TagKey: "json".
+type Bookmark struct {
+	UserID string `json:"userID"`
+	URL    string `json:"url"`
+	Title  string `json:"title,omitempty"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (b *Bookmark) IsValid() error { return nil }

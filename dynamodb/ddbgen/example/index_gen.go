@@ -1029,6 +1029,145 @@ func (q CommentByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[Co
 }
 
 // =============================================================================
+// Bookmark Index Wrapper
+// =============================================================================
+
+// BookmarkIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type BookmarkIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Bookmark]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *BookmarkIndexUtil) Definition() *index.PrimaryIndex[Bookmark] {
+	idx.o.Do(func() { idx.pi = indices.Get[Bookmark]() })
+	return idx.pi
+}
+
+// BookmarkIndex is the typed wrapper for Bookmark operations.
+var BookmarkIndex BookmarkIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *BookmarkIndexUtil) PrimaryKey(userID string, url string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "USER#" + userID,
+			SortKey:      "URL#" + url,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Bookmark entity.
+func (idx *BookmarkIndexUtil) PrimaryKeyFrom(e *Bookmark) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "USER#" + e.UserID,
+			SortKey:      "URL#" + e.URL,
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+func (idx *BookmarkIndexUtil) UnsafePut(e *Bookmark) *ddbsdk.Put {
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithTagKey(idx.Definition().TagKey)
+}
+
+// Get describes the lookup of one Bookmark by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *BookmarkIndexUtil) Get(userID string, url string) ddbsdk.GetDef[Bookmark] {
+	return ddbsdk.NewGet[Bookmark](idx.Definition().Table, idx.PrimaryKey(userID, url)).
+		WithTagKey(idx.Definition().TagKey)
+}
+
+// Delete creates a Delete operation.
+func (idx *BookmarkIndexUtil) Delete(userID string, url string) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(userID, url))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *BookmarkIndexUtil) UnsafeUpdate(userID string, url string) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(userID, url))
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *BookmarkIndexUtil) EnsureExists(userID string, url string) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(userID, url),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// BookmarkPrimaryQuery is a query builder for the primary index.
+type BookmarkPrimaryQuery struct {
+	idx *BookmarkIndexUtil
+	qd  ddbsdk.QueryDef[Bookmark]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q BookmarkPrimaryQuery) Build() ddbsdk.QueryDef[Bookmark] { return q.qd }
+
+// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
+func (q BookmarkPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Bookmark] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
+
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query is limited to the sort keys of Bookmark, so that other
+// entities stored in the same partition are not returned.
+func (idx *BookmarkIndexUtil) Partition(userID string) BookmarkPrimaryQuery {
+	return BookmarkPrimaryQuery{
+		idx: idx,
+		qd: ddbsdk.QueryPartitionOf[Bookmark](idx.Definition().Table, "USER#"+userID).
+			WithSKCondition(ddbsdk.BeginsWith("URL#")).
+			WithTagKey(idx.Definition().TagKey),
+	}
+}
+
+// UrlEquals adds a sort key equals condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlEquals(url string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.Equals("URL#" + url))
+}
+
+// UrlBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlBeginsWith(prefix string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith("URL#" + prefix))
+}
+
+// UrlBetween adds a sort key between condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlBetween(urlStart string, urlEnd string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.Between("URL#"+urlStart, "URL#"+urlEnd))
+}
+
+// UrlGreaterThan adds a sort key > condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlGreaterThan(url string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan("URL#" + url))
+}
+
+// UrlGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlGreaterThanOrEqual(url string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("URL#" + url))
+}
+
+// UrlLessThan adds a sort key < condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlLessThan(url string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan("URL#" + url))
+}
+
+// UrlLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+func (q BookmarkPrimaryQuery) UrlLessThanOrEqual(url string) ddbsdk.QueryDef[Bookmark] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("URL#" + url))
+}
+
+// =============================================================================
 // User Index Wrapper
 // =============================================================================
 
