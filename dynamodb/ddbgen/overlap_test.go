@@ -121,14 +121,17 @@ func TestCheckKeyOverlaps(t *testing.T) {
 			},
 		},
 		{
-			name: "one discriminator covers only its own entity",
+			// Note's items could hold type = order: only a discriminator of
+			// its own makes its puts write a value of their own.
+			name: "one discriminator is not enough",
 			infos: []indexInfo{
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", nil, false),
 			},
-			wantErr:  []string{"the typed reads of Note cannot tell"},
-			notInErr: []string{"reads of Order"},
-			wantWarn: []string{"a query of a Order partition"},
+			wantErr: []string{
+				"the typed reads of Order and Note cannot tell",
+				`Order has a discriminator on "type", but Note declares none`,
+			},
 		},
 		{
 			name: "the other entity acknowledges",
@@ -136,7 +139,8 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", nil, true),
 			},
-			wantWarn: []string{"a query of a Order partition"},
+			wantErr:  []string{"the typed reads of Order cannot tell", "but Note declares none"},
+			notInErr: []string{"reads of Order and Note"},
 		},
 		{
 			name: "both acknowledge",
@@ -189,6 +193,14 @@ func TestCheckKeyOverlaps(t *testing.T) {
 			infos: []indexInfo{
 				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", order, false),
 				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", nil, false),
+			},
+			wantErr: []string{`which can include items of Summary (TENANT#{id} / ORDER#SUMMARY); its typed reads cannot tell those items apart (Order has a discriminator on "type", but Summary declares none`},
+		},
+		{
+			name: "a shared sort key prefix and two discriminators",
+			infos: []indexInfo{
+				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", order, false),
+				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", &index.Discriminator{Attribute: "type", Equals: "summary"}, false),
 			},
 			wantWarn: []string{`a query of a Order partition reads the sort keys that begin with "ORDER#", which can include items of Summary`},
 		},
