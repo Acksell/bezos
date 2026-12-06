@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
 )
 
@@ -37,6 +38,26 @@ func main() {
 		panic(fmt.Sprintf("failed to update item: %v", err))
 	}
 
+	// lookup - the generated Get knows the entity, so the result is a *User
+	found, err := db.Get(ctx, UserIndex.Get(user.UserID))
+	if err != nil {
+		panic(fmt.Sprintf("failed to get item: %v", err))
+	}
+	if found != nil {
+		fmt.Println(found.Name)
+	}
+
+	// query - using generated GSI builder, the items are users
+	users, err := db.NewQuery(
+		UserIndexGSI1.Partition("admin@example.com").IdEquals(user.UserID),
+	).Descending().PageSize(20).QueryAll(ctx)
+	if err != nil {
+		panic(fmt.Sprintf("failed to query: %v", err))
+	}
+	for _, u := range users.Items {
+		fmt.Println(u.Email)
+	}
+
 	// Delete the user
 	deleteOp := UserIndex.Delete(user.UserID)
 	if err := db.DeleteItem(ctx, deleteOp); err != nil {
@@ -54,14 +75,9 @@ func main() {
 		panic(fmt.Sprintf("failed to commit transaction: %v", err))
 	}
 
-	// query - using generated GSI builder
+	// query - using primary index builder, the items are orders
 	_ = db.NewQuery(
-		UserIndexGSI1.QueryPartition("admin@example.com").IdEquals(user.UserID),
-	).Descending().PageSize(20)
-
-	// query - using primary index builder
-	_ = db.NewQuery(
-		OrderIndex.QueryPartition("tenant-123").OrderIDBeginsWith("2024"),
+		OrderIndex.Partition("tenant-123").OrderIDBeginsWith("2024"),
 	).Descending()
 
 	batch := db.NewWriteBatch()
@@ -71,6 +87,6 @@ func main() {
 		UserIndex.Delete(user.UserID))
 
 	_, _ = db.NewQuery(
-		RandomEntityIndex.QueryPartition(),
+		RandomEntityIndex.Partition(),
 	).Descending().Next(ctx)
 }
