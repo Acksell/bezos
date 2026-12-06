@@ -27,7 +27,10 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 	return NewWriteBatch(c.awsddb, opts...)
 }
 
-// NewQuery creates a new querier.
+// NewQuery creates a querier that reads with strong consistency. For a
+// query on a global secondary index, or any other eventually consistent
+// query, use EventuallyConsistent().NewQuery instead, see
+// [Client.EventuallyConsistent].
 //
 // Configure with method chaining: Descending(), PageSize(n), Filter(...).
 //
@@ -40,10 +43,6 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 // and a query built by hand with [PartitionQuery] returns raw items.
 //
 // See [QueryBuilder] for how to build queries.
-//
-// The query reads with strong consistency. A query on a global secondary
-// index cannot, so NewQuery does not take one: use
-// db.EventuallyConsistent().NewQuery, see [Client.EventuallyConsistent].
 func (c *Client) NewQuery[T any](qb QueryBuilder[T]) *Querier[T] {
 	return NewQuerier(c.awsddb, qb)
 }

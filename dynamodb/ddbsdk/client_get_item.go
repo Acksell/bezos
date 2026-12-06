@@ -176,10 +176,10 @@ func trimItem(item Item, attrs []string, t table.TableDefinition) Item {
 // Get retrieves a single item with a strongly consistent read and decodes it
 // into T. It returns nil if the item does not exist.
 func (c *Client) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
-	return getTyped(ctx, c, def, true)
+	return c.getTyped(ctx, def, true)
 }
 
-func getTyped[T any](ctx context.Context, c *Client, def GetDef[T], consistent bool) (*T, error) {
+func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent bool) (*T, error) {
 	req, err := def.Request()
 	if err != nil {
 		return nil, err
@@ -231,8 +231,8 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 	return res.Item, nil
 }
 
-// GetItemsTx retrieves multiple items transactionally using TransactGetItems.
-// All items are read as of one moment - either all succeed or all fail. The
+// GetItemsTx reads several items in one transaction, as of one moment:
+// either all reads succeed or all fail. The
 // result has one entry per lookup, in the same order; the entry of an item
 // that does not exist is nil.
 // Maximum 100 items per transaction (DynamoDB limit).
@@ -277,18 +277,16 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, err
 	return extractItemsFromResponses(res.Responses), nil
 }
 
-// GetItemsBatch retrieves multiple items using BatchGetItem, with strongly
-// consistent reads. Items that do not exist are left out of the result, and
-// the order of the result is not the order of the lookups.
-// Maximum 100 items per batch (DynamoDB limit).
+// GetItemsBatch reads several items at once, with strongly consistent reads.
+// Items that do not exist are left out of the result, and the result is not
+// in the order of the lookups. At most 100 lookups (DynamoDB limit).
 //
-// The batch is not isolated as a whole: each item is read on its own. Use
+// Each item is read on its own, not as of one moment: use
 // [Client.GetItemsTx] when the items must be consistent with each other.
 //
-// One batch has one consistency. DynamoDB could read each table of a batch
-// its own way, but the SDK does not offer that: a caller who wants some
-// tables read strongly and others eventually makes two calls. This is a
-// deliberate choice, not a limitation of DynamoDB.
+// Mixing strongly and eventually consistent lookups in one batch is
+// deliberately not supported: make another call with
+// EventuallyConsistent().GetItemsBatch for those.
 //
 // Lookups of one table with different projections are sent as the union of
 // them; use [GetDef.From] to get each item as its lookup asked for it.
