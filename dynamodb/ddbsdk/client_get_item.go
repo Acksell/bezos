@@ -45,8 +45,6 @@ type GetDef[T any] struct {
 	// TagKey is the struct tag T is decoded with, such as "json". Empty
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
-
-	fixed []fixedAttribute
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -58,17 +56,6 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 // retrieved keep their zero value. Returns a new GetDef.
 func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
 	d.Projection = attrs
-	return d
-}
-
-// WithFixedAttribute makes [Client.Get] return [ErrAttributeMismatch] when
-// the item found does not hold value at path, such as an item of another
-// entity that has the same key. Path names a top-level attribute, or a
-// nested one with dots, such as "meta.type". Returns a new GetDef.
-//
-// Generated code calls it for an index with a discriminator.
-func (d GetDef[T]) WithFixedAttribute(path string, value any) GetDef[T] {
-	d.fixed = append(d.fixed[:len(d.fixed):len(d.fixed)], fixedAttribute{path: path, value: value})
 	return d
 }
 
@@ -93,17 +80,8 @@ func (c *Client) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
 
 func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent bool) (*T, error) {
 	req := def.Request()
-	if len(req.Projection) > 0 {
-		// The check needs the fixed attributes, whatever the caller projects.
-		for _, f := range def.fixed {
-			req.Projection = append(req.Projection[:len(req.Projection):len(req.Projection)], f.path)
-		}
-	}
 	item, err := c.getItem(ctx, req, consistent)
 	if err != nil || item == nil {
-		return nil, err
-	}
-	if err := checkFixed(item, def.fixed); err != nil {
 		return nil, err
 	}
 	v, err := decodeItem[T](item, def.TagKey)

@@ -142,18 +142,11 @@ func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 
 // WithFilter adds a filter to the query, ANDed with the filter it already
 // has. See [QueryDef.Filter]. Returns a new QueryDef.
+//
+// For an index with a discriminator, generated code adds a filter on it.
 func (qd QueryDef[T]) WithFilter(c expression2.ConditionBuilder) QueryDef[T] {
 	qd.Filter = andCondition(qd.Filter, c)
 	return qd
-}
-
-// WithFixedAttribute limits the query to the items that hold value at path,
-// with a filter: see [QueryDef.Filter]. Path names a top-level attribute, or
-// a nested one with dots, such as "meta.type". Returns a new QueryDef.
-//
-// Generated code calls it for an index with a discriminator.
-func (qd QueryDef[T]) WithFixedAttribute(path string, value any) QueryDef[T] {
-	return qd.WithFilter(fixedAttribute{path: path, value: value}.condition())
 }
 
 // GSIQueryDef is a query on a global secondary index. It is a [QueryDef]
@@ -176,13 +169,6 @@ func (g GSIQueryDef[T]) WithSKCondition(sk SortKeyCondition) GSIQueryDef[T] {
 // WithFilter is [QueryDef.WithFilter]. Returns a new GSIQueryDef.
 func (g GSIQueryDef[T]) WithFilter(c expression2.ConditionBuilder) GSIQueryDef[T] {
 	g.qd = g.qd.WithFilter(c)
-	return g
-}
-
-// WithFixedAttribute is [QueryDef.WithFixedAttribute]. Returns a new
-// GSIQueryDef.
-func (g GSIQueryDef[T]) WithFixedAttribute(path string, value any) GSIQueryDef[T] {
-	g.qd = g.qd.WithFixedAttribute(path, value)
 	return g
 }
 

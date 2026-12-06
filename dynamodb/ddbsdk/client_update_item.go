@@ -11,26 +11,24 @@ import (
 
 // UpdateItem applies the update u to one item. An [UnsafeUpdate] of an item
 // that does not exist fails with [ErrItemNotFound], unless it is made with
-// [UnsafeUpdate.WithAllowItemCreation], and an update of an item that does
-// not hold a fixed attribute fails with [ErrAttributeMismatch]. In a
-// transaction, either failure is reported as a failed condition.
+// [UnsafeUpdate.WithAllowItemCreation]. In a transaction, a missing item is
+// reported as a failed condition.
 func (c *Client) UpdateItem(ctx context.Context, u UpdateItemAction) error {
 	update, err := u.ToUpdateItem()
 	if err != nil {
 		return fmt.Errorf("failed to convert update to update item: %w", err)
 	}
 	uu, explains := u.(*UnsafeUpdate)
+	explains = explains && !uu.allowCreation
 	if explains && update.ReturnValuesOnConditionCheckFailure == "" {
-		// Tells a missing item apart from a failed condition.
+		// Tells a missing item apart from a failed condition of the caller's.
 		update.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailureAllOld
 	}
 	_, err = c.awsddb.UpdateItem(ctx, update)
 	if err != nil {
 		var failed *types.ConditionalCheckFailedException
-		if explains && errors.As(err, &failed) {
-			if cause := uu.conditionFailure(failed.Item); cause != nil {
-				return fmt.Errorf("failed to update item: %w (%w)", cause, err)
-			}
+		if explains && errors.As(err, &failed) && failed.Item == nil {
+			return fmt.Errorf("failed to update item: %w (%w)", ErrItemNotFound, err)
 		}
 		return fmt.Errorf("failed to update item: %w", err)
 	}
