@@ -1116,8 +1116,8 @@ type BookmarkPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q BookmarkPrimaryQuery) Build() ddbsdk.QueryDef[Bookmark] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q BookmarkPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Bookmark] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q BookmarkPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Bookmark] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
 
