@@ -588,3 +588,24 @@ func TestGetter_GetItemsTx_WithDifferentProjections(t *testing.T) {
 		}
 	}
 }
+
+func TestGetter_NilLookup(t *testing.T) {
+	db := NewMemoryClient(getterTestTable)
+	ctx := context.Background()
+
+	if _, err := db.GetItem(ctx, nil); err == nil {
+		t.Error("GetItem: expected an error for a nil lookup")
+	}
+	if _, err := db.EventuallyConsistent().GetItem(ctx, nil); err == nil {
+		t.Error("EventuallyConsistent().GetItem: expected an error for a nil lookup")
+	}
+	if _, err := db.GetItemsTx(ctx, nil); err == nil {
+		t.Error("GetItemsTx: expected an error for a nil lookup")
+	}
+	if _, err := db.GetItemsBatch(ctx, nil); err == nil {
+		t.Error("GetItemsBatch: expected an error for a nil lookup")
+	}
+	if _, err := db.EventuallyConsistent().GetItemsBatch(ctx, nil); err == nil {
+		t.Error("EventuallyConsistent().GetItemsBatch: expected an error for a nil lookup")
+	}
+}
