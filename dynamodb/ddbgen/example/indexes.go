@@ -119,7 +119,7 @@ var SingleTable = table.TableDefinition{
 	Name: "single-table",
 	KeyDefinitions: table.PrimaryKeyDefinition{
 		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindB},
 	},
 	GSIs: []table.GSIDefinition{
 		{

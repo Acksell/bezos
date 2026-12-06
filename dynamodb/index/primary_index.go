@@ -32,11 +32,12 @@ type PrimaryIndex[E any] struct {
 	// keys can look the same. See [Discriminator].
 	Discriminator *Discriminator
 
-	// AllowAmbiguousKeys acknowledges that the keys of this entity can
-	// coincide with the keys of another entity in the same table or index,
-	// and that nothing tells them apart. The code generator fails on such
-	// an overlap unless every entity in it either has a [Discriminator] or
-	// sets this.
+	// AllowAmbiguousKeys acknowledges that the typed reads of this entity
+	// can come across the items of another entity in the same table or
+	// index, and that nothing tells them apart: their keys can coincide, or
+	// a query of one of this entity's partitions reads sort keys the other
+	// entity's items can have. The code generator fails on that unless the
+	// entity has a [Discriminator] or sets this.
 	//
 	// With it, typed reads of this entity decode whatever item they find:
 	// a query of a partition may return another entity's items as this

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -51,16 +50,12 @@ type GetDef[T any] struct {
 	// item. [GetDef.Projection] sets it from the struct projected onto.
 	Attributes []string
 
-	// Discriminator, when set, is checked on the item found: [Client.Get]
-	// returns [ErrOtherEntity] for an item that does not hold its value.
-	// Generated code sets it from the index definition.
-	Discriminator *index.Discriminator
-
 	// TagKey is the struct tag T is decoded with, such as "json". Empty
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
 
-	err error
+	err   error
+	fixed []fixedAttribute
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -84,19 +79,23 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 func (d GetDef[T]) Projection[P any]() GetDef[P] {
 	attrs, err := projectionAttributes[T, P](d.TagKey)
 	return GetDef[P]{
-		Table:         d.Table,
-		Key:           d.Key,
-		Attributes:    withKeyAttributes(attrs, d.Table),
-		Discriminator: d.Discriminator,
-		TagKey:        d.TagKey,
-		err:           errors.Join(d.err, err),
+		Table:      d.Table,
+		Key:        d.Key,
+		Attributes: withKeyAttributes(attrs, d.Table),
+		TagKey:     d.TagKey,
+		fixed:      d.fixed,
+		err:        errors.Join(d.err, err),
 	}
 }
 
-// WithDiscriminator makes [Client.Get] check that the item found holds the
-// value d declares. A nil d checks nothing. Returns a new GetDef.
-func (d GetDef[T]) WithDiscriminator(disc *index.Discriminator) GetDef[T] {
-	d.Discriminator = disc
+// WithFixedAttribute makes [Client.Get] return [ErrAttributeMismatch] when
+// the item found does not hold value at path, such as an item of another
+// entity that has the same key. Path names a top-level attribute, or a
+// nested one with dots, such as "meta.type". Returns a new GetDef.
+//
+// Generated code calls it for an index with a discriminator.
+func (d GetDef[T]) WithFixedAttribute(path string, value any) GetDef[T] {
+	d.fixed = append(d.fixed[:len(d.fixed):len(d.fixed)], fixedAttribute{path: path, value: value})
 	return d
 }
 
@@ -108,15 +107,17 @@ func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
 }
 
 // Request returns the lookup as a raw [GetItemRequest], implementing
-// [Lookup]. A projected lookup also reads the discriminator, so that it can
-// be checked.
+// [Lookup]. A projected lookup also reads the fixed attributes, so that
+// they can be checked.
 func (d GetDef[T]) Request() (GetItemRequest, error) {
 	if d.err != nil {
 		return GetItemRequest{}, d.err
 	}
 	attrs := d.Attributes
-	if d.Discriminator != nil && len(attrs) > 0 {
-		attrs = appendUnique(append([]string(nil), attrs...), d.Discriminator.Attribute)
+	if len(attrs) > 0 {
+		for _, f := range d.fixed {
+			attrs = appendUnique(attrs[:len(attrs):len(attrs)], f.path)
+		}
 	}
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
 }
@@ -124,7 +125,8 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 // From finds the item of this lookup among the results of
 // [Client.GetItemsBatch] or [Client.GetItemsTx], by its key, and decodes it
 // into T. It returns nil if the item is not among them, and
-// [ErrOtherEntity] if it holds another entity's discriminator:
+// [ErrAttributeMismatch] if it does not hold a fixed attribute, such as the
+// item of another entity:
 //
 //	name := UserIndex.Get("a").Projection[UserName]()
 //	order := OrderIndex.Get("t1", "o1")
@@ -140,7 +142,7 @@ func (d GetDef[T]) From(items []Item) (*T, error) {
 		if item == nil || !hasKey(item, key) {
 			continue
 		}
-		if err := checkDiscriminator(item, d.Discriminator); err != nil {
+		if err := checkFixed(item, d.fixed); err != nil {
 			return nil, err
 		}
 		v, err := decodeItem[T](trimItem(item, d.Attributes, d.Table), d.TagKey)
@@ -188,7 +190,7 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 	if err != nil || item == nil {
 		return nil, err
 	}
-	if err := checkDiscriminator(item, def.Discriminator); err != nil {
+	if err := checkFixed(item, def.fixed); err != nil {
 		return nil, err
 	}
 	v, err := decodeItem[T](item, def.TagKey)
