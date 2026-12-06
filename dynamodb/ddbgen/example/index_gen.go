@@ -1157,8 +1157,9 @@ var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query is limited to the sort keys of Bookmark, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "URL#", as every Bookmark
+// item's does, so items of other entities stored in the same partition are not
+// returned.
 func (idx *BookmarkIndexUtil) Partition(userID string) BookmarkPrimaryQuery {
 	return BookmarkPrimaryQuery{
 		idx: idx,
