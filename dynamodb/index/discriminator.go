@@ -29,6 +29,10 @@ import (
 // the whole key and do not look at it. An update that creates an item writes
 // only what it sets: add the generated SetDiscriminator op to it.
 //
+// Items written before the discriminator was declared do not hold it, so the
+// generated queries skip them. Set it on those items first, for example with
+// an update of each that applies the generated SetDiscriminator op.
+//
 // A discriminator is only needed where the typed reads of an entity can come
 // across the items of another: their keys can coincide, or a query of a
 // partition reads sort keys the other's items can have. The code generator
