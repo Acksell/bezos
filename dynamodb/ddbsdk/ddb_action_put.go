@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -45,12 +44,15 @@ func (p *Put) WithGSIKeys(keys ...table.PrimaryKey) *Put {
 	return p
 }
 
-// WithDiscriminator writes the value d declares into the item: the put fills
-// in the attribute when the entity leaves it missing, NULL or empty, and
-// fails with [ErrDiscriminatorMismatch] when the entity holds another value.
-// A nil d writes nothing. Generated code sets it from the index definition.
-func (p *Put) WithDiscriminator(d *index.Discriminator) *Put {
-	p.discriminator = d
+// WithFixedAttribute writes value at path into the item. The put fills in
+// the attribute when the entity leaves it missing, NULL or an empty string,
+// and fails with [ErrAttributeMismatch] when the entity holds another value.
+// Path names a top-level attribute, or a nested one with dots, such as
+// "meta.type"; missing parent maps are created.
+//
+// Generated code calls it for an index with a discriminator.
+func (p *Put) WithFixedAttribute(path string, value any) *Put {
+	p.fixed = append(p.fixed, fixedAttribute{path: path, value: value})
 	return p
 }
 
@@ -78,7 +80,7 @@ func (p *Put) Build() (expression2.Expression, map[string]types.AttributeValue, 
 		}
 		entity[k] = v
 	}
-	if err := fillDiscriminator(entity, p.discriminator); err != nil {
+	if err := fillFixed(entity, p.fixed); err != nil {
 		return expression2.Expression{}, nil, err
 	}
 	if p.ttlExpiry != nil {
@@ -221,9 +223,9 @@ func (p *PutWithCondition) WithGSIKeys(keys ...table.PrimaryKey) *PutWithConditi
 	return p
 }
 
-// WithDiscriminator is [Put.WithDiscriminator].
-func (p *PutWithCondition) WithDiscriminator(d *index.Discriminator) *PutWithCondition {
-	p.put.WithDiscriminator(d)
+// WithFixedAttribute is [Put.WithFixedAttribute].
+func (p *PutWithCondition) WithFixedAttribute(path string, value any) *PutWithCondition {
+	p.put.WithFixedAttribute(path, value)
 	return p
 }
 

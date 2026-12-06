@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -47,16 +46,24 @@ func (u *UnsafeUpdate) RefreshTTL(expiry time.Time) *UnsafeUpdate {
 	return u
 }
 
-// WithDiscriminator writes the value d declares into the item, because an
-// update creates the item when it does not exist yet. The attribute is set
-// only where it is missing, and the update fails its condition on an item
-// that holds another value: an item of another entity. A nil d writes
-// nothing. Generated code sets it from the index definition.
+// WithAllowItemCreation lets the update create the item when it does not
+// exist. Without it, an update of a missing item fails with
+// [ErrItemNotFound].
+func (u *UnsafeUpdate) WithAllowItemCreation() *UnsafeUpdate {
+	u.allowCreation = true
+	return u
+}
+
+// WithFixedAttribute makes the update fail with [ErrAttributeMismatch] on an
+// item that does not hold value at path, such as an item of another entity
+// that has the same key. With [UnsafeUpdate.WithAllowItemCreation], the
+// update also writes value, so that an item it creates holds it; path must
+// then name a top-level attribute, since DynamoDB cannot update a nested
+// path below a missing map.
 //
-// A nested attribute such as "meta.type" can only be set when its parent
-// map exists: DynamoDB rejects an update of a path below a missing map.
-func (u *UnsafeUpdate) WithDiscriminator(d *index.Discriminator) *UnsafeUpdate {
-	u.discriminator = d
+// Generated code calls it for an index with a discriminator.
+func (u *UnsafeUpdate) WithFixedAttribute(path string, value any) *UnsafeUpdate {
+	u.fixed = append(u.fixed, fixedAttribute{path: path, value: value})
 	return u
 }
 
@@ -116,17 +123,11 @@ func (u *UnsafeUpdate) Build() (expression2.Expression, error) {
 			u.u = op.Apply(u.u)
 		}
 	}
-	up, cond := u.u, u.c
-	if d := u.discriminator; d != nil {
-		name := expression2.Name(d.Attribute)
-		up = up.Set(name, name.IfNotExists(expression2.Value(d.Equals)))
-		own := expression2.Or(name.AttributeNotExists(), discriminatorCondition(d))
-		if cond.IsSet() {
-			cond = cond.And(own)
-		} else {
-			cond = own
-		}
+	up, own, err := u.ownUpdate(u.u)
+	if err != nil {
+		return expression2.Expression{}, err
 	}
+	cond := andCondition(u.c, own)
 	b := expression2.NewBuilder()
 	if cond.IsSet() {
 		b = b.WithCondition(cond)
@@ -137,6 +138,50 @@ func (u *UnsafeUpdate) Build() (expression2.Expression, error) {
 		return expression2.Expression{}, fmt.Errorf("build: %w", err)
 	}
 	return e, nil
+}
+
+// ownUpdate adds what the update itself needs to up and returns its own
+// condition:
+//
+//   - by default, the item must exist and hold the fixed values;
+//   - with item creation, a missing item is created holding the fixed values,
+//     and an existing one must hold them.
+func (u *UnsafeUpdate) ownUpdate(up expression2.UpdateBuilder) (expression2.UpdateBuilder, expression2.ConditionBuilder, error) {
+	for _, f := range u.fixed {
+		names, err := f.names()
+		if err != nil {
+			return up, expression2.ConditionBuilder{}, err
+		}
+		if u.allowCreation && len(names) > 1 {
+			return up, expression2.ConditionBuilder{}, fmt.Errorf(
+				"fixed attribute %q: an update that may create the item can only write a top-level attribute", f.path)
+		}
+	}
+	exists := expression2.Name(u.Table.KeyDefinitions.PartitionKey.Name).AttributeExists()
+	if !u.allowCreation {
+		return up, andCondition(exists, allConditions(u.fixed)), nil
+	}
+	if len(u.fixed) == 0 {
+		return up, expression2.ConditionBuilder{}, nil
+	}
+	for _, f := range u.fixed {
+		up = up.Set(expression2.Name(f.path), expression2.Value(f.value))
+	}
+	missing := expression2.Name(u.Table.KeyDefinitions.PartitionKey.Name).AttributeNotExists()
+	return up, expression2.Or(missing, allConditions(u.fixed)), nil
+}
+
+// conditionFailure explains why the update's condition failed on item, the
+// item as it was (nil when it did not exist). It returns nil when the cause
+// is a condition of the caller's.
+func (u *UnsafeUpdate) conditionFailure(item Item) error {
+	if item == nil {
+		if u.allowCreation {
+			return nil
+		}
+		return ErrItemNotFound
+	}
+	return checkFixed(item, u.fixed)
 }
 
 func (u *UnsafeUpdate) ToUpdateItem() (*dynamodbv2.UpdateItemInput, error) {
