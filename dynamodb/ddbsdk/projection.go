@@ -1,9 +1,11 @@
 package ddbsdk
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/table"
@@ -104,46 +106,94 @@ func projectionAttributes[E, P any](tagKey string) ([]string, error) {
 
 // attributeFields lists the attributes a struct type is encoded into, the
 // way the AWS encoder does it: the tag's name, or the field's name when
-// untagged; "-" skipped; untagged embedded structs flattened.
+// untagged; "-" skipped; untagged embedded structs flattened. Where fields
+// share a name, the shallowest one wins, a tagged one breaking a tie; a tie
+// left after that leaves the name out.
 func attributeFields(t reflect.Type, tagKey string) ([]string, map[string]reflect.Type) {
 	if tagKey == "" {
 		tagKey = "dynamodbav"
 	}
-	var names []string
-	types := map[string]reflect.Type{}
-	var walk func(t reflect.Type)
-	walk = func(t reflect.Type) {
-		for i := 0; i < t.NumField(); i++ {
-			f := t.Field(i)
-			tag := f.Tag.Get(tagKey)
-			if tag == "-" {
+	type field struct {
+		name   string
+		typ    reflect.Type
+		index  []int
+		tagged bool
+	}
+	type embedded struct {
+		typ   reflect.Type
+		index []int
+	}
+	byName := map[string][]field{}
+	visited := map[reflect.Type]bool{}
+	level := []embedded{{typ: t}}
+	for len(level) > 0 {
+		var next []embedded
+		for _, e := range level {
+			if visited[e.typ] {
 				continue
 			}
-			name, _, _ := strings.Cut(tag, ",")
-			if f.Anonymous && name == "" {
-				ft := f.Type
-				if ft.Kind() == reflect.Pointer {
-					ft = ft.Elem()
-				}
-				if ft.Kind() == reflect.Struct {
-					walk(ft)
+			for i := 0; i < e.typ.NumField(); i++ {
+				f := e.typ.Field(i)
+				tag := f.Tag.Get(tagKey)
+				if tag == "-" {
 					continue
 				}
+				name, _, _ := strings.Cut(tag, ",")
+				index := append(append([]int(nil), e.index...), i)
+				if f.Anonymous && name == "" {
+					ft := f.Type
+					if ft.Kind() == reflect.Pointer {
+						ft = ft.Elem()
+					}
+					if ft.Kind() == reflect.Struct {
+						next = append(next, embedded{typ: ft, index: index})
+						continue
+					}
+				}
+				if !f.IsExported() {
+					continue
+				}
+				tagged := name != ""
+				if !tagged {
+					name = f.Name
+				}
+				byName[name] = append(byName[name], field{name: name, typ: f.Type, index: index, tagged: tagged})
 			}
-			if !f.IsExported() {
-				continue
-			}
-			if name == "" {
-				name = f.Name
-			}
-			if _, seen := types[name]; seen {
-				continue
-			}
-			names = append(names, name)
-			types[name] = f.Type
 		}
+		// A type embedded twice at one depth is walked twice, so that its
+		// fields tie; one embedded again deeper down is not walked again.
+		for _, e := range level {
+			visited[e.typ] = true
+		}
+		level = next
 	}
-	walk(t)
+
+	var winners []field
+	for _, fs := range byName {
+		slices.SortStableFunc(fs, func(a, b field) int {
+			if c := cmp.Compare(len(a.index), len(b.index)); c != 0 {
+				return c
+			}
+			switch {
+			case a.tagged && !b.tagged:
+				return -1
+			case !a.tagged && b.tagged:
+				return 1
+			}
+			return 0
+		})
+		if len(fs) > 1 && len(fs[0].index) == len(fs[1].index) && fs[0].tagged == fs[1].tagged {
+			continue
+		}
+		winners = append(winners, fs[0])
+	}
+	slices.SortFunc(winners, func(a, b field) int { return slices.Compare(a.index, b.index) })
+	names := make([]string, len(winners))
+	types := make(map[string]reflect.Type, len(winners))
+	for i, f := range winners {
+		names[i] = f.name
+		types[f.name] = f.typ
+	}
 	return names, types
 }
 
