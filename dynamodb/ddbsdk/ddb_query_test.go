@@ -336,7 +336,8 @@ func TestQuery_WithProjection(t *testing.T) {
 
 	// Query with projection - only get name field
 	qb := QueryPartition(queryTestTable, "user#1")
-	querier := db.NewQuery(qb).Projection("pk", "sk", "name")
+	qb.Attributes = []string{"pk", "sk", "name"}
+	querier := db.NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
 	if err != nil {

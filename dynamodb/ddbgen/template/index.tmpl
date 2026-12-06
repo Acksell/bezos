@@ -154,6 +154,12 @@ func (q {{$idx.Name}}PrimaryQuery) BuildEventual() ddbsdk.QueryDef[{{resultType 
 
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of {{resultType $idx}}; see ddbsdk.QueryDef.Projection.
+func (q {{$idx.Name}}PrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 {{- if entityCondition $idx.SortKey}}
 //
@@ -236,6 +242,12 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventual() ddbsdk.QueryDef[{{resul
 }
 
 var _ ddbsdk.EventualQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
+
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of {{resultType $idx}}; see ddbsdk.QueryDef.Projection.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
 
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
 {{- if entityCondition $gsi.SortKey}}
