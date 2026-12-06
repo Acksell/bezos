@@ -36,8 +36,9 @@ type PrimaryIndex[E any] struct {
 	// can come across the items of another entity in the same table or
 	// index, and that nothing tells them apart: their keys can coincide, or
 	// a query of one of this entity's partitions reads sort keys the other
-	// entity's items can have. The code generator fails on that unless the
-	// entity has a [Discriminator] or sets this.
+	// entity's items can have. The code generator fails on that unless both
+	// entities have a [Discriminator] on the same attribute, or the entity
+	// sets this.
 	//
 	// With it, typed reads of this entity decode whatever item they find:
 	// a query of a partition may return another entity's items as this

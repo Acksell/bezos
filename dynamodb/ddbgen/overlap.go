@@ -87,16 +87,20 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 				}
 				if coincide {
 					var unsafe []string
+					hint := ""
 					for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
 						x, other := pair[0], pair[1]
 						if !x.AllowOverlap && !distinguished(x, other) {
 							unsafe = append(unsafe, x.Entity)
+							if hint == "" {
+								hint = undistinguishedHint(x, other)
+							}
 						}
 					}
 					if len(unsafe) > 0 {
 						problems = append(problems, fmt.Sprintf(
-							"%s: the keys of %s and %s can coincide (%s and %s); the typed reads of %s cannot tell the items apart",
-							k, a.Entity, b.Entity, describeKey(a), describeKey(b), strings.Join(unsafe, " and ")))
+							"%s: the keys of %s and %s can coincide (%s and %s); the typed reads of %s cannot tell the items apart%s",
+							k, a.Entity, b.Entity, describeKey(a), describeKey(b), strings.Join(unsafe, " and "), hint))
 					}
 				}
 				for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
@@ -113,8 +117,8 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 					case !coincide:
 						// A coincidence is reported above.
 						problems = append(problems, fmt.Sprintf(
-							"%s: %s, %s; its typed reads cannot tell those items apart",
-							k, describeQuery(x), describeReach(other)))
+							"%s: %s, %s; its typed reads cannot tell those items apart%s",
+							k, describeQuery(x), describeReach(other), undistinguishedHint(x, other)))
 					}
 				}
 			}
@@ -127,7 +131,8 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"Fix each entity whose typed reads cannot tell the items apart, in one of these ways, best first:\n"+
 		"  1. Give its keys a beginning of their own, such as the sort keys \"ORDER#{id}\" and \"NOTE#{id}\":\n"+
 		"     its queries then read only its own items.\n"+
-		"  2. Declare a discriminator on its index, an attribute its items hold with a value of their own:\n"+
+		"  2. Declare a discriminator on its index and on the other entity's, the same attribute with a value of\n"+
+		"     their own each:\n"+
 		"       Discriminator: &index.Discriminator{Attribute: \"type\", Equals: \"order\"},\n"+
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
@@ -194,17 +199,31 @@ func queryText(vd *val.ValDef) (fixed string, exact bool) {
 }
 
 // distinguished reports whether the typed reads of x can tell its items
-// apart from those of other: x has a discriminator that other's items do
-// not hold. Two discriminators on different attributes do not count, since
-// nothing stops other's items from holding x's attribute.
+// apart from those of other: both declare a discriminator on the same
+// attribute, with different values. other's discriminator is what makes its
+// generated puts write a value of its own there; without it, nothing stops
+// other's items from holding x's value.
 func distinguished(x, other keyUser) bool {
-	if x.Discriminator == nil {
+	if x.Discriminator == nil || other.Discriminator == nil {
 		return false
 	}
-	if other.Discriminator == nil {
-		return true
-	}
 	return other.Discriminator.Attribute == x.Discriminator.Attribute && !x.Discriminator.Same(*other.Discriminator)
+}
+
+// undistinguishedHint says why the discriminator of x, if it has one, does
+// not tell its items apart from those of other.
+func undistinguishedHint(x, other keyUser) string {
+	switch {
+	case x.Discriminator == nil:
+		return ""
+	case other.Discriminator == nil:
+		return fmt.Sprintf(" (%s has a discriminator on %q, but %s declares none, so its items may hold any value there)",
+			x.Entity, x.Discriminator.Attribute, other.Entity)
+	case other.Discriminator.Attribute != x.Discriminator.Attribute:
+		return fmt.Sprintf(" (their discriminators are on different attributes, %q and %q)",
+			x.Discriminator.Attribute, other.Discriminator.Attribute)
+	}
+	return ""
 }
 
 func describeKey(u keyUser) string {
