@@ -46,6 +46,14 @@ func (u *UnsafeUpdate) RefreshTTL(expiry time.Time) *UnsafeUpdate {
 	return u
 }
 
+// WithAllowItemCreation lets the update create the item when it does not
+// exist. Without it, an update of a missing item fails: [Client.UpdateItem]
+// returns [ErrItemNotFound], and a transaction is canceled.
+func (u *UnsafeUpdate) WithAllowItemCreation() *UnsafeUpdate {
+	u.allowCreation = true
+	return u
+}
+
 func (u *UnsafeUpdate) WithCondition(c expression2.ConditionBuilder) *UnsafeUpdate {
 	if u.c.IsSet() {
 		u.c = u.c.And(c)
@@ -102,16 +110,26 @@ func (u *UnsafeUpdate) Build() (expression2.Expression, error) {
 			u.u = op.Apply(u.u)
 		}
 	}
+	up, cond := u.u, andCondition(u.c, u.ownCondition())
 	b := expression2.NewBuilder()
-	if u.c.IsSet() {
-		b = b.WithCondition(u.c)
+	if cond.IsSet() {
+		b = b.WithCondition(cond)
 	}
-	b = b.WithUpdate(u.u)
+	b = b.WithUpdate(up)
 	e, err := b.Build()
 	if err != nil {
 		return expression2.Expression{}, fmt.Errorf("build: %w", err)
 	}
 	return e, nil
+}
+
+// ownCondition is the condition the update itself needs: by default, the
+// item must exist. An update that may create the item needs none.
+func (u *UnsafeUpdate) ownCondition() expression2.ConditionBuilder {
+	if u.allowCreation {
+		return expression2.ConditionBuilder{}
+	}
+	return expression2.Name(u.Table.KeyDefinitions.PartitionKey.Name).AttributeExists()
 }
 
 func (u *UnsafeUpdate) ToUpdateItem() (*dynamodbv2.UpdateItemInput, error) {

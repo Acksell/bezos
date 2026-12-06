@@ -80,6 +80,7 @@ type UnsafeUpdate struct {
 
 	ttlExpiry          *time.Time
 	allowNonIdempotent bool
+	allowCreation      bool
 
 	u expression2.UpdateBuilder
 	c expression2.ConditionBuilder

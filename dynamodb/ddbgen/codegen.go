@@ -9,6 +9,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
 )
 
@@ -180,6 +181,10 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 		EntityType:   idx.EntityType,
 		PartitionKey: pkData,
 		IsVersioned:  idx.IsVersioned,
+
+		Discriminator:      idx.Discriminator,
+		DiscriminatorSet:   idx.DiscriminatorSet,
+		AllowAmbiguousKeys: idx.AllowAmbiguousKeys,
 	}
 
 	if idx.SortKey != nil && !idx.SortKey.IsZero() {
@@ -508,7 +513,6 @@ var tmplFuncs = template.FuncMap{
 	// the literal text every sort key of the entity starts with. It is empty
 	// when the sort key has neither, and then nothing tells the entity apart
 	// from others in the partition.
-	// TODO(ai-review): refuse another entity whose sort keys can begin with this prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109915
 	"entityCondition": func(kd *keyData) string {
 		switch {
 		case kd == nil:
@@ -520,17 +524,40 @@ var tmplFuncs = template.FuncMap{
 		}
 		return ""
 	},
+	// discriminatorValue is the value of d as a Go literal.
+	"discriminatorValue": discriminatorLiteral,
+	// discriminatorFilter is the filter of a query on d.
+	"discriminatorFilter": func(d *index.Discriminator) string {
+		return fmt.Sprintf("expression.Name(%q).Equal(expression.Value(%s))", d.Attribute, discriminatorLiteral(d))
+	},
+	// setDiscriminator is the statement setting the discriminator on the
+	// entity variable entity. The variable comes first in the statement,
+	// before the value.
+	"setDiscriminator": func(code, entity string) string {
+		return strings.Replace(code, discriminatorRoot, entity, 1)
+	},
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
-	"entityConditionDoc": func(kd *keyData, entity string) string {
+	"entityConditionDoc": func(kd *keyData, entity string, discriminated, ambiguous bool) string {
+		others := "so items of other entities stored in the same partition are not returned."
+		switch {
+		case discriminated:
+			others = "and its discriminator filters out the items of other entities among them."
+		case ambiguous:
+			others = "and returns the items of other entities among them too, as AllowAmbiguousKeys accepts."
+		}
 		var text string
 		switch {
-		case kd == nil:
+		case kd == nil && !discriminated:
 			return ""
+		case kd == nil:
+			text = fmt.Sprintf("The discriminator of %s filters out the items of other entities stored in the partition. Filtered items still consume read capacity.", entity)
 		case kd.IsConstant:
-			text = fmt.Sprintf("The query reads only the constant sort key of %s, so items of other entities stored in the same partition are not returned.", entity)
+			text = fmt.Sprintf("The query reads only the constant sort key of %s, %s", entity, others)
 		case kd.LiteralPrefix != "":
-			text = fmt.Sprintf("The query reads only sort keys that begin with %q, which every %s sort key does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+			text = fmt.Sprintf("The query reads only sort keys that begin with %q, which every %s sort key does, %s", kd.LiteralPrefix, entity, others)
+		case discriminated:
+			text = fmt.Sprintf("The query reads every item of the partition, since the sort key of %s does not begin with fixed text, and its discriminator filters out the items of other entities. Filtered items still consume read capacity.", entity)
 		default:
 			text = fmt.Sprintf("The query returns every item of the partition: the sort key of %s does not begin with fixed text that would tell its items apart from other entities stored there.", entity)
 		}
@@ -682,11 +709,17 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 		imports = append([]string{`"time"`}, imports...)
 	}
 
+	hasDiscriminators := false
+	for _, d := range idxDataList {
+		hasDiscriminators = hasDiscriminators || d.Discriminator != nil
+	}
+
 	tmplData := struct {
-		Package string
-		Imports []string
-		Indexes []indexData
-	}{packageName, imports, idxDataList}
+		Package           string
+		Imports           []string
+		Indexes           []indexData
+		HasDiscriminators bool
+	}{packageName, imports, idxDataList, hasDiscriminators}
 
 	tmpl, err := template.New("index.tmpl").Funcs(tmplFuncs).ParseFS(templates, "template/index.tmpl")
 	if err != nil {

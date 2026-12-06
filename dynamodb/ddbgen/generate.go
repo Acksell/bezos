@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
@@ -73,6 +75,14 @@ func Generate(opts GenerateOptions) error {
 		indexInfos = append(indexInfos, info)
 	}
 
+	warnings, err := checkKeyOverlaps(indexInfos)
+	for _, w := range warnings {
+		fmt.Fprint(os.Stderr, w)
+	}
+	if err != nil {
+		return err
+	}
+
 	// Generate code.
 	code, err := generateCode(opts.PackageName, indexInfos)
 	if err != nil {
@@ -101,6 +111,12 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	entityType := entry.EntityType
 	entityName := entityType.Name()
 
+	if v, ok := entry.Index.(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return indexInfo{}, err
+		}
+	}
+
 	// Extract PrimaryIndex fields via reflection.
 	rv := reflect.ValueOf(entry.Index)
 	if rv.Kind() == reflect.Ptr {
@@ -111,6 +127,8 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	pkField := rv.FieldByName("PartitionKey")
 	skField := rv.FieldByName("SortKey")
 	secondaryField := rv.FieldByName("Secondary")
+	discriminator, _ := rv.FieldByName("Discriminator").Interface().(*index.Discriminator)
+	allowAmbiguousKeys := rv.FieldByName("AllowAmbiguousKeys").Bool()
 
 	tbl, ok := tableField.Interface().(table.TableDefinition)
 	if !ok {
@@ -167,6 +185,11 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
+	discriminatorSet, err := discriminatorSetter(discriminator, entityType)
+	if err != nil {
+		return indexInfo{}, err
+	}
+
 	// Check if entity implements VersionedDynamoEntity.
 	isVersioned := false
 	zeroVal := reflect.New(entityType).Interface()
@@ -185,7 +208,230 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		GSIs:         gsis,
 		IsVersioned:  isVersioned,
 		Fields:       fields,
+
+		Discriminator:      discriminator,
+		DiscriminatorSet:   discriminatorSet,
+		AllowAmbiguousKeys: allowAmbiguousKeys,
 	}, nil
+}
+
+// discriminatorRoot stands for the entity variable in the code that
+// discriminatorSetter returns.
+const discriminatorRoot = "${entity}"
+
+// discriminatorSetter returns the Go statement that sets the field of the
+// entity stored in the discriminator attribute to its value, with
+// discriminatorRoot for the entity variable. The entity must have that
+// field. A nested attribute such as "meta.type" is followed through struct
+// fields, pointers to structs and, last, a map; nil ones on the way are
+// allocated by helpers in the generated file.
+func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (string, error) {
+	if d == nil {
+		return "", nil
+	}
+	var hops []attributeHop
+	t := entityType
+	for i, name := range d.Path() {
+		if i > 0 {
+			last := hops[len(hops)-1]
+			if last.mapKey {
+				return "", fmt.Errorf("discriminator %q: %s holds a map in %q, which can only hold the attribute itself, not a nested one",
+					d.Attribute, entityType.Name(), strings.Join(d.Path()[:i], "."))
+			}
+			t = last.typ
+			if t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+		}
+		if t.Kind() == reflect.Interface {
+			return "", fmt.Errorf("discriminator %q: %s holds %q in a field of type %s, which the generated code cannot set a nested attribute in",
+				d.Attribute, entityType.Name(), strings.Join(d.Path()[:i], "."), t)
+		}
+		next, ok := lookupAttribute(t, name)
+		if !ok {
+			example := ". "
+			if len(d.Path()) == 1 {
+				goType := "string"
+				if d.IsNumber() {
+					goType = "int"
+				}
+				example = fmt.Sprintf(", such as\n  Type %s `dynamodbav:\"%s\"`\n", goType, name)
+			}
+			return "", fmt.Errorf("%s has no field stored in %q, the attribute of its discriminator: add one%s"+
+				"The generated puts set it, so the entity always carries the value it is stored with",
+				entityType.Name(), strings.Join(d.Path()[:i+1], "."), example)
+		}
+		hops = append(hops, next...)
+	}
+
+	expr := discriminatorRoot
+	for i, h := range hops {
+		if i == len(hops)-1 {
+			break
+		}
+		if h.mapKey {
+			continue // only the last hop can be a map key
+		}
+		sel := expr + "." + h.name
+		switch {
+		case h.typ.Kind() == reflect.Pointer && h.typ.Elem().Kind() == reflect.Struct:
+			expr = "ddbgenAlloc(&" + sel + ")"
+		case h.typ.Kind() == reflect.Map:
+			expr = "ddbgenMap(&" + sel + ")"
+		case h.typ.Kind() == reflect.Struct:
+			expr = sel
+		default:
+			return "", fmt.Errorf("discriminator %q: the field %s of %s is of type %s, which the generated code cannot set a nested attribute in",
+				d.Attribute, h.name, entityType.Name(), h.typ)
+		}
+	}
+
+	last := hops[len(hops)-1]
+	target := expr + "." + last.name
+	if last.mapKey {
+		target = expr + "[" + strconv.Quote(last.name) + "]"
+	}
+	t = last.typ
+	isPointer := t.Kind() == reflect.Pointer
+	if isPointer {
+		t = t.Elem()
+	}
+	k := t.Kind()
+	isString := k == reflect.String
+	isInt := k >= reflect.Int && k <= reflect.Uint64
+	if k != reflect.Interface && (d.IsNumber() && !isInt || !d.IsNumber() && !isString) {
+		return "", fmt.Errorf("discriminator %q = %v cannot be stored in the field of %s, of type %s",
+			d.Attribute, d.Equals, entityType.Name(), last.typ)
+	}
+	if isInt {
+		if err := fitsInteger(d, t); err != nil {
+			return "", fmt.Errorf("discriminator %q: %w", d.Attribute, err)
+		}
+	}
+	// An integer field takes the untyped constant, whatever its named type;
+	// an interface field needs a type for a number beyond int64.
+	value := discriminatorLiteral(d)
+	if isInt {
+		value = d.Text()
+	}
+	if isInt && last.asString {
+		return "", fmt.Errorf("discriminator %q: the field %s of %s is tagged \",string\", so it is stored as a string and the generated queries, which compare a number, would not find it",
+			d.Attribute, last.name, entityType.Name())
+	}
+	if isPointer {
+		if last.mapKey {
+			return "", fmt.Errorf("discriminator %q: %s holds it in a map of pointers, which the generated code does not set",
+				d.Attribute, entityType.Name())
+		}
+		return "ddbgenSet(&" + target + ", " + value + ")", nil
+	}
+	return target + " = " + value, nil
+}
+
+// discriminatorLiteral returns the value of d as a Go literal. A number
+// beyond int64 gets the type uint64, which an untyped constant would not.
+func discriminatorLiteral(d *index.Discriminator) string {
+	if !d.IsNumber() {
+		return strconv.Quote(d.Text())
+	}
+	if _, err := strconv.ParseInt(d.Text(), 10, 64); err != nil {
+		return "uint64(" + d.Text() + ")"
+	}
+	return d.Text()
+}
+
+// fitsInteger reports an error when the number of d does not fit the
+// integer type t.
+func fitsInteger(d *index.Discriminator, t reflect.Type) error {
+	v := reflect.New(t).Elem()
+	if v.CanInt() {
+		n, err := strconv.ParseInt(d.Text(), 10, 64)
+		if err != nil || v.OverflowInt(n) {
+			return fmt.Errorf("%s does not fit the field's type %s", d.Text(), t)
+		}
+		return nil
+	}
+	n, err := strconv.ParseUint(d.Text(), 10, 64)
+	if err != nil || v.OverflowUint(n) {
+		return fmt.Errorf("%s does not fit the field's type %s", d.Text(), t)
+	}
+	return nil
+}
+
+// An attributeHop is one step from a Go value to an attribute stored in it:
+// a struct field, or the key of a map.
+type attributeHop struct {
+	name     string // the Go field name, or the map key
+	mapKey   bool
+	typ      reflect.Type // the type of the field, or of the map's values
+	asString bool         // the field is tagged ",string"
+}
+
+// lookupAttribute returns the steps from a value of type t to the attribute
+// name stored in it, the way the AWS SDK's attributevalue package names
+// fields: by the dynamodbav tag, else by the field name, with untagged
+// embedded structs flattened into their parent. A field of the struct itself
+// wins over one of an embedded struct, as it does for the encoder.
+func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
+	return lookupAttributeIn(t, name, map[reflect.Type]bool{})
+}
+
+func lookupAttributeIn(t reflect.Type, name string, visited map[reflect.Type]bool) ([]attributeHop, bool) {
+	switch t.Kind() {
+	case reflect.Map:
+		if t.Key().Kind() == reflect.String {
+			return []attributeHop{{name: name, mapKey: true, typ: t.Elem()}}, true
+		}
+		return nil, false
+	case reflect.Struct:
+	default:
+		return nil, false
+	}
+	if visited[t] {
+		return nil, false
+	}
+	visited[t] = true
+	var embedded []reflect.StructField
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		tag, opts, _ := strings.Cut(f.Tag.Get("dynamodbav"), ",")
+		if tag == "-" {
+			continue
+		}
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Anonymous && tag == "" && ft.Kind() == reflect.Struct {
+			embedded = append(embedded, f)
+			continue
+		}
+		if !f.IsExported() {
+			continue
+		}
+		fieldName := tag
+		if fieldName == "" {
+			fieldName = f.Name
+		}
+		if fieldName == name {
+			options := strings.Split(opts, ",")
+			return []attributeHop{{
+				name:     f.Name,
+				typ:      f.Type,
+				asString: slices.Contains(options, "string"),
+			}}, true
+		}
+	}
+	for _, f := range embedded {
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if rest, ok := lookupAttributeIn(ft, name, visited); ok {
+			return append([]attributeHop{{name: f.Name, typ: f.Type}}, rest...), true
+		}
+	}
+	return nil, false
 }
 
 // reflectTypeString returns a string representation of a reflect.Type.

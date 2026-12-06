@@ -55,7 +55,8 @@ func (d GetDef[T]) Request() GetItemRequest {
 //
 // Options: [WithEventualConsistency]
 func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOption) (*T, error) {
-	item, err := c.GetItem(ctx, def.Request(), opts...)
+	req := def.Request()
+	item, err := c.GetItem(ctx, req, opts...)
 	if err != nil || item == nil {
 		return nil, err
 	}

@@ -156,3 +156,73 @@ var _ = indices.Add(index.PrimaryIndex[RandomEntity]{
 		},
 	},
 })
+
+// FeedTable holds posts and comments under nothing but their ID, as many
+// single-table designs do. Their keys can coincide, so each entity declares
+// a discriminator: an attribute whose value tells its items apart. The
+// generated puts set it, and the generated queries filter on it.
+var FeedTable = table.TableDefinition{
+	Name: "feed",
+	KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+	},
+	GSIs: []table.GSIDefinition{
+		{
+			Name: "ByAuthor",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			},
+		},
+	},
+}
+
+var _ = indices.Add(index.PrimaryIndex[Post]{
+	Table:        FeedTable,
+	PartitionKey: val.Fmt("{id}"),
+	Secondary: []index.SecondaryIndex{
+		{
+			GSI:       FeedTable.GSIs[0],
+			Partition: val.Fmt("AUTHOR#{author}"),
+			Sort:      val.Fmt("{id}").Ptr(),
+		},
+	},
+	Discriminator: &index.Discriminator{Attribute: "type", Equals: "post"},
+})
+
+var _ = indices.Add(index.PrimaryIndex[Comment]{
+	Table:        FeedTable,
+	PartitionKey: val.Fmt("{id}"),
+	Secondary: []index.SecondaryIndex{
+		{
+			GSI:       FeedTable.GSIs[0],
+			Partition: val.Fmt("AUTHOR#{author}"),
+			Sort:      val.Fmt("{id}").Ptr(),
+		},
+	},
+	Discriminator: &index.Discriminator{Attribute: "type", Equals: "comment"},
+})
+
+// NotesTable holds entities whose discriminator is a nested attribute, in a
+// struct behind a pointer and in a map.
+var NotesTable = table.TableDefinition{
+	Name: "notes",
+	KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	},
+}
+
+var _ = indices.Add(index.PrimaryIndex[Archived]{
+	Table:         NotesTable,
+	PartitionKey:  val.Fmt("{owner}"),
+	SortKey:       val.Fmt("ARCHIVED#{id}").Ptr(),
+	Discriminator: &index.Discriminator{Attribute: "meta.kind", Equals: "archived"},
+})
+
+var _ = indices.Add(index.PrimaryIndex[Tagged]{
+	Table:         NotesTable,
+	PartitionKey:  val.Fmt("{owner}"),
+	SortKey:       val.Fmt("TAGGED#{id}").Ptr(),
+	Discriminator: &index.Discriminator{Attribute: "labels.kind", Equals: "tagged"},
+})

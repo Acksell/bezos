@@ -44,3 +44,54 @@ type Message struct {
 func (m *Message) IsValid() error {
 	return nil
 }
+
+// Post is stored in the feed table next to comments. Its Type field holds
+// the discriminator, which the generated puts set.
+type Post struct {
+	ID     string `dynamodbav:"id"`
+	Type   string `dynamodbav:"type"`
+	Author string `dynamodbav:"author"`
+	Title  string `dynamodbav:"title"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (p *Post) IsValid() error { return nil }
+
+// Comment is stored in the feed table next to posts. Its Type field holds
+// the discriminator, which the generated puts set.
+type Comment struct {
+	ID     string `dynamodbav:"id"`
+	Type   string `dynamodbav:"type"`
+	Author string `dynamodbav:"author"`
+	Text   string `dynamodbav:"text"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (c *Comment) IsValid() error { return nil }
+
+// ArchiveMeta is the metadata of an archived note.
+type ArchiveMeta struct {
+	Kind   string `dynamodbav:"kind"`
+	Reason string `dynamodbav:"reason"`
+}
+
+// Archived keeps its discriminator in Meta.Kind; the generated puts
+// allocate Meta when it is nil.
+type Archived struct {
+	Owner string       `dynamodbav:"owner"`
+	ID    string       `dynamodbav:"id"`
+	Meta  *ArchiveMeta `dynamodbav:"meta"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (a *Archived) IsValid() error { return nil }
+
+// Tagged keeps its discriminator in the map Labels, under "kind".
+type Tagged struct {
+	Owner  string            `dynamodbav:"owner"`
+	ID     string            `dynamodbav:"id"`
+	Labels map[string]string `dynamodbav:"labels"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (t *Tagged) IsValid() error { return nil }

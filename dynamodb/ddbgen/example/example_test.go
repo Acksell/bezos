@@ -2,12 +2,15 @@ package example
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
 	"github.com/acksell/bezos/dynamodb/ddbsdk/ddbtest"
 	"github.com/acksell/bezos/dynamodb/table"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // stranger is some other entity that lives in the partition of a tenant's
@@ -160,6 +163,176 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
 	}
+}
+
+func seedFeed(t *testing.T) *ddbsdk.Client {
+	t.Helper()
+	db := ddbtest.NewMemoryClient(FeedTable)
+	batch := db.NewWriteBatch(ddbsdk.WithMaxRetries(1))
+	batch.AddAction(
+		PostIndex.UnsafePut(&Post{ID: "p1", Author: "ann", Title: "Hello"}),
+		PostIndex.UnsafePut(&Post{ID: "p2", Author: "ann", Title: "Again"}),
+		CommentIndex.UnsafePut(&Comment{ID: "c1", Author: "ann", Text: "Nice"}),
+		CommentIndex.UnsafePut(&Comment{ID: "c2", Author: "bob", Text: "Agreed"}),
+	)
+	if err := batch.ExecAll(context.Background()); err != nil {
+		t.Fatalf("seeding failed: %v", err)
+	}
+	return db
+}
+
+func TestPutWritesTheDiscriminator(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	post, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: FeedTable, Key: PostIndex.PrimaryKey("p1")})
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	if got := post["type"]; !isString(got, "post") {
+		t.Fatalf("stored post has type %#v, want \"post\"", got)
+	}
+
+	// The put sets the field on the entity passed in, too.
+	c := &Comment{ID: "c3"}
+	if err := db.PutItem(ctx, CommentIndex.UnsafePut(c)); err != nil {
+		t.Fatalf("put failed: %v", err)
+	}
+	if c.Type != "comment" {
+		t.Fatalf("Type = %q, want \"comment\"", c.Type)
+	}
+}
+
+func TestNestedDiscriminators(t *testing.T) {
+	db := ddbtest.NewMemoryClient(NotesTable)
+	ctx := context.Background()
+
+	// A nil pointer or map on the path is allocated; one that is set keeps
+	// its other fields.
+	puts := []*ddbsdk.Put{
+		ArchivedIndex.UnsafePut(&Archived{Owner: "o", ID: "a1"}),
+		ArchivedIndex.UnsafePut(&Archived{Owner: "o", ID: "a2", Meta: &ArchiveMeta{Reason: "old"}}),
+		TaggedIndex.UnsafePut(&Tagged{Owner: "o", ID: "t1"}),
+		TaggedIndex.UnsafePut(&Tagged{Owner: "o", ID: "t2", Labels: map[string]string{"color": "red"}}),
+	}
+	for _, p := range puts {
+		if err := db.PutItem(ctx, p); err != nil {
+			t.Fatalf("put failed: %v", err)
+		}
+	}
+
+	archived, err := db.NewQuery(ArchivedIndex.Partition("o")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(archived.Items) != 2 || archived.Items[0].Meta.Kind != "archived" ||
+		*archived.Items[1].Meta != (ArchiveMeta{Kind: "archived", Reason: "old"}) {
+		t.Fatalf("got %+v, want both archived notes with their kind", archived.Items)
+	}
+
+	tagged, err := db.NewQuery(TaggedIndex.Partition("o")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(tagged.Items) != 2 || tagged.Items[0].Labels["kind"] != "tagged" ||
+		tagged.Items[1].Labels["kind"] != "tagged" || tagged.Items[1].Labels["color"] != "red" {
+		t.Fatalf("got %+v, want both tagged notes with their kind", tagged.Items)
+	}
+
+	// The update op sets the nested attribute on an existing item.
+	err = db.UpdateItem(ctx, ArchivedIndex.UnsafeUpdate("o", "a1").AddOp(ddbsdk.RemoveFieldOp("meta.kind")))
+	if err != nil {
+		t.Fatalf("removing the kind failed: %v", err)
+	}
+	err = db.UpdateItem(ctx, ArchivedIndex.UnsafeUpdate("o", "a1").AddOp(ArchivedIndex.SetDiscriminator()))
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	item, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: NotesTable, Key: ArchivedIndex.PrimaryKey("o", "a1")})
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	meta, ok := item["meta"].(*types.AttributeValueMemberM)
+	if !ok || !isString(meta.Value["kind"], "archived") {
+		t.Fatalf("got meta %#v, want kind = archived", item["meta"])
+	}
+}
+
+func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	posts, err := db.NewQuery(PostIndexByAuthor.Partition("ann")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	var titles []string
+	for _, p := range posts.Items {
+		titles = append(titles, p.Title)
+	}
+	if len(titles) != 2 || titles[0] != "Hello" || titles[1] != "Again" {
+		t.Fatalf("got posts %q, want [Hello Again] and no comment", titles)
+	}
+
+	comments, err := db.NewQuery(CommentIndexByAuthor.Partition("ann")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(comments.Items) != 1 || comments.Items[0].Text != "Nice" {
+		t.Fatalf("got comments %+v, want only Nice", comments.Items)
+	}
+
+	// A filter of the caller's own applies on top of the discriminator.
+	again, err := db.NewQuery(PostIndexByAuthor.Partition("ann")).
+		Filter(expression.Name("title").Equal(expression.Value("Again"))).QueryAll(ctx)
+	if err != nil || len(again.Items) != 1 || again.Items[0].ID != "p2" {
+		t.Fatalf("filtered query: got %+v, %v, want only p2", again, err)
+	}
+
+	raw, err := db.NewQuery(ddbsdk.QueryPartition(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("raw query failed: %v", err)
+	}
+	if len(raw.Items) != 3 {
+		t.Fatalf("raw query returned %d items, want all 3 of ann", len(raw.Items))
+	}
+}
+
+func TestUpdatesThatCreateItems(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	// An update of a post that does not exist fails...
+	err := db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New")))
+	if !errors.Is(err, ddbsdk.ErrItemNotFound) {
+		t.Fatalf("update of a missing post: got %v, want ErrItemNotFound", err)
+	}
+
+	// ...unless it may create the item. The update writes only what it
+	// sets, so typed queries miss the item it creates...
+	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New")).WithAllowItemCreation())
+	if err != nil {
+		t.Fatalf("update with item creation failed: %v", err)
+	}
+	posts, err := db.NewQuery(PostIndex.Partition("p9")).QueryAll(ctx)
+	if err != nil || len(posts.Items) != 0 {
+		t.Fatalf("got %+v, %v, want no post", posts, err)
+	}
+
+	// ...until it sets the discriminator too.
+	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(PostIndex.SetDiscriminator()))
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	posts, err = db.NewQuery(PostIndex.Partition("p9")).QueryAll(ctx)
+	if err != nil || len(posts.Items) != 1 || posts.Items[0].Title != "New" || posts.Items[0].Type != "post" {
+		t.Fatalf("got %+v, %v, want the post", posts, err)
+	}
+}
+
+func isString(v types.AttributeValue, want string) bool {
+	s, ok := v.(*types.AttributeValueMemberS)
+	return ok && s.Value == want
 }
 
 func TestEntityWithABinaryConstantSortKey(t *testing.T) {

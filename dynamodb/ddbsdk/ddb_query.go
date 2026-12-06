@@ -66,6 +66,11 @@ type QueryDef[T any] struct {
 	IndexName *string
 	Partition any
 	SortKey   SortKeyCondition
+
+	// Filter, when set, drops the items it is false for. It is applied after
+	// the read: filtered items still consume read capacity, and a page can
+	// hold fewer items than the page size even when more follow.
+	Filter expression2.ConditionBuilder
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -105,6 +110,15 @@ func (qd QueryDef[T]) OnIndex(name string) QueryDef[T] {
 // WithSKCondition sets the sort key condition for the query. Returns a new QueryDef.
 func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 	qd.SortKey = sk
+	return qd
+}
+
+// WithFilter adds a filter to the query, ANDed with the filter it already
+// has. See [QueryDef.Filter]. Returns a new QueryDef.
+//
+// For an index with a discriminator, generated code adds a filter on it.
+func (qd QueryDef[T]) WithFilter(c expression2.ConditionBuilder) QueryDef[T] {
+	qd.Filter = andCondition(qd.Filter, c)
 	return qd
 }
 
@@ -209,8 +223,9 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	}
 	b = b.WithKeyCondition(key)
 
-	if q.filter.IsSet() {
-		b = b.WithFilter(q.filter)
+	filter := andCondition(q.queryDef.Filter, q.filter)
+	if filter.IsSet() {
+		b = b.WithFilter(filter)
 	}
 
 	if len(q.projectionAttributes) > 0 {
