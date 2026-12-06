@@ -240,9 +240,21 @@ func TestNestedDiscriminators(t *testing.T) {
 	}
 
 	// The update op sets the nested attribute on an existing item.
+	err = db.UpdateItem(ctx, ArchivedIndex.UnsafeUpdate("o", "a1").AddOp(ddbsdk.RemoveFieldOp("meta.kind")))
+	if err != nil {
+		t.Fatalf("removing the kind failed: %v", err)
+	}
 	err = db.UpdateItem(ctx, ArchivedIndex.UnsafeUpdate("o", "a1").AddOp(ArchivedIndex.SetDiscriminator()))
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
+	}
+	item, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: NotesTable, Key: ArchivedIndex.PrimaryKey("o", "a1")})
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	meta, ok := item["meta"].(*types.AttributeValueMemberM)
+	if !ok || !isString(meta.Value["kind"], "archived") {
+		t.Fatalf("got meta %#v, want kind = archived", item["meta"])
 	}
 }
 

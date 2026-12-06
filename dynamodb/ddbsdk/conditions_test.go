@@ -46,6 +46,15 @@ func TestQueryDefFilter(t *testing.T) {
 	if len(res.Items) != 1 || res.Items[0].Name != "second" {
 		t.Fatalf("got %+v, want the second order", res.Items)
 	}
+
+	// Both filters apply: the note matches the querier's filter only.
+	res, err = db.NewQuery(q).Filter(expression.Name("name").Equal(expression.Value("a note"))).QueryAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 {
+		t.Fatalf("got %+v, want nothing", res.Items)
+	}
 }
 
 func TestUpdateOfAMissingItem(t *testing.T) {
