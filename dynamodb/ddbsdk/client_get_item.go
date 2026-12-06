@@ -19,6 +19,53 @@ type GetItemRequest struct {
 	Projection []string // Optional: limits which attributes are returned
 }
 
+// GetDef describes the lookup of one item that decodes into T. Generated
+// code builds it from the key params of an index:
+//
+//	user, err := db.Get(ctx, UserIndex.Get("Ninja123")) // *User
+//
+// Build one by hand with [NewGet].
+type GetDef[T any] struct {
+	Table      table.TableDefinition
+	Key        table.PrimaryKey
+	Projection []string // Optional: limits which attributes are returned
+}
+
+// NewGet describes the lookup of the item with the given key, decoded into T.
+func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
+	return GetDef[T]{Table: t, Key: key}
+}
+
+// Project limits the attributes that are retrieved. Fields of T that are not
+// retrieved keep their zero value. Returns a new GetDef.
+func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
+	d.Projection = attrs
+	return d
+}
+
+// Request returns the lookup as a raw [GetItemRequest], for the calls that
+// read several items of different types: [Client.GetItemsBatch] and
+// [Client.GetItemsTx].
+func (d GetDef[T]) Request() GetItemRequest {
+	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: d.Projection}
+}
+
+// Get retrieves a single item and decodes it into T. It returns nil if the
+// item does not exist.
+//
+// Options: [WithEventualConsistency]
+func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOption) (*T, error) {
+	item, err := c.GetItem(ctx, def.Request(), opts...)
+	if err != nil || item == nil {
+		return nil, err
+	}
+	v, err := decodeItem[T](item)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
 // GetItem retrieves a single item from DynamoDB using GetItem. It returns
 // nil if the item does not exist.
 //

@@ -496,6 +496,46 @@ func needsTimeImport(idx indexData) bool {
 // =============================================================================
 
 var tmplFuncs = template.FuncMap{
+	// resultType is what a read on the index decodes its items into.
+	"resultType": func(idx indexData) string {
+		if idx.HasEntity() {
+			return idx.EntityType
+		}
+		return "ddbsdk.Item"
+	},
+	// entityCondition is the sort key condition that limits a query of a
+	// whole partition to the entity of the index: the constant sort key, or
+	// the literal text every sort key of the entity starts with. It is empty
+	// when the sort key has neither, and then nothing tells the entity apart
+	// from others in the partition.
+	// TODO(ai-review): refuse another entity whose sort keys can begin with this prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109915
+	"entityCondition": func(kd *keyData) string {
+		switch {
+		case kd == nil:
+			return ""
+		case kd.IsConstant:
+			return fmt.Sprintf("ddbsdk.Equals(%s)", kd.FormatExpr)
+		case kd.LiteralPrefix != "":
+			return fmt.Sprintf("ddbsdk.BeginsWith(%q)", kd.LiteralPrefix)
+		}
+		return ""
+	},
+	// entityConditionDoc explains, as comment lines, which items a query of a
+	// whole partition returns; see entityCondition.
+	"entityConditionDoc": func(kd *keyData, entity string) string {
+		var text string
+		switch {
+		case kd == nil:
+			return ""
+		case kd.IsConstant:
+			text = fmt.Sprintf("The query reads only the constant sort key of %s, so items of other entities stored in the same partition are not returned.", entity)
+		case kd.LiteralPrefix != "":
+			text = fmt.Sprintf("The query reads only sort keys that begin with %q, which every %s sort key does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+		default:
+			text = fmt.Sprintf("The query returns every item of the partition: the sort key of %s does not begin with fixed text that would tell its items apart from other entities stored there.", entity)
+		}
+		return commentLines(text)
+	},
 	"allParams": func(idx indexData) string {
 		var parts []string
 		for _, p := range idx.PartitionKey.Params {
@@ -663,4 +703,18 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 		return buf.Bytes(), fmt.Errorf("formatting generated code: %w\n%s", err, buf.String())
 	}
 	return formatted, nil
+}
+
+// commentLines wraps text into "// " comment lines of at most 80 columns.
+func commentLines(text string) string {
+	var lines []string
+	line := "//"
+	for _, word := range strings.Fields(text) {
+		if len(line)+1+len(word) > 80 && line != "//" {
+			lines = append(lines, line)
+			line = "//"
+		}
+		line += " " + word
+	}
+	return strings.Join(append(lines, line), "\n")
 }

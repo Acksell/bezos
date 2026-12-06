@@ -60,6 +60,12 @@ func (idx *OrderIndexUtil) UnsafePut(e *Order) *ddbsdk.Put {
 	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
 }
 
+// Get describes the lookup of one Order by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *OrderIndexUtil) Get(tenantID string, orderID string) ddbsdk.GetDef[Order] {
+	return ddbsdk.NewGet[Order](idx.Definition().Table, idx.PrimaryKey(tenantID, orderID))
+}
+
 // Delete creates a Delete operation.
 func (idx *OrderIndexUtil) Delete(tenantID string, orderID string) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(tenantID, orderID))
@@ -87,54 +93,59 @@ func (idx *OrderIndexUtil) EnsureExists(tenantID string, orderID string) *ddbsdk
 // OrderPrimaryQuery is a query builder for the primary index.
 type OrderPrimaryQuery struct {
 	idx *OrderIndexUtil
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[Order]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q OrderPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
+func (q OrderPrimaryQuery) Build() ddbsdk.QueryDef[Order] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = OrderPrimaryQuery{}
+var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
-func (idx *OrderIndexUtil) QueryPartition(tenantID string) OrderPrimaryQuery {
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only sort keys that begin with "ORDER#", which every Order
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
+func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartition(idx.Definition().Table, "TENANT#"+tenantID),
+		qd: ddbsdk.QueryPartitionOf[Order](idx.Definition().Table, "TENANT#"+tenantID).
+			WithSKCondition(ddbsdk.BeginsWith("ORDER#")),
 	}
 }
 
 // OrderIDEquals adds a sort key equals condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDEquals(orderID string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDEquals(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("ORDER#" + orderID))
 }
 
 // OrderIDBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDBeginsWith(prefix string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDBeginsWith(prefix string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("ORDER#" + prefix))
 }
 
 // OrderIDBetween adds a sort key between condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDBetween(orderIDStart string, orderIDEnd string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDBetween(orderIDStart string, orderIDEnd string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.Between("ORDER#"+orderIDStart, "ORDER#"+orderIDEnd))
 }
 
 // OrderIDGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDGreaterThan(orderID string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDGreaterThan(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("ORDER#" + orderID))
 }
 
 // OrderIDGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDGreaterThanOrEqual(orderID string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDGreaterThanOrEqual(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("ORDER#" + orderID))
 }
 
 // OrderIDLessThan adds a sort key < condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDLessThan(orderID string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDLessThan(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("ORDER#" + orderID))
 }
 
 // OrderIDLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDLessThanOrEqual(orderID string) ddbsdk.QueryDef {
+func (q OrderPrimaryQuery) OrderIDLessThanOrEqual(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("ORDER#" + orderID))
 }
 
@@ -184,6 +195,12 @@ func (idx *MessageIndexUtil) UnsafePut(e *Message) *ddbsdk.Put {
 	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
 }
 
+// Get describes the lookup of one Message by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *MessageIndexUtil) Get(chatID string, sequenceNum int64) ddbsdk.GetDef[Message] {
+	return ddbsdk.NewGet[Message](idx.Definition().Table, idx.PrimaryKey(chatID, sequenceNum))
+}
+
 // Delete creates a Delete operation.
 func (idx *MessageIndexUtil) Delete(chatID string, sequenceNum int64) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(chatID, sequenceNum))
@@ -211,54 +228,59 @@ func (idx *MessageIndexUtil) EnsureExists(chatID string, sequenceNum int64) *ddb
 // MessagePrimaryQuery is a query builder for the primary index.
 type MessagePrimaryQuery struct {
 	idx *MessageIndexUtil
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[Message]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q MessagePrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
+func (q MessagePrimaryQuery) Build() ddbsdk.QueryDef[Message] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = MessagePrimaryQuery{}
+var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
-func (idx *MessageIndexUtil) QueryPartition(chatID string) MessagePrimaryQuery {
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only sort keys that begin with "MSG#", which every Message
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
+func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartition(idx.Definition().Table, "CHAT#"+chatID),
+		qd: ddbsdk.QueryPartitionOf[Message](idx.Definition().Table, "CHAT#"+chatID).
+			WithSKCondition(ddbsdk.BeginsWith("MSG#")),
 	}
 }
 
 // SequenceNumEquals adds a sort key equals condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumEquals(sequenceNum int64) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumEquals(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
 // SequenceNumBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumBeginsWith(prefix string) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumBeginsWith(prefix string) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("MSG#" + prefix))
 }
 
 // SequenceNumBetween adds a sort key between condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumBetween(sequenceNumStart int64, sequenceNumEnd int64) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumBetween(sequenceNumStart int64, sequenceNumEnd int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.Between("MSG#"+strconv.FormatInt(sequenceNumStart, 10), "MSG#"+strconv.FormatInt(sequenceNumEnd, 10)))
 }
 
 // SequenceNumGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumGreaterThan(sequenceNum int64) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumGreaterThan(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
 // SequenceNumGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumGreaterThanOrEqual(sequenceNum int64) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumGreaterThanOrEqual(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
 // SequenceNumLessThan adds a sort key < condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumLessThan(sequenceNum int64) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumLessThan(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
 // SequenceNumLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumLessThanOrEqual(sequenceNum int64) ddbsdk.QueryDef {
+func (q MessagePrimaryQuery) SequenceNumLessThanOrEqual(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
@@ -308,6 +330,12 @@ func (idx *EventIndexUtil) UnsafePut(e *Event) *ddbsdk.Put {
 	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
 }
 
+// Get describes the lookup of one Event by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *EventIndexUtil) Get(eventID string, timestamp time.Time) ddbsdk.GetDef[Event] {
+	return ddbsdk.NewGet[Event](idx.Definition().Table, idx.PrimaryKey(eventID, timestamp))
+}
+
 // Delete creates a Delete operation.
 func (idx *EventIndexUtil) Delete(eventID string, timestamp time.Time) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(eventID, timestamp))
@@ -335,54 +363,59 @@ func (idx *EventIndexUtil) EnsureExists(eventID string, timestamp time.Time) *dd
 // EventPrimaryQuery is a query builder for the primary index.
 type EventPrimaryQuery struct {
 	idx *EventIndexUtil
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[Event]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q EventPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
+func (q EventPrimaryQuery) Build() ddbsdk.QueryDef[Event] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = EventPrimaryQuery{}
+var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
-func (idx *EventIndexUtil) QueryPartition(eventID string) EventPrimaryQuery {
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only sort keys that begin with "EVENT#", which every Event
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
+func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	return EventPrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartition(idx.Definition().Table, "EVENT#"+eventID),
+		qd: ddbsdk.QueryPartitionOf[Event](idx.Definition().Table, "EVENT#"+eventID).
+			WithSKCondition(ddbsdk.BeginsWith("EVENT#")),
 	}
 }
 
 // TimestampEquals adds a sort key equals condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampEquals(timestamp time.Time) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampEquals(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
 // TimestampBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampBeginsWith(prefix string) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampBeginsWith(prefix string) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("EVENT#" + prefix))
 }
 
 // TimestampBetween adds a sort key between condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampBetween(timestampStart time.Time, timestampEnd time.Time) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampBetween(timestampStart time.Time, timestampEnd time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.Between("EVENT#"+fmt.Sprintf("%020d", timestampStart.UnixNano()), "EVENT#"+fmt.Sprintf("%020d", timestampEnd.UnixNano())))
 }
 
 // TimestampGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampGreaterThan(timestamp time.Time) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampGreaterThan(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
 // TimestampGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampGreaterThanOrEqual(timestamp time.Time) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampGreaterThanOrEqual(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
 // TimestampLessThan adds a sort key < condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampLessThan(timestamp time.Time) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampLessThan(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
 // TimestampLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampLessThanOrEqual(timestamp time.Time) ddbsdk.QueryDef {
+func (q EventPrimaryQuery) TimestampLessThanOrEqual(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
@@ -445,6 +478,12 @@ func (idx *RandomEntityIndexUtil) UnsafePut(e *RandomEntity) *ddbsdk.Put {
 	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
 }
 
+// Get describes the lookup of one RandomEntity by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *RandomEntityIndexUtil) Get() ddbsdk.GetDef[RandomEntity] {
+	return ddbsdk.NewGet[RandomEntity](idx.Definition().Table, idx.PrimaryKey())
+}
+
 // Delete creates a Delete operation.
 func (idx *RandomEntityIndexUtil) Delete() *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey())
@@ -483,19 +522,23 @@ func (idx *RandomEntityIndexUtil) GSI1Key(id string) table.PrimaryKey {
 // RandomEntityPrimaryQuery is a query builder for the primary index.
 type RandomEntityPrimaryQuery struct {
 	idx *RandomEntityIndexUtil
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[RandomEntity]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q RandomEntityPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
+func (q RandomEntityPrimaryQuery) Build() ddbsdk.QueryDef[RandomEntity] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = RandomEntityPrimaryQuery{}
+var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
-func (idx *RandomEntityIndexUtil) QueryPartition() RandomEntityPrimaryQuery {
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only the constant sort key of RandomEntity, so items of other
+// entities stored in the same partition are not returned.
+func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartition(idx.Definition().Table, "world"),
+		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.Definition().Table, "world").
+			WithSKCondition(ddbsdk.Equals([]byte{0x48, 0x65, 0x6c, 0x6c, 0x6f})),
 	}
 }
 
@@ -514,54 +557,59 @@ var RandomEntityIndexGSI1 = RandomEntityIndexGSI1Util{primary: &RandomEntityInde
 // RandomEntityGSI1Query is a query builder for the GSI1 GSI.
 type RandomEntityGSI1Query struct {
 	idx *RandomEntityIndexGSI1Util
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[RandomEntity]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q RandomEntityGSI1Query) Build() ddbsdk.QueryDef { return q.qd }
+func (q RandomEntityGSI1Query) Build() ddbsdk.QueryDef[RandomEntity] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = RandomEntityGSI1Query{}
+var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 
-// QueryPartition creates a query for the given partition key on the GSI1 GSI.
-func (idx RandomEntityIndexGSI1Util) QueryPartition() RandomEntityGSI1Query {
+// Partition creates a query for the given partition key on the GSI1 GSI.
+//
+// The query reads only sort keys that begin with "SAME#", which every
+// RandomEntity sort key does, so items of other entities stored in the same
+// partition are not returned.
+func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
-		qd:  ddbsdk.QueryPartition(idx.primary.Definition().Table, "LOL").OnIndex("GSI1"),
+		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").OnIndex("GSI1").
+			WithSKCondition(ddbsdk.BeginsWith("SAME#")),
 	}
 }
 
 // IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdEquals(id string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdEquals(id string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("SAME#" + id))
 }
 
 // IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdBeginsWith(prefix string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdBeginsWith(prefix string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("SAME#" + prefix))
 }
 
 // IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.Between("SAME#"+idStart, "SAME#"+idEnd))
 }
 
 // IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdGreaterThan(id string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdGreaterThan(id string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("SAME#" + id))
 }
 
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("SAME#" + id))
 }
 
 // IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdLessThan(id string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdLessThan(id string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("SAME#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef {
+func (q RandomEntityGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("SAME#" + id))
 }
 
@@ -638,6 +686,12 @@ func (idx *UserIndexUtil) SafePut(old *User, new *User) *ddbsdk.PutWithCondition
 	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...)
 }
 
+// Get describes the lookup of one User by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *UserIndexUtil) Get(id string) ddbsdk.GetDef[User] {
+	return ddbsdk.NewGet[User](idx.Definition().Table, idx.PrimaryKey(id))
+}
+
 // Delete creates a Delete operation.
 func (idx *UserIndexUtil) Delete(id string) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(id))
@@ -687,19 +741,23 @@ func (idx *UserIndexUtil) GSI2Key(name string, id string) table.PrimaryKey {
 // UserPrimaryQuery is a query builder for the primary index.
 type UserPrimaryQuery struct {
 	idx *UserIndexUtil
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[User]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q UserPrimaryQuery) Build() ddbsdk.QueryDef { return q.qd }
+func (q UserPrimaryQuery) Build() ddbsdk.QueryDef[User] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = UserPrimaryQuery{}
+var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
-// QueryPartition creates a query for the given partition key on the primary index.
-func (idx *UserIndexUtil) QueryPartition(id string) UserPrimaryQuery {
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only the constant sort key of User, so items of other
+// entities stored in the same partition are not returned.
+func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartition(idx.Definition().Table, "USER#"+id),
+		qd: ddbsdk.QueryPartitionOf[User](idx.Definition().Table, "USER#"+id).
+			WithSKCondition(ddbsdk.Equals("PROFILE")),
 	}
 }
 
@@ -718,54 +776,59 @@ var UserIndexGSI1 = UserIndexGSI1Util{primary: &UserIndex}
 // UserGSI1Query is a query builder for the GSI1 GSI.
 type UserGSI1Query struct {
 	idx *UserIndexGSI1Util
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[User]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q UserGSI1Query) Build() ddbsdk.QueryDef { return q.qd }
+func (q UserGSI1Query) Build() ddbsdk.QueryDef[User] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = UserGSI1Query{}
+var _ ddbsdk.QueryBuilder[User] = UserGSI1Query{}
 
-// QueryPartition creates a query for the given partition key on the GSI1 GSI.
-func (idx UserIndexGSI1Util) QueryPartition(email string) UserGSI1Query {
+// Partition creates a query for the given partition key on the GSI1 GSI.
+//
+// The query reads only sort keys that begin with "USER#", which every User sort
+// key does, so items of other entities stored in the same partition are not
+// returned.
+func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
 		idx: &idx,
-		qd:  ddbsdk.QueryPartition(idx.primary.Definition().Table, "EMAIL#"+email).OnIndex("GSI1"),
+		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).OnIndex("GSI1").
+			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
 }
 
 // IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q UserGSI1Query) IdEquals(id string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdEquals(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + id))
 }
 
 // IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q UserGSI1Query) IdBeginsWith(prefix string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdBeginsWith(prefix string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("USER#" + prefix))
 }
 
 // IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q UserGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+idStart, "USER#"+idEnd))
 }
 
 // IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q UserGSI1Query) IdGreaterThan(id string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdGreaterThan(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("USER#" + id))
 }
 
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q UserGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("USER#" + id))
 }
 
 // IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q UserGSI1Query) IdLessThan(id string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdLessThan(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("USER#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef {
+func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("USER#" + id))
 }
 
@@ -784,53 +847,58 @@ var UserIndexGSI2 = UserIndexGSI2Util{primary: &UserIndex}
 // UserGSI2Query is a query builder for the GSI2 GSI.
 type UserGSI2Query struct {
 	idx *UserIndexGSI2Util
-	qd  ddbsdk.QueryDef
+	qd  ddbsdk.QueryDef[User]
 }
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q UserGSI2Query) Build() ddbsdk.QueryDef { return q.qd }
+func (q UserGSI2Query) Build() ddbsdk.QueryDef[User] { return q.qd }
 
-var _ ddbsdk.QueryBuilder = UserGSI2Query{}
+var _ ddbsdk.QueryBuilder[User] = UserGSI2Query{}
 
-// QueryPartition creates a query for the given partition key on the GSI2 GSI.
-func (idx UserIndexGSI2Util) QueryPartition(name string) UserGSI2Query {
+// Partition creates a query for the given partition key on the GSI2 GSI.
+//
+// The query reads only sort keys that begin with "USER#", which every User sort
+// key does, so items of other entities stored in the same partition are not
+// returned.
+func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
 		idx: &idx,
-		qd:  ddbsdk.QueryPartition(idx.primary.Definition().Table, "NAME#"+name).OnIndex("GSI2"),
+		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).OnIndex("GSI2").
+			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
 }
 
 // IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q UserGSI2Query) IdEquals(id string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdEquals(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + id))
 }
 
 // IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q UserGSI2Query) IdBeginsWith(prefix string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdBeginsWith(prefix string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("USER#" + prefix))
 }
 
 // IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q UserGSI2Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+idStart, "USER#"+idEnd))
 }
 
 // IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q UserGSI2Query) IdGreaterThan(id string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdGreaterThan(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("USER#" + id))
 }
 
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q UserGSI2Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("USER#" + id))
 }
 
 // IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q UserGSI2Query) IdLessThan(id string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdLessThan(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("USER#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef {
+func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("USER#" + id))
 }
