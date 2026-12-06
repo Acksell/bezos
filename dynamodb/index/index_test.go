@@ -78,6 +78,7 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		KeyDefinitions: table.PrimaryKeyDefinition{
 			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
 		},
+		TimeToLiveKey: "ttl",
 		GSIs: []table.GSIDefinition{{
 			Name: "GSI1",
 			KeyDefinitions: table.PrimaryKeyDefinition{
@@ -106,6 +107,7 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		{"key of a GSI not on the table", Discriminator{Attribute: "gsi2pk", Equals: "order"}, true},
 		{"named string type", Discriminator{Attribute: "type", Equals: testKind("order")}, false},
 		{"named integer type", Discriminator{Attribute: "type", Equals: testLevel(2)}, false},
+		{"TTL attribute", Discriminator{Attribute: "ttl", Equals: "order"}, true},
 		{"empty named string", Discriminator{Attribute: "type", Equals: testKind("")}, true},
 	}
 	for _, tt := range tests {

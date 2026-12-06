@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"go/format"
 	"os"
-	"strconv"
 	"strings"
 	"text/template"
 
@@ -531,19 +530,10 @@ var tmplFuncs = template.FuncMap{
 		return ""
 	},
 	// discriminatorValue is the value of d as a Go literal.
-	"discriminatorValue": func(d *index.Discriminator) string {
-		if d.IsNumber() {
-			return d.Text()
-		}
-		return strconv.Quote(d.Text())
-	},
+	"discriminatorValue": discriminatorLiteral,
 	// discriminatorFilter is the filter of a query on d.
 	"discriminatorFilter": func(d *index.Discriminator) string {
-		value := strconv.Quote(d.Text())
-		if d.IsNumber() {
-			value = d.Text()
-		}
-		return fmt.Sprintf("expression.Name(%q).Equal(expression.Value(%s))", d.Attribute, value)
+		return fmt.Sprintf("expression.Name(%q).Equal(expression.Value(%s))", d.Attribute, discriminatorLiteral(d))
 	},
 	// setDiscriminator is the statement setting the discriminator on the
 	// entity variable entity. The variable comes first in the statement,

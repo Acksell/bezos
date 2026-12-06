@@ -3,6 +3,7 @@ package ddbgen
 import (
 	"encoding/base64"
 	"fmt"
+	"math/big"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/index"
@@ -80,7 +81,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 				}
 				if a.Discriminator != nil && b.Discriminator != nil && a.Discriminator.Same(*b.Discriminator) {
 					problems = append(problems, fmt.Sprintf(
-						"%s: %s and %s use the same discriminator, %s = %v, and %s; give them different values",
+						"%s: %s and %s use the same discriminator, %s = %v, and %s; give them different values (AllowAmbiguousKeys does not cover two entities that mark their items the same way)",
 						k, a.Entity, b.Entity, a.Discriminator.Attribute, a.Discriminator.Equals, meeting(a, b, coincide)))
 					continue
 				}
@@ -277,6 +278,12 @@ func literalTokens(s string) []token {
 func constText(c *val.ConstValue) string {
 	if b, ok := c.Value.([]byte); ok {
 		return base64.StdEncoding.EncodeToString(b)
+	}
+	if c.Kind == val.SpecKindN {
+		// 1e6 and 1000000 are the same number to DynamoDB.
+		if r, ok := new(big.Rat).SetString(fmt.Sprint(c.Value)); ok {
+			return r.RatString()
+		}
 	}
 	return fmt.Sprintf("%v", c.Value)
 }

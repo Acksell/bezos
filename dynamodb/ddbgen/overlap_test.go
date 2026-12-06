@@ -46,6 +46,12 @@ func TestPatternsIntersectConstantsAndMissingKeys(t *testing.T) {
 	if patternsIntersect(tokensOf(ptr(val.String("PROFILE"))), tokensOf(ptr(val.Fmt("ORDER#{id}")))) {
 		t.Error("PROFILE and ORDER#{id} should not intersect")
 	}
+	if !patternsIntersect(tokensOf(ptr(val.Number(1e6))), tokensOf(ptr(val.Number(1000000)))) {
+		t.Error("1e6 and 1000000 are the same number")
+	}
+	if patternsIntersect(tokensOf(ptr(val.Number(1.5))), tokensOf(ptr(val.Number(15)))) {
+		t.Error("1.5 and 15 are different numbers")
+	}
 	if !patternsIntersect(tokensOf(nil), tokensOf(ptr(val.Fmt("PROFILE")))) {
 		t.Error("a missing sort key pattern should intersect anything")
 	}
