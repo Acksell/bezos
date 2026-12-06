@@ -264,10 +264,7 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (strin
 		hops = append(hops, next...)
 	}
 
-	value := strconv.Quote(d.Text())
-	if d.IsNumber() {
-		value = d.Text()
-	}
+	value := discriminatorLiteral(d)
 	expr := discriminatorRoot
 	for i, h := range hops {
 		if i == len(hops)-1 {
@@ -307,6 +304,15 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (strin
 		return "", fmt.Errorf("discriminator %q = %v cannot be stored in the field of %s, of type %s",
 			d.Attribute, d.Equals, entityType.Name(), last.typ)
 	}
+	if isInt {
+		if err := fitsInteger(d, t); err != nil {
+			return "", fmt.Errorf("discriminator %q: %w", d.Attribute, err)
+		}
+		if last.omitEmpty && d.Text() == "0" {
+			return "", fmt.Errorf("discriminator %q = 0: the field %s of %s is tagged \",omitempty\", so the 0 is not stored and the generated queries would not find the item",
+				d.Attribute, last.name, entityType.Name())
+		}
+	}
 	if isInt && last.asString {
 		return "", fmt.Errorf("discriminator %q: the field %s of %s is tagged \",string\", so it is stored as a string and the generated queries, which compare a number, would not find it",
 			d.Attribute, last.name, entityType.Name())
@@ -321,20 +327,56 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (strin
 	return target + " = " + value, nil
 }
 
+// discriminatorLiteral returns the value of d as a Go literal. A number
+// beyond int64 gets the type uint64, which an untyped constant would not.
+func discriminatorLiteral(d *index.Discriminator) string {
+	if !d.IsNumber() {
+		return strconv.Quote(d.Text())
+	}
+	if _, err := strconv.ParseInt(d.Text(), 10, 64); err != nil {
+		return "uint64(" + d.Text() + ")"
+	}
+	return d.Text()
+}
+
+// fitsInteger reports an error when the number of d does not fit the
+// integer type t.
+func fitsInteger(d *index.Discriminator, t reflect.Type) error {
+	v := reflect.New(t).Elem()
+	if v.CanInt() {
+		n, err := strconv.ParseInt(d.Text(), 10, 64)
+		if err != nil || v.OverflowInt(n) {
+			return fmt.Errorf("%s does not fit the field's type %s", d.Text(), t)
+		}
+		return nil
+	}
+	n, err := strconv.ParseUint(d.Text(), 10, 64)
+	if err != nil || v.OverflowUint(n) {
+		return fmt.Errorf("%s does not fit the field's type %s", d.Text(), t)
+	}
+	return nil
+}
+
 // An attributeHop is one step from a Go value to an attribute stored in it:
 // a struct field, or the key of a map.
 type attributeHop struct {
-	name     string // the Go field name, or the map key
-	mapKey   bool
-	typ      reflect.Type // the type of the field, or of the map's values
-	asString bool         // the field is tagged ",string"
+	name      string // the Go field name, or the map key
+	mapKey    bool
+	typ       reflect.Type // the type of the field, or of the map's values
+	asString  bool         // the field is tagged ",string"
+	omitEmpty bool         // the field is tagged ",omitempty"
 }
 
 // lookupAttribute returns the steps from a value of type t to the attribute
 // name stored in it, the way the AWS SDK's attributevalue package names
 // fields: by the dynamodbav tag, else by the field name, with untagged
-// embedded structs flattened into their parent.
+// embedded structs flattened into their parent. A field of the struct itself
+// wins over one of an embedded struct, as it does for the encoder.
 func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
+	return lookupAttributeIn(t, name, map[reflect.Type]bool{})
+}
+
+func lookupAttributeIn(t reflect.Type, name string, visited map[reflect.Type]bool) ([]attributeHop, bool) {
 	switch t.Kind() {
 	case reflect.Map:
 		if t.Key().Kind() == reflect.String {
@@ -345,6 +387,11 @@ func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
 	default:
 		return nil, false
 	}
+	if visited[t] {
+		return nil, false
+	}
+	visited[t] = true
+	var embedded []reflect.StructField
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		tag, opts, _ := strings.Cut(f.Tag.Get("dynamodbav"), ",")
@@ -356,9 +403,7 @@ func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
 			ft = ft.Elem()
 		}
 		if f.Anonymous && tag == "" && ft.Kind() == reflect.Struct {
-			if rest, ok := lookupAttribute(ft, name); ok {
-				return append([]attributeHop{{name: f.Name, typ: f.Type}}, rest...), true
-			}
+			embedded = append(embedded, f)
 			continue
 		}
 		if !f.IsExported() {
@@ -369,8 +414,22 @@ func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
 			fieldName = f.Name
 		}
 		if fieldName == name {
-			asString := slices.Contains(strings.Split(opts, ","), "string")
-			return []attributeHop{{name: f.Name, typ: f.Type, asString: asString}}, true
+			options := strings.Split(opts, ",")
+			return []attributeHop{{
+				name:      f.Name,
+				typ:       f.Type,
+				asString:  slices.Contains(options, "string"),
+				omitEmpty: slices.Contains(options, "omitempty"),
+			}}, true
+		}
+	}
+	for _, f := range embedded {
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if rest, ok := lookupAttributeIn(ft, name, visited); ok {
+			return append([]attributeHop{{name: f.Name, typ: f.Type}}, rest...), true
 		}
 	}
 	return nil, false
