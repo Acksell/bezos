@@ -145,8 +145,9 @@ func (qd QueryDef[T]) WithFilter(c expression2.ConditionBuilder) QueryDef[T] {
 	return qd
 }
 
-// GSIQueryDef is a query on a global secondary index. It is a [QueryDef]
-// that only [Client.EventuallyConsistent] takes. Create it with
+// GSIQueryDef is a query on a global secondary index. It wraps a
+// [QueryDef], so that only [Client.EventuallyConsistent] takes it, and it
+// cannot be used where a QueryDef is expected. Create it with
 // [QueryDef.OnIndex].
 type GSIQueryDef[T any] struct {
 	qd QueryDef[T]
