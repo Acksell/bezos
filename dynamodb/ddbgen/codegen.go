@@ -540,9 +540,10 @@ var tmplFuncs = template.FuncMap{
 		return fmt.Sprintf("expression.Name(%q).Equal(expression.Value(%s))", d.Attribute, value)
 	},
 	// setDiscriminator is the statement setting the discriminator on the
-	// entity variable entity.
+	// entity variable entity. The variable comes first in the statement,
+	// before the value.
 	"setDiscriminator": func(code, entity string) string {
-		return strings.ReplaceAll(code, discriminatorRoot, entity)
+		return strings.Replace(code, discriminatorRoot, entity, 1)
 	},
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
