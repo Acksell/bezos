@@ -272,7 +272,6 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type, fieldT
 		hops = append(hops, next...)
 	}
 
-	value := discriminatorLiteral(d)
 	expr := discriminatorRoot
 	for i, h := range hops {
 		if i == len(hops)-1 {
@@ -316,10 +315,12 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type, fieldT
 		if err := fitsInteger(d, t); err != nil {
 			return "", fmt.Errorf("discriminator %q: %w", d.Attribute, err)
 		}
-		if last.omitEmpty && !isPointer && d.Text() == "0" {
-			return "", fmt.Errorf("discriminator %q = 0: the field %s of %s is tagged \",omitempty\", so the 0 is not stored and the generated queries would not find the item",
-				d.Attribute, last.name, entityType.Name())
-		}
+	}
+	// An integer field takes the untyped constant, whatever its named type;
+	// an interface field needs a type for a number beyond int64.
+	value := discriminatorLiteral(d)
+	if isInt {
+		value = d.Text()
 	}
 	if isInt && last.asString {
 		return "", fmt.Errorf("discriminator %q: the field %s of %s is tagged \",string\", so it is stored as a string and the generated queries, which compare a number, would not find it",
@@ -368,11 +369,10 @@ func fitsInteger(d *index.Discriminator, t reflect.Type) error {
 // An attributeHop is one step from a Go value to an attribute stored in it:
 // a struct field, or the key of a map.
 type attributeHop struct {
-	name      string // the Go field name, or the map key
-	mapKey    bool
-	typ       reflect.Type // the type of the field, or of the map's values
-	asString  bool         // the field is tagged ",string"
-	omitEmpty bool         // the field is tagged ",omitempty"
+	name     string // the Go field name, or the map key
+	mapKey   bool
+	typ      reflect.Type // the type of the field, or of the map's values
+	asString bool         // the field is tagged ",string"
 }
 
 // lookupAttribute returns the steps from a value of type t to the attribute
@@ -424,10 +424,9 @@ func lookupAttributeIn(t reflect.Type, name, fieldTag string, visited map[reflec
 		if fieldName == name {
 			options := strings.Split(opts, ",")
 			return []attributeHop{{
-				name:      f.Name,
-				typ:       f.Type,
-				asString:  slices.Contains(options, "string"),
-				omitEmpty: slices.Contains(options, "omitempty"),
+				name:     f.Name,
+				typ:      f.Type,
+				asString: slices.Contains(options, "string"),
 			}}, true
 		}
 	}
