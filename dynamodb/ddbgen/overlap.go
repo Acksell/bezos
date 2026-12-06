@@ -57,6 +57,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 			Discriminator: info.Discriminator,
 			AllowOverlap:  info.AllowAmbiguousKeys,
 		})
+		// TODO(ai-review): count entities that write a GSI's key attributes as plain fields, without Secondary. https://github.com/Acksell/bezos/pull/15#discussion_r4818175311
 		for _, gsi := range info.GSIs {
 			add(keyspace{Table: info.TableName, GSI: gsi.Name}, keyUser{
 				Entity:        info.EntityType,
