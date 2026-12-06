@@ -121,26 +121,23 @@ func TestCheckKeyOverlaps(t *testing.T) {
 			},
 		},
 		{
-			// Note's items could hold type = order: only a discriminator of
-			// its own makes its puts write a value of their own.
-			name: "one discriminator is not enough",
+			// Order's filter tells its items apart; Note's reads cannot.
+			name: "one discriminator",
 			infos: []indexInfo{
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", nil, false),
 			},
-			wantErr: []string{
-				"the typed reads of Order and Note cannot tell",
-				`Order has a discriminator on "type", but Note declares none`,
-			},
+			wantErr:  []string{"the typed reads of Note cannot tell"},
+			notInErr: []string{"reads of Order"},
+			wantWarn: []string{"a partition query of Order reads every item of the partition, which can include items of Note"},
 		},
 		{
-			name: "the other entity acknowledges",
+			name: "one discriminator, the other entity acknowledges",
 			infos: []indexInfo{
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", nil, true),
 			},
-			wantErr:  []string{"the typed reads of Order cannot tell", "but Note declares none"},
-			notInErr: []string{"reads of Order and Note"},
+			wantWarn: []string{"a partition query of Order reads every item of the partition, which can include items of Note"},
 		},
 		{
 			name: "both acknowledge",
@@ -155,7 +152,10 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", other, false),
 			},
-			wantErr: []string{"the typed reads of Order and Note cannot tell"},
+			wantWarn: []string{
+				"a partition query of Order reads every item of the partition, which can include items of Note",
+				"a partition query of Note reads every item of the partition, which can include items of Order",
+			},
 		},
 		{
 			name: "the same discriminator",
@@ -194,7 +194,8 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", order, false),
 				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", nil, false),
 			},
-			wantErr: []string{`which can include items of Summary (TENANT#{id} / ORDER#SUMMARY); its typed reads cannot tell those items apart (Order has a discriminator on "type", but Summary declares none`},
+			// Summary needs no discriminator: its queries never reach an order.
+			wantWarn: []string{`a partition query of Order reads the sort keys that begin with "ORDER#", which can include items of Summary`},
 		},
 		{
 			name: "a shared sort key prefix and two discriminators",
