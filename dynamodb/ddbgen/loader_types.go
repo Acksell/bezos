@@ -1,6 +1,9 @@
 package ddbgen
 
-import "github.com/acksell/bezos/dynamodb/index/val"
+import (
+	"github.com/acksell/bezos/dynamodb/index"
+	"github.com/acksell/bezos/dynamodb/index/val"
+)
 
 // =============================================================================
 // Index info types (used by code generation)
@@ -19,6 +22,9 @@ type indexInfo struct {
 	GSIs         []gsiInfo
 	IsVersioned  bool
 	Fields       []fieldInfo
+
+	Discriminator      *index.Discriminator
+	AllowAmbiguousKeys bool
 }
 
 // gsiInfo holds GSI data extracted from a SecondaryIndex.
@@ -52,7 +58,14 @@ type indexData struct {
 	HasSortKey   bool
 	GSIs         []gsiData
 	IsVersioned  bool
+
+	// Discriminator is the discriminator the index declares, or nil. The
+	// generated reads and writes fix its attribute to its value.
+	Discriminator *index.Discriminator
 }
+
+// HasDiscriminator is true when the index declares a discriminator.
+func (d indexData) HasDiscriminator() bool { return d.Discriminator != nil }
 
 // HasEntity returns true if an entity type is associated with this index.
 func (d indexData) HasEntity() bool { return d.EntityType != "" }

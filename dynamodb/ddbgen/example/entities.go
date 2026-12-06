@@ -44,3 +44,27 @@ type Message struct {
 func (m *Message) IsValid() error {
 	return nil
 }
+
+// Post is stored in the feed table next to comments. Its Type field holds
+// the discriminator; the SDK fills it in when it is empty.
+type Post struct {
+	ID     string `dynamodbav:"id"`
+	Type   string `dynamodbav:"type"`
+	Author string `dynamodbav:"author"`
+	Title  string `dynamodbav:"title"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (p *Post) IsValid() error { return nil }
+
+// Comment is stored in the feed table next to posts. Its Type field holds
+// the discriminator; the SDK fills it in when it is empty.
+type Comment struct {
+	ID     string `dynamodbav:"id"`
+	Type   string `dynamodbav:"type"`
+	Author string `dynamodbav:"author"`
+	Text   string `dynamodbav:"text"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (c *Comment) IsValid() error { return nil }

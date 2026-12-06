@@ -66,6 +66,11 @@ type QueryDef[T any] struct {
 	IndexName *string
 	Partition any
 	SortKey   SortKeyCondition
+
+	// Filter, when set, drops the items it is false for. It is applied after
+	// the read: filtered items still consume read capacity, and a page can
+	// hold fewer items than the page size even when more follow.
+	Filter expression2.ConditionBuilder
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -106,6 +111,22 @@ func (qd QueryDef[T]) OnIndex(name string) QueryDef[T] {
 func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 	qd.SortKey = sk
 	return qd
+}
+
+// WithFilter adds a filter to the query, ANDed with the filter it already
+// has. See [QueryDef.Filter]. Returns a new QueryDef.
+func (qd QueryDef[T]) WithFilter(c expression2.ConditionBuilder) QueryDef[T] {
+	qd.Filter = andCondition(qd.Filter, c)
+	return qd
+}
+
+// WithFixedAttribute limits the query to the items that hold value at path,
+// with a filter: see [QueryDef.Filter]. Path names a top-level attribute, or
+// a nested one with dots, such as "meta.type". Returns a new QueryDef.
+//
+// Generated code calls it for an index with a discriminator.
+func (qd QueryDef[T]) WithFixedAttribute(path string, value any) QueryDef[T] {
+	return qd.WithFilter(fixedAttribute{path: path, value: value}.condition())
 }
 
 // Querier executes DynamoDB queries with configurable options.
@@ -209,8 +230,9 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	}
 	b = b.WithKeyCondition(key)
 
-	if q.filter.IsSet() {
-		b = b.WithFilter(q.filter)
+	filter := andCondition(q.queryDef.Filter, q.filter)
+	if filter.IsSet() {
+		b = b.WithFilter(filter)
 	}
 
 	if len(q.projectionAttributes) > 0 {

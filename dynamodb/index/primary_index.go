@@ -26,6 +26,23 @@ type PrimaryIndex[E any] struct {
 	SortKey *val.ValDef
 	// Secondary are the Global Secondary Indexes associated with this table
 	Secondary []SecondaryIndex
+
+	// Discriminator, when set, marks the items of this entity with an
+	// attribute, so that they can be told apart from other entities whose
+	// keys can look the same. See [Discriminator].
+	Discriminator *Discriminator
+
+	// AllowAmbiguousKeys acknowledges that the typed reads of this entity
+	// can come across the items of another entity in the same table or
+	// index, and that nothing tells them apart: their keys can coincide, or
+	// a query of one of this entity's partitions reads sort keys the other
+	// entity's items can have. The code generator fails on that unless the
+	// entity has a [Discriminator] or sets this.
+	//
+	// With it, typed reads of this entity decode whatever item they find:
+	// a query of a partition may return another entity's items as this
+	// one, as far as they decode.
+	AllowAmbiguousKeys bool
 }
 
 // TableName returns the table name.
@@ -42,6 +59,15 @@ func (pi *PrimaryIndex[E]) Validate() error {
 		return fmt.Errorf("partition key format is required")
 	}
 
+	if pi.Discriminator != nil {
+		if err := pi.Discriminator.Validate(); err != nil {
+			return err
+		}
+		if pi.isKeyAttribute(pi.Discriminator.Path()[0]) {
+			return fmt.Errorf("discriminator attribute %q is a key attribute", pi.Discriminator.Attribute)
+		}
+	}
+
 	for _, gsi := range pi.Secondary {
 		if err := gsi.Validate(); err != nil {
 			return fmt.Errorf("GSI %q: %w", gsi.Name(), err)
@@ -49,4 +75,19 @@ func (pi *PrimaryIndex[E]) Validate() error {
 	}
 
 	return nil
+}
+
+// isKeyAttribute reports whether name is a key attribute of the table or of
+// one of its GSIs.
+func (pi *PrimaryIndex[E]) isKeyAttribute(name string) bool {
+	defs := []table.PrimaryKeyDefinition{pi.Table.KeyDefinitions}
+	for _, gsi := range pi.Table.GSIs {
+		defs = append(defs, gsi.KeyDefinitions)
+	}
+	for _, d := range defs {
+		if d.PartitionKey.Name == name || (d.SortKey.Name != "" && d.SortKey.Name == name) {
+			return true
+		}
+	}
+	return false
 }

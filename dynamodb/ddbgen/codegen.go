@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"go/format"
 	"os"
+	"strconv"
 	"strings"
 	"text/template"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
 )
 
@@ -180,6 +182,8 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 		EntityType:   idx.EntityType,
 		PartitionKey: pkData,
 		IsVersioned:  idx.IsVersioned,
+
+		Discriminator: idx.Discriminator,
 	}
 
 	if idx.SortKey != nil && !idx.SortKey.IsZero() {
@@ -508,7 +512,6 @@ var tmplFuncs = template.FuncMap{
 	// the literal text every sort key of the entity starts with. It is empty
 	// when the sort key has neither, and then nothing tells the entity apart
 	// from others in the partition.
-	// TODO(ai-review): refuse another entity whose sort keys can begin with this prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109915
 	"entityCondition": func(kd *keyData) string {
 		switch {
 		case kd == nil:
@@ -520,17 +523,30 @@ var tmplFuncs = template.FuncMap{
 		}
 		return ""
 	},
+	// fixedAttribute is the arguments of WithFixedAttribute for d: its
+	// attribute and its value as a Go literal.
+	"fixedAttribute": func(d *index.Discriminator) string {
+		value := strconv.Quote(d.Text())
+		if d.IsNumber() {
+			value = d.Text()
+		}
+		return strconv.Quote(d.Attribute) + ", " + value
+	},
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
-	"entityConditionDoc": func(kd *keyData, entity string) string {
+	"entityConditionDoc": func(kd *keyData, entity string, discriminated bool) string {
 		var text string
 		switch {
-		case kd == nil:
+		case kd == nil && !discriminated:
 			return ""
+		case kd == nil:
+			text = fmt.Sprintf("The discriminator of %s filters out the items of other entities stored in the partition. Filtered items still consume read capacity.", entity)
 		case kd.IsConstant:
 			text = fmt.Sprintf("The query reads only the constant sort key of %s, so items of other entities stored in the same partition are not returned.", entity)
 		case kd.LiteralPrefix != "":
 			text = fmt.Sprintf("The query reads only sort keys that begin with %q, which every %s sort key does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+		case discriminated:
+			text = fmt.Sprintf("The query reads every item of the partition, since the sort key of %s does not begin with fixed text, and its discriminator filters out the items of other entities. Filtered items still consume read capacity.", entity)
 		default:
 			text = fmt.Sprintf("The query returns every item of the partition: the sort key of %s does not begin with fixed text that would tell its items apart from other entities stored there.", entity)
 		}

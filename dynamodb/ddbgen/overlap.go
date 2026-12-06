@@ -1,0 +1,316 @@
+package ddbgen
+
+import (
+	"encoding/base64"
+	"fmt"
+	"strings"
+
+	"github.com/acksell/bezos/dynamodb/index"
+	"github.com/acksell/bezos/dynamodb/index/val"
+)
+
+// A keyspace is one set of keys in which items of different entities can
+// meet: the primary key of a table, or the key of one of its GSIs.
+type keyspace struct {
+	Table string
+	GSI   string // empty for the primary key
+}
+
+func (k keyspace) String() string {
+	if k.GSI == "" {
+		return fmt.Sprintf("table %q", k.Table)
+	}
+	return fmt.Sprintf("GSI %q of table %q", k.GSI, k.Table)
+}
+
+// keyUser is one entity's use of a keyspace.
+type keyUser struct {
+	Entity        string
+	Partition     val.ValDef
+	Sort          *val.ValDef
+	Discriminator *index.Discriminator
+	AllowOverlap  bool
+}
+
+// checkKeyOverlaps finds the entities whose typed reads can come across the
+// items of another entity in a table or GSI: their keys can coincide, or
+// the query of a whole partition of one reads sort keys the other's items
+// can have. Such an entity needs a sort key prefix of its own, or a
+// discriminator, or AllowAmbiguousKeys to accept it. An entity whose
+// discriminator filters out the other's items gets a warning, since those
+// items are still read.
+func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
+	spaces := map[keyspace][]keyUser{}
+	var order []keyspace
+	add := func(k keyspace, u keyUser) {
+		if _, ok := spaces[k]; !ok {
+			order = append(order, k)
+		}
+		spaces[k] = append(spaces[k], u)
+	}
+	for _, info := range infos {
+		add(keyspace{Table: info.TableName}, keyUser{
+			Entity:        info.EntityType,
+			Partition:     info.PartitionKey,
+			Sort:          info.SortKey,
+			Discriminator: info.Discriminator,
+			AllowOverlap:  info.AllowAmbiguousKeys,
+		})
+		for _, gsi := range info.GSIs {
+			add(keyspace{Table: info.TableName, GSI: gsi.Name}, keyUser{
+				Entity:        info.EntityType,
+				Partition:     gsi.PKPattern,
+				Sort:          gsi.SKPattern,
+				Discriminator: info.Discriminator,
+				AllowOverlap:  info.AllowAmbiguousKeys,
+			})
+		}
+	}
+
+	var problems []string
+	for _, k := range order {
+		users := spaces[k]
+		for i := 0; i < len(users); i++ {
+			for j := i + 1; j < len(users); j++ {
+				a, b := users[i], users[j]
+				coincide := keysCanCoincide(a, b)
+				reachAB, reachBA := queryReaches(a, b), queryReaches(b, a)
+				if !coincide && !reachAB && !reachBA {
+					continue
+				}
+				if a.Discriminator != nil && b.Discriminator != nil && a.Discriminator.Same(*b.Discriminator) {
+					problems = append(problems, fmt.Sprintf(
+						"%s: %s and %s use the same discriminator, %s = %v, and %s; give them different values",
+						k, a.Entity, b.Entity, a.Discriminator.Attribute, a.Discriminator.Equals, meeting(a, b, coincide)))
+					continue
+				}
+				if coincide {
+					var unsafe []string
+					for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
+						x, other := pair[0], pair[1]
+						if !x.AllowOverlap && !distinguished(x, other) {
+							unsafe = append(unsafe, x.Entity)
+						}
+					}
+					if len(unsafe) > 0 {
+						problems = append(problems, fmt.Sprintf(
+							"%s: the keys of %s and %s can coincide (%s and %s); the typed reads of %s cannot tell the items apart",
+							k, a.Entity, b.Entity, describeKey(a), describeKey(b), strings.Join(unsafe, " and ")))
+					}
+				}
+				for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
+					x, other := pair[0], pair[1]
+					if !queryReaches(x, other) || x.AllowOverlap {
+						continue
+					}
+					switch {
+					case distinguished(x, other):
+						warnings = append(warnings, fmt.Sprintf(
+							"warning: %s: %s, %s; its discriminator filters those items out, but they still consume read capacity.\n"+
+								"  A sort key that begins with text of its own avoids reading them.\n",
+							k, describeQuery(x), describeReach(other)))
+					case !coincide:
+						// A coincidence is reported above.
+						problems = append(problems, fmt.Sprintf(
+							"%s: %s, %s; its typed reads cannot tell those items apart",
+							k, describeQuery(x), describeReach(other)))
+					}
+				}
+			}
+		}
+	}
+	if len(problems) == 0 {
+		return warnings, nil
+	}
+	return warnings, fmt.Errorf("entities whose typed reads can return the items of another entity:\n  %s\n\n"+
+		"Fix each entity whose typed reads cannot tell the items apart, in one of these ways, best first:\n"+
+		"  1. Give its keys a beginning of their own, such as the sort keys \"ORDER#{id}\" and \"NOTE#{id}\":\n"+
+		"     its queries then read only its own items.\n"+
+		"  2. Declare a discriminator on its index, an attribute its items hold with a value of their own:\n"+
+		"       Discriminator: &index.Discriminator{Attribute: \"type\", Equals: \"order\"},\n"+
+		"     Its reads then filter out the other items, which still consume read capacity.\n"+
+		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
+		strings.Join(problems, "\n  "))
+}
+
+// meeting says where the items of a and b can meet.
+func meeting(a, b keyUser, coincide bool) string {
+	if coincide {
+		return fmt.Sprintf("their keys can coincide (%s and %s)", describeKey(a), describeKey(b))
+	}
+	if queryReaches(a, b) {
+		return describeQuery(a) + ", " + describeReach(b)
+	}
+	return describeQuery(b) + ", " + describeReach(a)
+}
+
+// describeQuery says which sort keys a query of a whole partition of x reads.
+func describeQuery(x keyUser) string {
+	switch fixed, exact := queryText(x.Sort); {
+	case exact:
+		return fmt.Sprintf("a query of a %s partition reads the sort key %q", x.Entity, fixed)
+	case fixed != "":
+		return fmt.Sprintf("a query of a %s partition reads the sort keys that begin with %q", x.Entity, fixed)
+	}
+	return fmt.Sprintf("a query of a %s partition reads every item of the partition", x.Entity)
+}
+
+func describeReach(other keyUser) string {
+	return fmt.Sprintf("which can include items of %s (%s)", other.Entity, describeKey(other))
+}
+
+// queryReaches reports whether the query of a whole partition of x, as
+// generated code builds it, can read an item of other: their partition
+// keys can coincide, and other's sort key can match the query's sort key
+// condition.
+func queryReaches(x, other keyUser) bool {
+	if !patternsIntersect(tokensOf(&x.Partition), tokensOf(&other.Partition)) {
+		return false
+	}
+	fixed, exact := queryText(x.Sort)
+	q := literalTokens(fixed)
+	if !exact {
+		q = append(q, token{wildcard: true})
+	}
+	return patternsIntersect(q, tokensOf(other.Sort))
+}
+
+// queryText is the fixed text a generated partition query limits sort keys
+// to: the whole key when it is constant (exact), else its literal
+// beginning, which is empty when it has none.
+func queryText(vd *val.ValDef) (fixed string, exact bool) {
+	switch {
+	case vd == nil || vd.IsZero():
+		return "", false
+	case vd.Const != nil:
+		return constText(vd.Const), true
+	case vd.FromField != "":
+		return "", false
+	case vd.Format.IsConstant():
+		return vd.Format.Raw, true
+	}
+	return vd.Format.LiteralPrefix(), false
+}
+
+// distinguished reports whether the typed reads of x can tell its items
+// apart from those of other: x has a discriminator that other's items do
+// not hold. Two discriminators on different attributes do not count, since
+// nothing stops other's items from holding x's attribute.
+func distinguished(x, other keyUser) bool {
+	if x.Discriminator == nil {
+		return false
+	}
+	if other.Discriminator == nil {
+		return true
+	}
+	return other.Discriminator.Attribute == x.Discriminator.Attribute && !x.Discriminator.Same(*other.Discriminator)
+}
+
+func describeKey(u keyUser) string {
+	s := patternText(&u.Partition)
+	if u.Sort != nil {
+		s += " / " + patternText(u.Sort)
+	}
+	return s
+}
+
+func patternText(vd *val.ValDef) string {
+	switch {
+	case vd == nil:
+		return "*"
+	case vd.Const != nil:
+		return fmt.Sprintf("%v", constText(vd.Const))
+	case vd.FromField != "":
+		return "{" + vd.FromField + "}"
+	case vd.Format != nil:
+		return vd.Format.Raw
+	}
+	return "?"
+}
+
+// keysCanCoincide reports whether a key of a and a key of b can be equal:
+// both their partition keys and their sort keys can.
+func keysCanCoincide(a, b keyUser) bool {
+	if !patternsIntersect(tokensOf(&a.Partition), tokensOf(&b.Partition)) {
+		return false
+	}
+	return patternsIntersect(tokensOf(a.Sort), tokensOf(b.Sort))
+}
+
+// A token is one character of literal text, or a wildcard (a field
+// reference), which can stand for any text.
+type token struct {
+	wildcard bool
+	char     rune
+}
+
+func tokensOf(vd *val.ValDef) []token {
+	if vd == nil || vd.IsZero() {
+		// No pattern: the key can hold anything.
+		return []token{{wildcard: true}}
+	}
+	if vd.Const != nil {
+		return literalTokens(constText(vd.Const))
+	}
+	if vd.FromField != "" {
+		return []token{{wildcard: true}}
+	}
+	var toks []token
+	for _, part := range vd.Format.Parts {
+		if part.IsLiteral {
+			toks = append(toks, literalTokens(part.Value)...)
+			continue
+		}
+		toks = append(toks, token{wildcard: true})
+	}
+	return toks
+}
+
+func literalTokens(s string) []token {
+	toks := make([]token, 0, len(s))
+	for _, r := range s {
+		toks = append(toks, token{char: r})
+	}
+	return toks
+}
+
+func constText(c *val.ConstValue) string {
+	if b, ok := c.Value.([]byte); ok {
+		return base64.StdEncoding.EncodeToString(b)
+	}
+	return fmt.Sprintf("%v", c.Value)
+}
+
+// patternsIntersect reports whether some text matches both patterns. A
+// wildcard is taken to match any text, the empty text included, which errs
+// on the side of reporting an overlap: a field of digits only, or of a fixed
+// width, would match less.
+func patternsIntersect(p, q []token) bool {
+	type pos struct{ i, j int }
+	seen := map[pos]bool{}
+	var match func(i, j int) bool
+	match = func(i, j int) bool {
+		if i == len(p) && j == len(q) {
+			return true
+		}
+		k := pos{i, j}
+		if v, ok := seen[k]; ok {
+			return v
+		}
+		seen[k] = false
+		var ok bool
+		switch {
+		case i < len(p) && p[i].wildcard:
+			// The wildcard of p stands for nothing more, or takes the next
+			// token of q as well.
+			ok = match(i+1, j) || (j < len(q) && match(i, j+1))
+		case j < len(q) && q[j].wildcard:
+			ok = match(i, j+1) || (i < len(p) && match(i+1, j))
+		case i < len(p) && j < len(q):
+			ok = p[i].char == q[j].char && match(i+1, j+1)
+		}
+		seen[k] = ok
+		return ok
+	}
+	return match(0, 0)
+}
