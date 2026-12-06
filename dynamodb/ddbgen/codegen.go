@@ -521,6 +521,22 @@ var tmplFuncs = template.FuncMap{
 		}
 		return ""
 	},
+	// entityConditionDoc explains, as comment lines, which items a query of a
+	// whole partition returns; see entityCondition.
+	"entityConditionDoc": func(kd *keyData, entity string) string {
+		var text string
+		switch {
+		case kd == nil:
+			return ""
+		case kd.IsConstant:
+			text = fmt.Sprintf("The query reads only the sort key %q, which every %s item has, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+		case kd.LiteralPrefix != "":
+			text = fmt.Sprintf("The query reads only sort keys that begin with %q, as every %s item's does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+		default:
+			text = fmt.Sprintf("The query returns every item of the partition: the sort key of %s does not begin with fixed text that would tell its items apart from other entities stored there.", entity)
+		}
+		return commentLines(text)
+	},
 	"allParams": func(idx indexData) string {
 		var parts []string
 		for _, p := range idx.PartitionKey.Params {
@@ -688,4 +704,18 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 		return buf.Bytes(), fmt.Errorf("formatting generated code: %w\n%s", err, buf.String())
 	}
 	return formatted, nil
+}
+
+// commentLines wraps text into "// " comment lines of at most 80 columns.
+func commentLines(text string) string {
+	var lines []string
+	line := "//"
+	for _, word := range strings.Fields(text) {
+		if len(line)+1+len(word) > 80 && line != "//" {
+			lines = append(lines, line)
+			line = "//"
+		}
+		line += " " + word
+	}
+	return strings.Join(append(lines, line), "\n")
 }
