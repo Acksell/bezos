@@ -106,7 +106,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 				}
 				for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
 					x, other := pair[0], pair[1]
-					if !queryReaches(x, other) || x.AllowOverlap {
+					if !queryReaches(x, other) {
 						continue
 					}
 					switch {
@@ -115,7 +115,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 							"warning: %s: %s, %s; its discriminator filters those items out, but they still consume read capacity.\n"+
 								"  A sort key that begins with text of its own avoids reading them.\n",
 							k, describeQuery(x), describeReach(other)))
-					case !coincide:
+					case !coincide && !x.AllowOverlap:
 						// A coincidence is reported above.
 						problems = append(problems, fmt.Sprintf(
 							"%s: %s, %s; its typed reads cannot tell those items apart%s",

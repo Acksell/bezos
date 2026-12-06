@@ -1324,8 +1324,8 @@ var _ ddbsdk.QueryBuilder[Archived] = ArchivedPrimaryQuery{}
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only sort keys that begin with "ARCHIVED#", which every
-// Archived sort key does, so items of other entities stored in the same
-// partition are not returned.
+// Archived sort key does, and its discriminator filters out the items of other
+// entities among them.
 func (idx *ArchivedIndexUtil) Partition(owner string) ArchivedPrimaryQuery {
 	return ArchivedPrimaryQuery{
 		idx: idx,
@@ -1475,8 +1475,8 @@ var _ ddbsdk.QueryBuilder[Tagged] = TaggedPrimaryQuery{}
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only sort keys that begin with "TAGGED#", which every Tagged
-// sort key does, so items of other entities stored in the same partition are
-// not returned.
+// sort key does, and its discriminator filters out the items of other entities
+// among them.
 func (idx *TaggedIndexUtil) Partition(owner string) TaggedPrimaryQuery {
 	return TaggedPrimaryQuery{
 		idx: idx,
