@@ -48,7 +48,8 @@ type Discriminator struct {
 	// such as "meta.type".
 	Attribute string
 	// Equals is the value of the attribute for this entity: a string or an
-	// integer, of a named type too.
+	// integer, of a named type too. It cannot be "" or 0, the value of a
+	// field that was never set.
 	Equals any
 }
 
@@ -66,6 +67,9 @@ func (d Discriminator) Validate() error {
 	for _, part := range d.Path() {
 		if part == "" {
 			return fmt.Errorf("discriminator attribute %q has an empty path component", d.Attribute)
+		}
+		if strings.ContainsAny(part, "[]") {
+			return fmt.Errorf("discriminator attribute %q: a name with brackets reads as a list element in queries", d.Attribute)
 		}
 	}
 	if _, _, err := d.value(); err != nil {
@@ -99,8 +103,14 @@ func (d Discriminator) value() (isNumber bool, text string, err error) {
 		}
 		return false, v.String(), nil
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if v.Int() == 0 {
+			return false, "", fmt.Errorf("discriminator %q: value cannot be 0", d.Attribute)
+		}
 		return true, strconv.FormatInt(v.Int(), 10), nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if v.Uint() == 0 {
+			return false, "", fmt.Errorf("discriminator %q: value cannot be 0", d.Attribute)
+		}
 		return true, strconv.FormatUint(v.Uint(), 10), nil
 	}
 	return false, "", fmt.Errorf("discriminator %q: value must be a string or an integer, got %T", d.Attribute, d.Equals)

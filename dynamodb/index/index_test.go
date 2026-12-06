@@ -109,6 +109,10 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		{"named integer type", Discriminator{Attribute: "type", Equals: testLevel(2)}, false},
 		{"TTL attribute", Discriminator{Attribute: "ttl", Equals: "order"}, true},
 		{"empty named string", Discriminator{Attribute: "type", Equals: testKind("")}, true},
+		{"zero", Discriminator{Attribute: "type", Equals: 0}, true},
+		{"zero unsigned", Discriminator{Attribute: "type", Equals: uint8(0)}, true},
+		{"brackets", Discriminator{Attribute: "kind[0]", Equals: "order"}, true},
+		{"brackets in a nested path", Discriminator{Attribute: "meta.a]", Equals: "order"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
