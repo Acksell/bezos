@@ -61,11 +61,13 @@ type QueryBuilder[T any] interface {
 // EventuallyConsistentQueryBuilder is a query that can be read with eventual
 // consistency, which every query can. [Client.EventuallyConsistent] takes it.
 //
-// A query on a global secondary index implements only this, not
-// [QueryBuilder]: DynamoDB cannot read such an index with strong
-// consistency, so [Client.NewQuery] does not take it, and the caller says
-// with db.EventuallyConsistent().NewQuery that a read which may miss a
-// recent write is fine.
+// A query on a global secondary index, from generated code or
+// [QueryDef.OnIndex], implements only this, not [QueryBuilder]: DynamoDB
+// cannot read such an index with strong consistency, so [Client.NewQuery]
+// does not take it, and the caller says with db.EventuallyConsistent().NewQuery
+// that a read which may miss a recent write is fine. A QueryDef built by
+// hand with its IndexName set compiles with [Client.NewQuery], which then
+// returns [ErrIndexNotStronglyConsistent].
 type EventuallyConsistentQueryBuilder[T any] interface {
 	BuildEventuallyConsistent() QueryDef[T]
 }
