@@ -73,7 +73,11 @@ func Generate(opts GenerateOptions) error {
 		indexInfos = append(indexInfos, info)
 	}
 
-	if err := checkKeyOverlaps(indexInfos); err != nil {
+	warnings, err := checkKeyOverlaps(indexInfos)
+	for _, w := range warnings {
+		fmt.Fprint(os.Stderr, w)
+	}
+	if err != nil {
 		return err
 	}
 

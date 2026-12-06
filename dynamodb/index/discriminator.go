@@ -28,10 +28,14 @@ import (
 // only the items that hold the value, with a filter, and a typed lookup of
 // an item that holds another value, or none, fails.
 //
-// A discriminator is only needed where the keys of two entities of one
-// table or index can coincide. The code generator finds those and fails
-// until each of the entities has a discriminator, or acknowledges the
-// overlap with [PrimaryIndex.AllowAmbiguousKeys].
+// A discriminator is only needed where the typed reads of an entity can come
+// across the items of another: their keys can coincide, or a query of a
+// partition reads sort keys the other's items can have. The code generator
+// finds those and fails until each such entity has a discriminator, or
+// acknowledges it with [PrimaryIndex.AllowAmbiguousKeys]. It recommends
+// keys with a beginning of their own first, since a discriminator filters
+// the other items out only after reading them, and it warns where that
+// happens.
 type Discriminator struct {
 	// Attribute is the name of the attribute, or a path to a nested one
 	// such as "meta.type".

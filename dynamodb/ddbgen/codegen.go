@@ -512,7 +512,6 @@ var tmplFuncs = template.FuncMap{
 	// the literal text every sort key of the entity starts with. It is empty
 	// when the sort key has neither, and then nothing tells the entity apart
 	// from others in the partition.
-	// TODO(ai-review): refuse another entity whose sort keys can begin with this prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109915
 	"entityCondition": func(kd *keyData) string {
 		switch {
 		case kd == nil:
@@ -524,8 +523,6 @@ var tmplFuncs = template.FuncMap{
 		}
 		return ""
 	},
-	// entityConditionDoc explains, as comment lines, which items a query of a
-	// whole partition returns; see entityCondition.
 	// fixedAttribute is the arguments of WithFixedAttribute for d: its
 	// attribute and its value as a Go literal.
 	"fixedAttribute": func(d *index.Discriminator) string {
@@ -535,6 +532,8 @@ var tmplFuncs = template.FuncMap{
 		}
 		return strconv.Quote(d.Attribute) + ", " + value
 	},
+	// entityConditionDoc explains, as comment lines, which items a query of a
+	// whole partition returns; see entityCondition.
 	"entityConditionDoc": func(kd *keyData, entity string, discriminated bool) string {
 		var text string
 		switch {
