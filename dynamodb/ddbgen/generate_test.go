@@ -57,6 +57,33 @@ type discNumber struct {
 
 type discKind string
 
+type discZeroOmitted struct {
+	Kind int `dynamodbav:"kind,omitempty"`
+}
+
+type discSmall struct {
+	Kind int8 `dynamodbav:"kind"`
+}
+
+type discUnsigned struct {
+	Kind uint64 `dynamodbav:"kind"`
+}
+
+type discShadowed struct {
+	discBase
+	Kind string `dynamodbav:"type"`
+}
+
+type discNode struct {
+	*discNode
+	Kind string `dynamodbav:"type"`
+}
+
+type discNodeWithout struct {
+	*discNodeWithout
+	ID string
+}
+
 type discNumberAsString struct {
 	Kind int `dynamodbav:"kind,omitempty,string"`
 }
@@ -115,6 +142,14 @@ func TestDiscriminatorSetter(t *testing.T) {
 		{name: "pointer field", d: typ, entity: discPointer{}, want: `ddbgenSet(&e.Type, "order")`},
 		{name: "any field", d: typ, entity: discAny{}, want: `e.Type = "order"`},
 		{name: "number field", d: num, entity: discNumber{}, want: `e.Kind = 3`},
+		{name: "zero omitted", d: &index.Discriminator{Attribute: "kind", Equals: 0}, entity: discZeroOmitted{}, wantErr: `tagged ",omitempty"`},
+		{name: "nonzero with omitempty", d: num, entity: discZeroOmitted{}, want: `e.Kind = 3`},
+		{name: "too big for the field", d: &index.Discriminator{Attribute: "kind", Equals: 300}, entity: discSmall{}, wantErr: "does not fit"},
+		{name: "negative in an unsigned field", d: &index.Discriminator{Attribute: "kind", Equals: -1}, entity: discNumber{}, wantErr: "does not fit"},
+		{name: "beyond int64", d: &index.Discriminator{Attribute: "kind", Equals: uint64(1 << 63)}, entity: discUnsigned{}, want: `e.Kind = uint64(9223372036854775808)`},
+		{name: "own field over an embedded one", d: typ, entity: discShadowed{}, want: `e.Kind = "order"`},
+		{name: "recursive embedding", d: typ, entity: discNode{}, want: `e.Kind = "order"`},
+		{name: "recursive embedding, no field", d: typ, entity: discNodeWithout{}, wantErr: `no field stored in "type"`},
 		{name: "number stored as a string", d: num, entity: discNumberAsString{}, wantErr: `tagged ",string"`},
 		{name: "named string value", d: &index.Discriminator{Attribute: "type", Equals: discKind("order")}, entity: discTagged{}, want: `e.Kind = "order"`},
 		{name: "number value in a string field", d: &index.Discriminator{Attribute: "type", Equals: 3}, entity: discTagged{}, wantErr: "cannot be stored"},
