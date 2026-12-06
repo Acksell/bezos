@@ -37,7 +37,7 @@ type DynamoKeyValue interface {
 //
 //	// The same on a GSI, which can only be read eventually consistently:
 //	g := QueryPartition(usersTable, "EMAIL#ninja@example.com").OnIndex("GSI1")
-//	db.NewEventualQuery(g)
+//	db.EventuallyConsistent().NewQuery(g)
 //
 // #3 Use an external library that builds queries.
 //
@@ -52,21 +52,22 @@ type DynamoKeyValue interface {
 // and returns the raw items.
 //
 // A QueryBuilder can be read with strong consistency, so both
-// [Client.NewQuery] and [Client.NewEventualQuery] take it. A query on a
-// global secondary index is only an [EventualQueryBuilder].
+// [Client.NewQuery] and db.EventuallyConsistent().NewQuery take it. A query on a
+// global secondary index is only an [EventuallyConsistentQueryBuilder].
 type QueryBuilder[T any] interface {
 	Build() QueryDef[T]
 }
 
-// EventualQueryBuilder is a query that can be read with eventual
-// consistency, which every query can. [Client.NewEventualQuery] takes it.
+// EventuallyConsistentQueryBuilder is a query that can be read with eventual
+// consistency, which every query can. [Client.EventuallyConsistent] takes it.
 //
 // A query on a global secondary index implements only this, not
 // [QueryBuilder]: DynamoDB cannot read such an index with strong
 // consistency, so [Client.NewQuery] does not take it, and the caller says
-// with NewEventualQuery that a read which may miss a recent write is fine.
-type EventualQueryBuilder[T any] interface {
-	BuildEventual() QueryDef[T]
+// with db.EventuallyConsistent().NewQuery that a read which may miss a
+// recent write is fine.
+type EventuallyConsistentQueryBuilder[T any] interface {
+	BuildEventuallyConsistent() QueryDef[T]
 }
 
 // QueryDef defines a query against a DynamoDB table or GSI.
@@ -101,8 +102,8 @@ type QueryDef[T any] struct {
 // Build returns itself, implementing [QueryBuilder].
 func (qd QueryDef[T]) Build() QueryDef[T] { return qd }
 
-// BuildEventual returns itself, implementing [EventualQueryBuilder].
-func (qd QueryDef[T]) BuildEventual() QueryDef[T] { return qd }
+// BuildEventuallyConsistent returns itself, implementing [EventuallyConsistentQueryBuilder].
+func (qd QueryDef[T]) BuildEventuallyConsistent() QueryDef[T] { return qd }
 
 // QueryPartition creates a QueryDef for a partition key query on the given table.
 // The partition value is constrained to valid DynamoDB key types.
@@ -130,7 +131,7 @@ func QueryPartitionOf[T any, P DynamoKeyValue](t table.TableDefinition, partitio
 }
 
 // OnIndex makes the query one of the named GSI. The result can only be
-// read with [Client.NewEventualQuery]; see [EventualQueryBuilder].
+// read with [Client.EventuallyConsistent]; see [EventuallyConsistentQueryBuilder].
 func (qd QueryDef[T]) OnIndex(name string) GSIQueryDef[T] {
 	qd.IndexName = &name
 	return GSIQueryDef[T]{qd: qd}
@@ -150,14 +151,14 @@ func (qd QueryDef[T]) WithDiscriminator(d *index.Discriminator) QueryDef[T] {
 }
 
 // GSIQueryDef is a query on a global secondary index. It is a [QueryDef]
-// that only [Client.NewEventualQuery] takes. Create it with
+// that only [Client.EventuallyConsistent] takes. Create it with
 // [QueryDef.OnIndex].
 type GSIQueryDef[T any] struct {
 	qd QueryDef[T]
 }
 
-// BuildEventual returns the query, implementing [EventualQueryBuilder].
-func (g GSIQueryDef[T]) BuildEventual() QueryDef[T] { return g.qd }
+// BuildEventuallyConsistent returns the query, implementing [EventuallyConsistentQueryBuilder].
+func (g GSIQueryDef[T]) BuildEventuallyConsistent() QueryDef[T] { return g.qd }
 
 // WithSKCondition sets the sort key condition for the query. Returns a new
 // GSIQueryDef.
@@ -218,11 +219,11 @@ func NewQuerier[T any](ddb ddbiface.ReadWriteClient, qb QueryBuilder[T]) *Querie
 	}
 }
 
-// NewEventualQuerier creates a Querier that reads with eventual consistency.
-func NewEventualQuerier[T any](ddb ddbiface.ReadWriteClient, qb EventualQueryBuilder[T]) *Querier[T] {
+// NewEventuallyConsistentQuerier creates a Querier that reads with eventual consistency.
+func NewEventuallyConsistentQuerier[T any](ddb ddbiface.ReadWriteClient, qb EventuallyConsistentQueryBuilder[T]) *Querier[T] {
 	return &Querier[T]{
 		awsddb:   ddb,
-		queryDef: qb.BuildEventual(),
+		queryDef: qb.BuildEventuallyConsistent(),
 		pageSize: defaultPageSize,
 	}
 }
@@ -268,7 +269,7 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		// Only reachable with a QueryDef literal that sets IndexName:
 		// OnIndex and generated GSI queries do not compile with NewQuery.
 		return nil, fmt.Errorf("%w: the query on index %q of table %q may miss a write made just before it; "+
-			"if that is fine here, run it with NewEventualQuery",
+			"if that is fine here, run it with db.EventuallyConsistent().NewQuery",
 			ErrIndexNotStronglyConsistent, *q.queryDef.IndexName, q.queryDef.Table.Name)
 	}
 
