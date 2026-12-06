@@ -104,13 +104,20 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 
 // From finds the item of this lookup among the results of
 // [Client.GetItemsBatch] or [Client.GetItemsTx], by its key, and decodes it
-// into T. It returns nil if the item is not among them:
+// into T. It returns nil if the item is not among them. The lookups can be
+// of different entities:
+//
+//	user := UserIndex.Get("a")
+//	order := OrderIndex.Get("t1", "o1")
+//	items, err := db.GetItemsTx(ctx, user, order)
+//	u, err := user.From(items)  // *User
+//	o, err := order.From(items) // *Order
+//
+// and of projections, decoded into the projection:
 //
 //	name := UserIndex.Get("a").Projection[UserName]()
-//	order := OrderIndex.Get("t1", "o1")
 //	items, err := db.GetItemsBatch(ctx, name, order)
 //	n, err := name.From(items) // *UserName
-//	o, err := order.From(items) // *Order
 func (d GetDef[T]) From(items []Item) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
