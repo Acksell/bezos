@@ -154,10 +154,9 @@ func (q {{$idx.Name}}PrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[{
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
-{{- if entityCondition $idx.SortKey}}
+{{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator}}
 //
-// The query is limited to the sort keys of {{resultType $idx}}, so that other
-// entities stored in the same partition are not returned.
+{{.}}
 {{- end}}
 func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$idx.Name}}PrimaryQuery {
 	return {{$idx.Name}}PrimaryQuery{
@@ -236,10 +235,9 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventuallyConsistent() ddbsdk.Quer
 var _ ddbsdk.EventuallyConsistentQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
 
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
-{{- if entityCondition $gsi.SortKey}}
+{{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator}}
 //
-// The query is limited to the sort keys of {{resultType $idx}}, so that other
-// entities stored in the same partition are not returned.
+{{.}}
 {{- end}}
 func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.PartitionKey}}) {{$idx.Name}}{{$gsi.Name}}Query {
 	return {{$idx.Name}}{{$gsi.Name}}Query{

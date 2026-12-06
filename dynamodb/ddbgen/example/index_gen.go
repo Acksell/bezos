@@ -106,8 +106,9 @@ var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query is limited to the sort keys of Order, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "ORDER#", as every Order
+// item's does, so items of other entities stored in the same partition are not
+// returned.
 func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
 		idx: idx,
@@ -243,8 +244,9 @@ var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query is limited to the sort keys of Message, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "MSG#", as every Message
+// item's does, so items of other entities stored in the same partition are not
+// returned.
 func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
 		idx: idx,
@@ -380,8 +382,9 @@ var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query is limited to the sort keys of Event, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "EVENT#", as every Event
+// item's does, so items of other entities stored in the same partition are not
+// returned.
 func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	return EventPrimaryQuery{
 		idx: idx,
@@ -543,8 +546,9 @@ var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query is limited to the sort keys of RandomEntity, so that other
-// entities stored in the same partition are not returned.
+// The query reads only the sort key "SGVsbG8=", which every RandomEntity item
+// has, so items of other entities stored in the same partition are not
+// returned.
 func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
 		idx: idx,
@@ -586,8 +590,9 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[RandomEntity] = RandomEntityGSI1Qu
 
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
-// The query is limited to the sort keys of RandomEntity, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "SAME#", as every RandomEntity
+// item's does, so items of other entities stored in the same partition are not
+// returned.
 func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
@@ -747,6 +752,9 @@ func (q PostPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] { re
 var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
+//
+// The discriminator of Post filters out the items of other entities stored in
+// the partition. Filtered items still consume read capacity.
 func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
@@ -787,6 +795,10 @@ func (q PostByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] {
 var _ ddbsdk.EventuallyConsistentQueryBuilder[Post] = PostByAuthorQuery{}
 
 // Partition creates a query for the given partition key on the ByAuthor GSI.
+//
+// The query reads every item of the partition, since the sort key of Post does
+// not begin with fixed text, and its discriminator filters out the items of
+// other entities. Filtered items still consume read capacity.
 func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
@@ -946,6 +958,9 @@ func (q CommentPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment
 var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
+//
+// The discriminator of Comment filters out the items of other entities stored
+// in the partition. Filtered items still consume read capacity.
 func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
@@ -986,6 +1001,10 @@ func (q CommentByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Commen
 var _ ddbsdk.EventuallyConsistentQueryBuilder[Comment] = CommentByAuthorQuery{}
 
 // Partition creates a query for the given partition key on the ByAuthor GSI.
+//
+// The query reads every item of the partition, since the sort key of Comment
+// does not begin with fixed text, and its discriminator filters out the items
+// of other entities. Filtered items still consume read capacity.
 func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuery {
 	return CommentByAuthorQuery{
 		idx: &idx,
@@ -1171,8 +1190,8 @@ var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query is limited to the sort keys of User, so that other
-// entities stored in the same partition are not returned.
+// The query reads only the sort key "PROFILE", which every User item has, so
+// items of other entities stored in the same partition are not returned.
 func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
 		idx: idx,
@@ -1214,8 +1233,9 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI1Query{}
 
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
-// The query is limited to the sort keys of User, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "USER#", as every User item's
+// does, so items of other entities stored in the same partition are not
+// returned.
 func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
 		idx: &idx,
@@ -1293,8 +1313,9 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI2Query{}
 
 // Partition creates a query for the given partition key on the GSI2 GSI.
 //
-// The query is limited to the sort keys of User, so that other
-// entities stored in the same partition are not returned.
+// The query reads only sort keys that begin with "USER#", as every User item's
+// does, so items of other entities stored in the same partition are not
+// returned.
 func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
 		idx: &idx,
