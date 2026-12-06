@@ -32,8 +32,9 @@ import (
 // A discriminator is only needed where the typed reads of an entity can come
 // across the items of another: their keys can coincide, or a query of a
 // partition reads sort keys the other's items can have. The code generator
-// finds those and fails until each such entity has a discriminator, or
-// acknowledges it with [PrimaryIndex.AllowAmbiguousKeys]. It recommends
+// finds those and fails until both entities have a discriminator on the same
+// attribute, with values of their own, or the entity whose reads are
+// affected acknowledges it with [PrimaryIndex.AllowAmbiguousKeys]. It recommends
 // keys with a beginning of their own first, since a discriminator filters
 // the other items out only after reading them, and it warns where that
 // happens.
