@@ -47,7 +47,7 @@ type EventuallyConsistentReader struct {
 
 // Get is [Client.Get] with an eventually consistent read.
 func (r EventuallyConsistentReader) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
-	return getTyped(ctx, r.c, def, false)
+	return r.c.getTyped(ctx, def, false)
 }
 
 // GetItem is [Client.GetItem] with an eventually consistent read.
