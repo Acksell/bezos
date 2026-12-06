@@ -151,7 +151,7 @@ func (q {{$idx.Name}}PrimaryQuery) Build() ddbsdk.QueryDef[{{resultType $idx}}] 
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
-{{- with entityConditionDoc $idx.SortKey (resultType $idx)}}
+{{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator}}
 //
 {{.}}
 {{- end}}
@@ -224,7 +224,7 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) Build() ddbsdk.QueryDef[{{resultType $i
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
 
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
-{{- with entityConditionDoc $gsi.SortKey (resultType $idx)}}
+{{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator}}
 //
 {{.}}
 {{- end}}

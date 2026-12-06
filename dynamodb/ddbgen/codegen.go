@@ -523,15 +523,19 @@ var tmplFuncs = template.FuncMap{
 	},
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
-	"entityConditionDoc": func(kd *keyData, entity string) string {
+	"entityConditionDoc": func(kd *keyData, entity string, discriminated bool) string {
 		var text string
 		switch {
-		case kd == nil:
+		case kd == nil && !discriminated:
 			return ""
+		case kd == nil:
+			text = fmt.Sprintf("The discriminator of %s filters out the items of other entities stored in the partition. Filtered items still consume read capacity.", entity)
 		case kd.IsConstant:
 			text = fmt.Sprintf("The query reads only the sort key %q, which every %s item has, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
 		case kd.LiteralPrefix != "":
 			text = fmt.Sprintf("The query reads only sort keys that begin with %q, as every %s item's does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+		case discriminated:
+			text = fmt.Sprintf("The query reads every item of the partition, since the sort key of %s does not begin with fixed text, and its discriminator filters out the items of other entities. Filtered items still consume read capacity.", entity)
 		default:
 			text = fmt.Sprintf("The query returns every item of the partition: the sort key of %s does not begin with fixed text that would tell its items apart from other entities stored there.", entity)
 		}

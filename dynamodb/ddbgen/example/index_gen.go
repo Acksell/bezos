@@ -726,6 +726,9 @@ func (q PostPrimaryQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
 var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
+//
+// The discriminator of Post filters out the items of other entities stored in
+// the partition. Filtered items still consume read capacity.
 func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
@@ -758,6 +761,10 @@ func (q PostByAuthorQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
 var _ ddbsdk.QueryBuilder[Post] = PostByAuthorQuery{}
 
 // Partition creates a query for the given partition key on the ByAuthor GSI.
+//
+// The query reads every item of the partition, since the sort key of Post does
+// not begin with fixed text, and its discriminator filters out the items of
+// other entities. Filtered items still consume read capacity.
 func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
@@ -913,6 +920,9 @@ func (q CommentPrimaryQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
 var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
+//
+// The discriminator of Comment filters out the items of other entities stored
+// in the partition. Filtered items still consume read capacity.
 func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
@@ -945,6 +955,10 @@ func (q CommentByAuthorQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
 var _ ddbsdk.QueryBuilder[Comment] = CommentByAuthorQuery{}
 
 // Partition creates a query for the given partition key on the ByAuthor GSI.
+//
+// The query reads every item of the partition, since the sort key of Comment
+// does not begin with fixed text, and its discriminator filters out the items
+// of other entities. Filtered items still consume read capacity.
 func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuery {
 	return CommentByAuthorQuery{
 		idx: &idx,
