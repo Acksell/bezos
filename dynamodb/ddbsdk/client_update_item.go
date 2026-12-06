@@ -18,16 +18,16 @@ func (c *Client) UpdateItem(ctx context.Context, u UpdateItemAction) error {
 	if err != nil {
 		return fmt.Errorf("failed to convert update to update item: %w", err)
 	}
-	uu, explains := u.(*UnsafeUpdate)
-	explains = explains && !uu.allowCreation
-	if explains && update.ReturnValuesOnConditionCheckFailure == "" {
+	uu, ok := u.(*UnsafeUpdate)
+	mustExist := ok && !uu.allowCreation
+	if mustExist && update.ReturnValuesOnConditionCheckFailure == "" {
 		// Tells a missing item apart from a failed condition of the caller's.
 		update.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailureAllOld
 	}
 	_, err = c.awsddb.UpdateItem(ctx, update)
 	if err != nil {
 		var failed *types.ConditionalCheckFailedException
-		if explains && errors.As(err, &failed) && failed.Item == nil {
+		if mustExist && errors.As(err, &failed) && failed.Item == nil {
 			return fmt.Errorf("failed to update item: %w (%w)", ErrItemNotFound, err)
 		}
 		return fmt.Errorf("failed to update item: %w", err)
