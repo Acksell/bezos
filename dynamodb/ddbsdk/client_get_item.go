@@ -54,8 +54,7 @@ type GetDef[T any] struct {
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
 
-	err   error
-	fixed []fixedAttribute
+	err error
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -83,20 +82,8 @@ func (d GetDef[T]) Projection[P any]() GetDef[P] {
 		Key:        d.Key,
 		Attributes: withKeyAttributes(attrs, d.Table),
 		TagKey:     d.TagKey,
-		fixed:      d.fixed,
 		err:        errors.Join(d.err, err),
 	}
-}
-
-// WithFixedAttribute makes [Client.Get] return [ErrAttributeMismatch] when
-// the item found does not hold value at path, such as an item of another
-// entity that has the same key. Path names a top-level attribute, or a
-// nested one with dots, such as "meta.type". Returns a new GetDef.
-//
-// Generated code calls it for an index with a discriminator.
-func (d GetDef[T]) WithFixedAttribute(path string, value any) GetDef[T] {
-	d.fixed = append(d.fixed[:len(d.fixed):len(d.fixed)], fixedAttribute{path: path, value: value})
-	return d
 }
 
 // WithTagKey decodes the item with the struct tag tagKey, such as "json",
@@ -107,26 +94,17 @@ func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
 }
 
 // Request returns the lookup as a raw [GetItemRequest], implementing
-// [Lookup]. A projected lookup also reads the fixed attributes, so that
-// they can be checked.
+// [Lookup].
 func (d GetDef[T]) Request() (GetItemRequest, error) {
 	if d.err != nil {
 		return GetItemRequest{}, d.err
 	}
-	attrs := d.Attributes
-	if len(attrs) > 0 {
-		for _, f := range d.fixed {
-			attrs = appendUnique(attrs[:len(attrs):len(attrs)], f.path)
-		}
-	}
-	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
+	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: d.Attributes}, nil
 }
 
 // From finds the item of this lookup among the results of
 // [Client.GetItemsBatch] or [Client.GetItemsTx], by its key, and decodes it
-// into T. It returns nil if the item is not among them, and
-// [ErrAttributeMismatch] if it does not hold a fixed attribute, such as the
-// item of another entity:
+// into T. It returns nil if the item is not among them:
 //
 //	name := UserIndex.Get("a").Projection[UserName]()
 //	order := OrderIndex.Get("t1", "o1")
@@ -141,9 +119,6 @@ func (d GetDef[T]) From(items []Item) (*T, error) {
 	for _, item := range items {
 		if item == nil || !hasKey(item, key) {
 			continue
-		}
-		if err := checkFixed(item, d.fixed); err != nil {
-			return nil, err
 		}
 		v, err := decodeItem[T](trimItem(item, d.Attributes, d.Table), d.TagKey)
 		if err != nil {
@@ -188,9 +163,6 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 	}
 	item, err := c.getItem(ctx, req, consistent)
 	if err != nil || item == nil {
-		return nil, err
-	}
-	if err := checkFixed(item, def.fixed); err != nil {
 		return nil, err
 	}
 	v, err := decodeItem[T](item, def.TagKey)

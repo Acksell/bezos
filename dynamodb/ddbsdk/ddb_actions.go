@@ -47,8 +47,8 @@ type Put struct {
 
 	ttlExpiry *time.Time
 	gsiKeys   []table.PrimaryKey
-	fixed     []fixedAttribute
-	tagKey    string
+
+	tagKey string
 
 	c expression2.ConditionBuilder
 }
@@ -83,7 +83,6 @@ type UnsafeUpdate struct {
 	ttlExpiry          *time.Time
 	allowNonIdempotent bool
 	allowCreation      bool
-	fixed              []fixedAttribute
 
 	u expression2.UpdateBuilder
 	c expression2.ConditionBuilder

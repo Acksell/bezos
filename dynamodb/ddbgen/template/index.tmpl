@@ -72,22 +72,34 @@ func (idx *{{$idx.Name}}IndexUtil) GSIKeysFrom(e *{{$idx.EntityType}}) []table.P
 }
 {{end}}
 // UnsafePut creates a Put operation without optimistic locking.
+{{- with $idx.Discriminator}}
+// It first sets the discriminator {{.Attribute}} = {{discriminatorValue .}} on e.
+{{- end}}
 func (idx *{{$idx.Name}}IndexUtil) UnsafePut(e *{{$idx.EntityType}}) *ddbsdk.Put {
+	{{- with $idx.DiscriminatorSet}}
+	{{setDiscriminator . "e"}}
+	{{- end}}
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- else}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- end}}
 }
 {{if $idx.IsVersioned}}
 // SafePut creates a Put operation with optimistic locking.
 // If old is nil, acts as a conditional create (fails if item already exists).
 // If old is non-nil, fails unless the existing item's version matches old's version.
+{{- with $idx.Discriminator}}
+// It first sets the discriminator {{.Attribute}} = {{discriminatorValue .}} on new.
+{{- end}}
 func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx.EntityType}}) *ddbsdk.PutWithCondition {
+	{{- with $idx.DiscriminatorSet}}
+	{{setDiscriminator . "new"}}
+	{{- end}}
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- else}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- end}}
 }
 {{end}}
@@ -95,8 +107,7 @@ func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx
 // Get describes the lookup of one {{resultType $idx}} by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *{{$idx.Name}}IndexUtil) Get({{allParams $idx}}) ddbsdk.GetDef[{{resultType $idx}}] {
-	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{with $idx.Discriminator}}.
-		WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
+	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{if $idx.HasTagKey}}.
 		WithTagKey(idx.Definition().TagKey){{end}}
 }
 
@@ -107,10 +118,21 @@ func (idx *{{$idx.Name}}IndexUtil) Delete({{allParams $idx}}) *ddbsdk.Delete {
 
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *{{$idx.Name}}IndexUtil) UnsafeUpdate({{allParams $idx}}) *ddbsdk.UnsafeUpdate {
-	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{with $idx.Discriminator}}.
-		WithFixedAttribute({{fixedAttribute .}}){{end}}
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}}))
 }
-
+{{with $idx.Discriminator}}
+// SetDiscriminator sets {{.Attribute}} to {{discriminatorValue .}}, the discriminator of
+// {{$idx.EntityType}}. Add it to an update that may create the item, with
+// [ddbsdk.UnsafeUpdate.WithAllowItemCreation], so that typed queries find
+// the item; puts set the discriminator themselves.
+{{- if gt (len .Path) 1}}
+//
+// DynamoDB refuses it on an item that has no {{index .Path 0}} map yet.
+{{- end}}
+func (idx *{{$idx.Name}}IndexUtil) SetDiscriminator() ddbsdk.UpdateOp {
+	return ddbsdk.SetFieldOp({{printf "%q" .Attribute}}, {{discriminatorValue .}})
+}
+{{end}}
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
 // Use this in transactions for referential integrity checks.
 func (idx *{{$idx.Name}}IndexUtil) EnsureExists({{allParams $idx}}) *ddbsdk.ConditionCheck {
@@ -170,7 +192,7 @@ func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$
 		idx: idx,
 		qd:  ddbsdk.PartitionQueryOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
-			WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
+			WithFilter({{discriminatorFilter .}}){{end}}{{if $idx.HasTagKey}}.
 			WithTagKey(idx.Definition().TagKey){{end}},
 	}
 }
@@ -265,7 +287,7 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 		qd: ddbsdk.PartitionQueryOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
 			OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
-			WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
+			WithFilter({{discriminatorFilter .}}){{end}}{{if $idx.HasTagKey}}.
 			WithTagKey(idx.primary.Definition().TagKey){{end}},
 	}
 }
@@ -307,4 +329,26 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqua
 }
 {{end}}
 {{end}}
+{{end}}
+{{if .HasDiscriminators}}
+// ddbgenAlloc returns *p, allocating it first when it is nil.
+func ddbgenAlloc[T any](p **T) *T {
+	if *p == nil {
+		*p = new(T)
+	}
+	return *p
+}
+
+// ddbgenMap returns *m, making it first when it is nil.
+func ddbgenMap[M ~map[K]V, K comparable, V any](m *M) M {
+	if *m == nil {
+		*m = make(M)
+	}
+	return *m
+}
+
+// ddbgenSet points *p at a copy of v.
+func ddbgenSet[T any](p **T, v T) {
+	*p = &v
+}
 {{end}}

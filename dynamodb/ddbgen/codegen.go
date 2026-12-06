@@ -189,7 +189,8 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 		PartitionKey: pkData,
 		IsVersioned:  idx.IsVersioned,
 
-		Discriminator: idx.Discriminator,
+		Discriminator:    idx.Discriminator,
+		DiscriminatorSet: idx.DiscriminatorSet,
 	}
 
 	if idx.SortKey != nil && !idx.SortKey.IsZero() {
@@ -529,14 +530,25 @@ var tmplFuncs = template.FuncMap{
 		}
 		return ""
 	},
-	// fixedAttribute is the arguments of WithFixedAttribute for d: its
-	// attribute and its value as a Go literal.
-	"fixedAttribute": func(d *index.Discriminator) string {
+	// discriminatorValue is the value of d as a Go literal.
+	"discriminatorValue": func(d *index.Discriminator) string {
+		if d.IsNumber() {
+			return d.Text()
+		}
+		return strconv.Quote(d.Text())
+	},
+	// discriminatorFilter is the filter of a query on d.
+	"discriminatorFilter": func(d *index.Discriminator) string {
 		value := strconv.Quote(d.Text())
 		if d.IsNumber() {
 			value = d.Text()
 		}
-		return strconv.Quote(d.Attribute) + ", " + value
+		return fmt.Sprintf("expression.Name(%q).Equal(expression.Value(%s))", d.Attribute, value)
+	},
+	// setDiscriminator is the statement setting the discriminator on the
+	// entity variable entity.
+	"setDiscriminator": func(code, entity string) string {
+		return strings.ReplaceAll(code, discriminatorRoot, entity)
 	},
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
@@ -708,11 +720,17 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 		imports = append([]string{`"time"`}, imports...)
 	}
 
+	hasDiscriminators := false
+	for _, d := range idxDataList {
+		hasDiscriminators = hasDiscriminators || d.Discriminator != nil
+	}
+
 	tmplData := struct {
-		Package string
-		Imports []string
-		Indexes []indexData
-	}{packageName, imports, idxDataList}
+		Package           string
+		Imports           []string
+		Indexes           []indexData
+		HasDiscriminators bool
+	}{packageName, imports, idxDataList, hasDiscriminators}
 
 	tmpl, err := template.New("index.tmpl").Funcs(tmplFuncs).ParseFS(templates, "template/index.tmpl")
 	if err != nil {

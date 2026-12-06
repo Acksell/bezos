@@ -212,38 +212,56 @@ func TestPutWritesTheDiscriminator(t *testing.T) {
 		t.Fatalf("stored post has type %#v, want \"post\"", got)
 	}
 
-	comment, err := db.Get(ctx, CommentIndex.Get("c1"))
-	if err != nil {
-		t.Fatalf("Get failed: %v", err)
+	// The put sets the field on the entity passed in, too.
+	c := &Comment{ID: "c3"}
+	if err := db.PutItem(ctx, CommentIndex.UnsafePut(c)); err != nil {
+		t.Fatalf("put failed: %v", err)
 	}
-	if comment == nil || comment.Type != "comment" {
-		t.Fatalf("got %+v, want a comment whose Type was filled in", comment)
-	}
-
-	err = db.PutItem(ctx, CommentIndex.UnsafePut(&Comment{ID: "c3", Type: "post"}))
-	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
-		t.Fatalf("put of a comment holding type \"post\": got %v, want ErrAttributeMismatch", err)
+	if c.Type != "comment" {
+		t.Fatalf("Type = %q, want \"comment\"", c.Type)
 	}
 }
 
-func TestGetOfAnotherEntityFails(t *testing.T) {
-	db := seedFeed(t)
+func TestNestedDiscriminators(t *testing.T) {
+	db := ddbtest.NewMemoryClient(NotesTable)
 	ctx := context.Background()
 
-	post, err := db.Get(ctx, PostIndex.Get("c1"))
-	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
-		t.Fatalf("Get of a comment as a post: got %+v, %v, want ErrAttributeMismatch", post, err)
+	// A nil pointer or map on the path is allocated; one that is set keeps
+	// its other fields.
+	puts := []*ddbsdk.Put{
+		ArchivedIndex.UnsafePut(&Archived{Owner: "o", ID: "a1"}),
+		ArchivedIndex.UnsafePut(&Archived{Owner: "o", ID: "a2", Meta: &ArchiveMeta{Reason: "old"}}),
+		TaggedIndex.UnsafePut(&Tagged{Owner: "o", ID: "t1"}),
+		TaggedIndex.UnsafePut(&Tagged{Owner: "o", ID: "t2", Labels: map[string]string{"color": "red"}}),
+	}
+	for _, p := range puts {
+		if err := db.PutItem(ctx, p); err != nil {
+			t.Fatalf("put failed: %v", err)
+		}
 	}
 
-	// The check needs the discriminator even when the caller projects
-	// other attributes only.
-	_, err = db.Get(ctx, PostIndex.Get("c1").Projection[PostTitle]())
-	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
-		t.Fatalf("projected Get of a comment as a post: got %v, want ErrAttributeMismatch", err)
+	archived, err := db.NewQuery(ArchivedIndex.Partition("o")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
 	}
-	found, err := db.Get(ctx, PostIndex.Get("p1").Projection[PostTitle]())
-	if err != nil || found == nil || found.Title != "Hello" {
-		t.Fatalf("projected Get of a post: got %+v, %v", found, err)
+	if len(archived.Items) != 2 || archived.Items[0].Meta.Kind != "archived" ||
+		*archived.Items[1].Meta != (ArchiveMeta{Kind: "archived", Reason: "old"}) {
+		t.Fatalf("got %+v, want both archived notes with their kind", archived.Items)
+	}
+
+	tagged, err := db.NewQuery(TaggedIndex.Partition("o")).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(tagged.Items) != 2 || tagged.Items[0].Labels["kind"] != "tagged" ||
+		tagged.Items[1].Labels["kind"] != "tagged" || tagged.Items[1].Labels["color"] != "red" {
+		t.Fatalf("got %+v, want both tagged notes with their kind", tagged.Items)
+	}
+
+	// The update op sets the nested attribute on an existing item.
+	err = db.UpdateItem(ctx, ArchivedIndex.UnsafeUpdate("o", "a1").AddOp(ArchivedIndex.SetDiscriminator()))
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
 	}
 }
 
@@ -287,7 +305,7 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 	}
 }
 
-func TestUpdateKeepsToItsOwnEntity(t *testing.T) {
+func TestUpdatesThatCreateItems(t *testing.T) {
 	db := seedFeed(t)
 	ctx := context.Background()
 
@@ -296,29 +314,26 @@ func TestUpdateKeepsToItsOwnEntity(t *testing.T) {
 	if !errors.Is(err, ddbsdk.ErrItemNotFound) {
 		t.Fatalf("update of a missing post: got %v, want ErrItemNotFound", err)
 	}
-	// ...unless it may create the post, which then holds its discriminator.
+
+	// ...unless it may create the item. The update writes only what it
+	// sets, so typed queries miss the item it creates...
 	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New")).WithAllowItemCreation())
 	if err != nil {
 		t.Fatalf("update with item creation failed: %v", err)
 	}
-	post, err := db.Get(ctx, PostIndex.Get("p9"))
-	if err != nil || post == nil || post.Title != "New" || post.Type != "post" {
-		t.Fatalf("got %+v, %v, want the post created by the update", post, err)
+	posts, err := db.NewQuery(PostIndex.Partition("p9")).QueryAll(ctx)
+	if err != nil || len(posts.Items) != 0 {
+		t.Fatalf("got %+v, %v, want no post", posts, err)
 	}
 
-	// An update of a comment through the index of posts is refused, with or
-	// without item creation.
-	for _, update := range []*ddbsdk.UnsafeUpdate{
-		PostIndex.UnsafeUpdate("c1").AddOp(ddbsdk.SetFieldOp("title", "Hijacked")),
-		PostIndex.UnsafeUpdate("c1").AddOp(ddbsdk.SetFieldOp("title", "Hijacked")).WithAllowItemCreation(),
-	} {
-		if err := db.UpdateItem(ctx, update); !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
-			t.Fatalf("update of a comment as a post: got %v, want ErrAttributeMismatch", err)
-		}
+	// ...until it sets the discriminator too.
+	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(PostIndex.SetDiscriminator()))
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
 	}
-	comment, err := db.Get(ctx, CommentIndex.Get("c1"))
-	if err != nil || comment == nil || comment.Text != "Nice" {
-		t.Fatalf("comment changed: %+v, %v", comment, err)
+	posts, err = db.NewQuery(PostIndex.Partition("p9")).QueryAll(ctx)
+	if err != nil || len(posts.Items) != 1 || posts.Items[0].Title != "New" || posts.Items[0].Type != "post" {
+		t.Fatalf("got %+v, %v, want the post", posts, err)
 	}
 }
 
@@ -429,20 +444,6 @@ func TestFromPicksEachItemOfABatch(t *testing.T) {
 				t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 			}
 		})
-	}
-}
-
-func TestFromChecksTheDiscriminator(t *testing.T) {
-	db := seedFeed(t)
-	ctx := context.Background()
-
-	asPost := PostIndex.Get("c1")
-	items, err := db.GetItemsBatch(ctx, asPost)
-	if err != nil || len(items) != 1 {
-		t.Fatalf("batch: got %v, %v", items, err)
-	}
-	if _, err := asPost.From(items); !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
-		t.Fatalf("got %v, want ErrAttributeMismatch", err)
 	}
 }
 
