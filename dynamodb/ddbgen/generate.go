@@ -308,7 +308,7 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (strin
 		if err := fitsInteger(d, t); err != nil {
 			return "", fmt.Errorf("discriminator %q: %w", d.Attribute, err)
 		}
-		if last.omitEmpty && d.Text() == "0" {
+		if last.omitEmpty && !isPointer && d.Text() == "0" {
 			return "", fmt.Errorf("discriminator %q = 0: the field %s of %s is tagged \",omitempty\", so the 0 is not stored and the generated queries would not find the item",
 				d.Attribute, last.name, entityType.Name())
 		}

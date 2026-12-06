@@ -115,8 +115,8 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Note", "t", "{id}", "", note, false),
 			},
 			wantWarn: []string{
-				"a query of a Order partition reads every item of the partition, which can include items of Note",
-				"a query of a Note partition reads every item of the partition, which can include items of Order",
+				"a partition query of Order reads every item of the partition, which can include items of Note",
+				"a partition query of Note reads every item of the partition, which can include items of Order",
 				"still consume read capacity",
 			},
 		},
@@ -182,11 +182,11 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", nil, false),
 			},
 			wantErr: []string{
-				`a query of a Order partition reads the sort keys that begin with "ORDER#", which can include items of Summary (TENANT#{id} / ORDER#SUMMARY)`,
+				`a partition query of Order reads the sort keys that begin with "ORDER#", which can include items of Summary (TENANT#{id} / ORDER#SUMMARY)`,
 				"1. Give its keys a beginning of their own",
 			},
 			// The query of a summary reads its constant sort key only.
-			notInErr: []string{"coincide", "a query of a Summary partition"},
+			notInErr: []string{"coincide", "a partition query of Summary"},
 		},
 		{
 			name: "a shared sort key prefix and a discriminator",
@@ -202,7 +202,7 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", order, false),
 				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", &index.Discriminator{Attribute: "type", Equals: "summary"}, false),
 			},
-			wantWarn: []string{`a query of a Order partition reads the sort keys that begin with "ORDER#", which can include items of Summary`},
+			wantWarn: []string{`a partition query of Order reads the sort keys that begin with "ORDER#", which can include items of Summary`},
 		},
 		{
 			name: "a shared sort key prefix, acknowledged",
