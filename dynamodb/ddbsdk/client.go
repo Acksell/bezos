@@ -27,9 +27,12 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 	return NewWriteBatch(c.awsddb, opts...)
 }
 
-// NewQuery creates a new querier.
+// NewQuery creates a querier that reads with strong consistency. For a
+// query on a global secondary index, or any other eventually consistent
+// query, use EventuallyConsistent().NewQuery instead, see
+// [Client.EventuallyConsistent].
 //
-// Configure with method chaining: Descending(), PageSize(n), Projection(...), Filter(...), EventuallyConsistent().
+// Configure with method chaining: Descending(), PageSize(n), Projection(...), Filter(...).
 //
 // The items of the result have the type the query was built for. A query
 // from generated code returns entities:

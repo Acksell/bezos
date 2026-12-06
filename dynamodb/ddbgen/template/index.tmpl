@@ -170,6 +170,9 @@ type {{$idx.Name}}PrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q {{$idx.Name}}PrimaryQuery) Build() ddbsdk.QueryDef[{{resultType $idx}}] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q {{$idx.Name}}PrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[{{resultType $idx}}] { return q.qd }
+
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -227,24 +230,37 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{sk
 // {{$idx.Name}}Index{{$gsi.Name}} - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// {{$idx.Name}}Index{{$gsi.Name}}Util provides query methods for the {{$gsi.Name}} GSI.
+// {{$idx.Name}}Index{{$gsi.Name}}Util is the type of [{{$idx.Name}}Index{{$gsi.Name}}].
 type {{$idx.Name}}Index{{$gsi.Name}}Util struct {
 	primary *{{$idx.Name}}IndexUtil
 }
 
-// {{$idx.Name}}Index{{$gsi.Name}} is the query-only wrapper for the {{$gsi.Name}} GSI.
+// {{$idx.Name}}Index{{$gsi.Name}} queries the {{$gsi.Name}} GSI of {{resultType $idx}}.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery({{$idx.Name}}Index{{$gsi.Name}}.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var {{$idx.Name}}Index{{$gsi.Name}} = {{$idx.Name}}Index{{$gsi.Name}}Util{primary: &{{$idx.Name}}Index}
 
 // {{$idx.Name}}{{$gsi.Name}}Query is a query builder for the {{$gsi.Name}} GSI.
 type {{$idx.Name}}{{$gsi.Name}}Query struct {
 	idx *{{$idx.Name}}Index{{$gsi.Name}}Util
-	qd  ddbsdk.QueryDef[{{resultType $idx}}]
+	qd  ddbsdk.GSIQueryDef[{{resultType $idx}}]
 }
 
-// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) Build() ddbsdk.QueryDef[{{resultType $idx}}] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventuallyConsistent() ddbsdk.QueryDef[{{resultType $idx}}] {
+	return q.qd.BuildEventuallyConsistent()
+}
 
-var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
 
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
 {{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
@@ -254,45 +270,46 @@ var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query
 func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.PartitionKey}}) {{$idx.Name}}{{$gsi.Name}}Query {
 	return {{$idx.Name}}{{$gsi.Name}}Query{
 		idx: &idx,
-		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
+		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
+			OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
 			WithFilter({{discriminatorFilter .}}){{end}},
 	}
 }
 {{if and $gsi.HasSortKey (not $gsi.SortKey.IsConstant)}}
-// {{skPrefix $gsi.SortKey}}Equals adds a sort key equals condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Equals({{skEqualsParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}Equals adds a sort key equals condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Equals({{skEqualsParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.Equals({{skEqualsFormatExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}BeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}BeginsWith({{skBeginsWithParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}BeginsWith adds a sort key begins_with condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}BeginsWith({{skBeginsWithParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith({{skBeginsWithExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}Between adds a sort key between condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Between({{skBetweenParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}Between adds a sort key between condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Between({{skBetweenParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $gsi.SortKey}}, {{skBetweenEndExpr $gsi.SortKey}}))
 }
 
 {{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
-// {{skPrefix $gsi.SortKey}}GreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}GreaterThan adds a sort key > condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual({{skBoundExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}LessThan adds a sort key < condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}LessThan adds a sort key < condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan({{skBoundExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// {{skPrefix $gsi.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual({{skBoundExpr $gsi.SortKey}}))
 }
 {{end}}

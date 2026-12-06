@@ -2,6 +2,7 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/table"
@@ -452,8 +453,16 @@ func TestQuery_OnGSI(t *testing.T) {
 	}
 
 	// Query via the GSI - this should use gsi1pk/gsi1sk, not pk/sk
+	// NewQuery does not take a GSI query; only a QueryDef literal can get
+	// one there, and it is refused before it is sent.
+	literal := QueryDef[Item]{Table: gsiTable, IndexName: ptr("ByEmail"), Partition: "email#alice@test.com"}
+	_, err := db.NewQuery(literal).QueryAll(ctx)
+	if !errors.Is(err, ErrIndexNotStronglyConsistent) {
+		t.Fatalf("got %v, want ErrIndexNotStronglyConsistent", err)
+	}
+
 	qb := QueryPartition(gsiTable, "email#alice@test.com").OnIndex("ByEmail")
-	querier := db.NewQuery(qb)
+	querier := db.EventuallyConsistent().NewQuery(qb)
 
 	result, err := querier.QueryAll(ctx)
 	if err != nil {
@@ -475,3 +484,6 @@ func TestQuery_OnGSI(t *testing.T) {
 		}
 	}
 }
+
+// A query read with strong consistency can also be read eventually.
+var _ EventuallyConsistentQueryBuilder[Item] = QueryBuilder[Item](nil)
