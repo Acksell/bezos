@@ -3,6 +3,7 @@ package example
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
@@ -85,12 +86,25 @@ func TestQueryReturnsEntities(t *testing.T) {
 		t.Fatalf("got %+v, want the two orders of 2026", orders)
 	}
 
-	page, err := db.NewQuery(OrderIndex.Partition("t1")).Descending().PageSize(1).Next(ctx)
-	if err != nil {
-		t.Fatalf("paged query failed: %v", err)
+	q := db.NewQuery(OrderIndex.Partition("t1")).Descending().PageSize(1)
+	var ids []string
+	for {
+		page, err := q.Next(ctx)
+		if err != nil {
+			t.Fatalf("paged query failed: %v", err)
+		}
+		if len(page.Items) > 1 {
+			t.Fatalf("got %d items on a page of size 1", len(page.Items))
+		}
+		for _, o := range page.Items {
+			ids = append(ids, o.OrderID)
+		}
+		if page.IsDone {
+			break
+		}
 	}
-	if len(page.Items) != 1 || page.Items[0].OrderID != "2026-01-02" || page.IsDone {
-		t.Fatalf("got %+v (done=%v), want the latest order and more to come", page.Items, page.IsDone)
+	if !slices.Equal(ids, []string{"2026-01-02", "2026-01-01", "2025-12-31"}) {
+		t.Fatalf("got %v over the pages, want the three orders of t1, latest first", ids)
 	}
 }
 
@@ -207,8 +221,8 @@ func TestPutWritesTheDiscriminator(t *testing.T) {
 	}
 
 	err = db.PutItem(ctx, CommentIndex.UnsafePut(&Comment{ID: "c3", Type: "post"}))
-	if !errors.Is(err, ddbsdk.ErrDiscriminatorMismatch) {
-		t.Fatalf("put of a comment holding type \"post\": got %v, want ErrDiscriminatorMismatch", err)
+	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
+		t.Fatalf("put of a comment holding type \"post\": got %v, want ErrAttributeMismatch", err)
 	}
 }
 
@@ -217,15 +231,15 @@ func TestGetOfAnotherEntityFails(t *testing.T) {
 	ctx := context.Background()
 
 	post, err := db.Get(ctx, PostIndex.Get("c1"))
-	if !errors.Is(err, ddbsdk.ErrOtherEntity) {
-		t.Fatalf("Get of a comment as a post: got %+v, %v, want ErrOtherEntity", post, err)
+	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
+		t.Fatalf("Get of a comment as a post: got %+v, %v, want ErrAttributeMismatch", post, err)
 	}
 
 	// The check needs the discriminator even when the caller projects
 	// other attributes only.
 	_, err = db.Get(ctx, PostIndex.Get("c1").Project("title"))
-	if !errors.Is(err, ddbsdk.ErrOtherEntity) {
-		t.Fatalf("projected Get of a comment as a post: got %v, want ErrOtherEntity", err)
+	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
+		t.Fatalf("projected Get of a comment as a post: got %v, want ErrAttributeMismatch", err)
 	}
 	found, err := db.Get(ctx, PostIndex.Get("p1").Project("title"))
 	if err != nil || found == nil || found.Title != "Hello" {
@@ -273,23 +287,34 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 	}
 }
 
-func TestUpdateWritesTheDiscriminator(t *testing.T) {
+func TestUpdateKeepsToItsOwnEntity(t *testing.T) {
 	db := seedFeed(t)
 	ctx := context.Background()
 
-	// An update of a post that does not exist creates it, as a post.
-	if err := db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New"))); err != nil {
-		t.Fatalf("update failed: %v", err)
+	// An update of a post that does not exist fails...
+	err := db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New")))
+	if !errors.Is(err, ddbsdk.ErrItemNotFound) {
+		t.Fatalf("update of a missing post: got %v, want ErrItemNotFound", err)
+	}
+	// ...unless it may create the post, which then holds its discriminator.
+	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("p9").AddOp(ddbsdk.SetFieldOp("title", "New")).WithAllowItemCreation())
+	if err != nil {
+		t.Fatalf("update with item creation failed: %v", err)
 	}
 	post, err := db.Get(ctx, PostIndex.Get("p9"))
-	if err != nil || post == nil || post.Title != "New" {
+	if err != nil || post == nil || post.Title != "New" || post.Type != "post" {
 		t.Fatalf("got %+v, %v, want the post created by the update", post, err)
 	}
 
-	// An update of a comment through the index of posts is refused.
-	err = db.UpdateItem(ctx, PostIndex.UnsafeUpdate("c1").AddOp(ddbsdk.SetFieldOp("title", "Hijacked")))
-	if err == nil {
-		t.Fatal("update of a comment as a post succeeded")
+	// An update of a comment through the index of posts is refused, with or
+	// without item creation.
+	for _, update := range []*ddbsdk.UnsafeUpdate{
+		PostIndex.UnsafeUpdate("c1").AddOp(ddbsdk.SetFieldOp("title", "Hijacked")),
+		PostIndex.UnsafeUpdate("c1").AddOp(ddbsdk.SetFieldOp("title", "Hijacked")).WithAllowItemCreation(),
+	} {
+		if err := db.UpdateItem(ctx, update); !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
+			t.Fatalf("update of a comment as a post: got %v, want ErrAttributeMismatch", err)
+		}
 	}
 	comment, err := db.Get(ctx, CommentIndex.Get("c1"))
 	if err != nil || comment == nil || comment.Text != "Nice" {
@@ -331,5 +356,21 @@ func TestEntityWithJSONTags(t *testing.T) {
 	res, err := db.NewQuery(BookmarkIndex.Partition("u1")).QueryAll(ctx)
 	if err != nil || len(res.Items) != 1 || res.Items[0] != *b {
 		t.Fatalf("query: got %+v, %v, want the bookmark", res, err)
+	}
+}
+
+func TestEntityWithABinaryConstantSortKey(t *testing.T) {
+	ctx := context.Background()
+	db := ddbtest.NewMemoryClient(SingleTable)
+
+	if err := db.PutItem(ctx, RandomEntityIndex.UnsafePut(&RandomEntity{ID: "r1"})); err != nil {
+		t.Fatalf("put failed: %v", err)
+	}
+	res, err := db.NewQuery(RandomEntityIndex.Partition()).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Items) != 1 || res.Items[0].ID != "r1" {
+		t.Fatalf("got %+v, want the one entity", res.Items)
 	}
 }

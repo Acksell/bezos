@@ -74,9 +74,9 @@ func (idx *{{$idx.Name}}IndexUtil) GSIKeysFrom(e *{{$idx.EntityType}}) []table.P
 // UnsafePut creates a Put operation without optimistic locking.
 func (idx *{{$idx.Name}}IndexUtil) UnsafePut(e *{{$idx.EntityType}}) *ddbsdk.Put {
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- else}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- end}}
 }
 {{if $idx.IsVersioned}}
@@ -85,9 +85,9 @@ func (idx *{{$idx.Name}}IndexUtil) UnsafePut(e *{{$idx.EntityType}}) *ddbsdk.Put
 // If old is non-nil, fails unless the existing item's version matches old's version.
 func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx.EntityType}}) *ddbsdk.PutWithCondition {
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- else}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new){{if $idx.HasDiscriminator}}.WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new){{with $idx.Discriminator}}.WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- end}}
 }
 {{end}}
@@ -95,8 +95,8 @@ func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx
 // Get describes the lookup of one {{resultType $idx}} by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *{{$idx.Name}}IndexUtil) Get({{allParams $idx}}) ddbsdk.GetDef[{{resultType $idx}}] {
-	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{if $idx.HasDiscriminator}}.
-		WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.
+	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{with $idx.Discriminator}}.
+		WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
 		WithTagKey(idx.Definition().TagKey){{end}}
 }
 
@@ -107,8 +107,8 @@ func (idx *{{$idx.Name}}IndexUtil) Delete({{allParams $idx}}) *ddbsdk.Delete {
 
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *{{$idx.Name}}IndexUtil) UnsafeUpdate({{allParams $idx}}) *ddbsdk.UnsafeUpdate {
-	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{if $idx.HasDiscriminator}}.
-		WithDiscriminator(idx.Definition().Discriminator){{end}}
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{with $idx.Discriminator}}.
+		WithFixedAttribute({{fixedAttribute .}}){{end}}
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -163,8 +163,8 @@ func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$
 	return {{$idx.Name}}PrimaryQuery{
 		idx: idx,
 		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
-			WithSKCondition({{.}}){{end}}{{if $idx.HasDiscriminator}}.
-			WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.
+			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
+			WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
 			WithTagKey(idx.Definition().TagKey){{end}},
 	}
 }
@@ -184,6 +184,7 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}Between({{skBetweenP
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $idx.SortKey}}, {{skBetweenEndExpr $idx.SortKey}}))
 }
 
+{{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
 // {{skPrefix $idx.SortKey}}GreaterThan adds a sort key > condition and returns the final QueryDef.
 func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $idx.SortKey}}))
@@ -251,8 +252,8 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
 			OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
-			WithSKCondition({{.}}){{end}}{{if $idx.HasDiscriminator}}.
-			WithDiscriminator(idx.primary.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.
+			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
+			WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
 			WithTagKey(idx.primary.Definition().TagKey){{end}},
 	}
 }
@@ -272,6 +273,7 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Between({{skBe
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $gsi.SortKey}}, {{skBetweenEndExpr $gsi.SortKey}}))
 }
 
+{{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
 // {{skPrefix $gsi.SortKey}}GreaterThan adds a sort key > condition and returns the final query.
 func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $gsi.SortKey}}))

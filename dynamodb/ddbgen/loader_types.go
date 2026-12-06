@@ -63,14 +63,17 @@ type indexData struct {
 	GSIs         []gsiData
 	IsVersioned  bool
 
-	// HasDiscriminator is true when the index declares a discriminator,
-	// which the generated reads and writes then pass to the SDK.
-	HasDiscriminator bool
+	// Discriminator is the discriminator the index declares, or nil. The
+	// generated reads and writes fix its attribute to its value.
+	Discriminator *index.Discriminator
 
 	// HasTagKey is true when the index sets a TagKey, which the generated
 	// reads and writes then pass to the SDK.
 	HasTagKey bool
 }
+
+// HasDiscriminator is true when the index declares a discriminator.
+func (d indexData) HasDiscriminator() bool { return d.Discriminator != nil }
 
 // HasEntity returns true if an entity type is associated with this index.
 func (d indexData) HasEntity() bool { return d.EntityType != "" }

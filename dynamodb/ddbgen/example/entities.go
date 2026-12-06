@@ -45,10 +45,11 @@ func (m *Message) IsValid() error {
 	return nil
 }
 
-// Post is stored in the feed table next to comments. It has no field for
-// the discriminator: the SDK writes "type": "post" itself.
+// Post is stored in the feed table next to comments. Its Type field holds
+// the discriminator; the SDK fills it in when it is empty.
 type Post struct {
 	ID     string `dynamodbav:"id"`
+	Type   string `dynamodbav:"type"`
 	Author string `dynamodbav:"author"`
 	Title  string `dynamodbav:"title"`
 }

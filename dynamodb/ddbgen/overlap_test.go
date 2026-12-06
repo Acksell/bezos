@@ -78,6 +78,7 @@ func TestCheckKeyOverlaps(t *testing.T) {
 		infos    []indexInfo
 		wantErr  []string // substrings of the error; nil means no error
 		notInErr []string
+		wantWarn []string // substrings of the warnings; nil means none
 	}{
 		{
 			name: "distinct sort key prefixes",
@@ -99,13 +100,18 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", nil, false),
 				entity("Note", "t", "{id}", "", nil, false),
 			},
-			wantErr: []string{`table "t": Order and Note`, "so Order and Note need a discriminator"},
+			wantErr: []string{`table "t": the keys of Order and Note can coincide`, "the typed reads of Order and Note cannot tell"},
 		},
 		{
 			name: "id-only keys with discriminators",
 			infos: []indexInfo{
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", note, false),
+			},
+			wantWarn: []string{
+				"a query of a Order partition reads every item of the partition, which can include items of Note",
+				"a query of a Note partition reads every item of the partition, which can include items of Order",
+				"still consume read capacity",
 			},
 		},
 		{
@@ -114,8 +120,9 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", nil, false),
 			},
-			wantErr:  []string{"so Note needs a discriminator"},
-			notInErr: []string{"so Order"},
+			wantErr:  []string{"the typed reads of Note cannot tell"},
+			notInErr: []string{"reads of Order"},
+			wantWarn: []string{"a query of a Order partition"},
 		},
 		{
 			name: "the other entity acknowledges",
@@ -123,6 +130,7 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", nil, true),
 			},
+			wantWarn: []string{"a query of a Order partition"},
 		},
 		{
 			name: "both acknowledge",
@@ -137,7 +145,7 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", order, false),
 				entity("Note", "t", "{id}", "", other, false),
 			},
-			wantErr: []string{"so Order and Note need a discriminator"},
+			wantErr: []string{"the typed reads of Order and Note cannot tell"},
 		},
 		{
 			name: "the same discriminator",
@@ -145,7 +153,7 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "{id}", "", order, true),
 				entity("Note", "t", "{id}", "", order, true),
 			},
-			wantErr: []string{"both use the discriminator type = order"},
+			wantErr: []string{"Order and Note use the same discriminator, type = order, and their keys can coincide"},
 		},
 		{
 			name: "a sort key that is a prefix of another",
@@ -153,7 +161,44 @@ func TestCheckKeyOverlaps(t *testing.T) {
 				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}", nil, false),
 				entity("Line", "t", "TENANT#{id}", "ORDER#{orderID}#LINE#{n}", nil, false),
 			},
-			wantErr: []string{"Order and Line have keys that can coincide (TENANT#{id} / ORDER#{orderID} and TENANT#{id} / ORDER#{orderID}#LINE#{n})"},
+			wantErr: []string{"the keys of Order and Line can coincide (TENANT#{id} / ORDER#{orderID} and TENANT#{id} / ORDER#{orderID}#LINE#{n})"},
+		},
+		{
+			// The keys never coincide, but a query of an order partition
+			// reads the sort keys that begin with "ORDER#".
+			name: "a shared sort key prefix",
+			infos: []indexInfo{
+				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", nil, false),
+				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", nil, false),
+			},
+			wantErr: []string{
+				`a query of a Order partition reads the sort keys that begin with "ORDER#", which can include items of Summary (TENANT#{id} / ORDER#SUMMARY)`,
+				"1. Give its keys a beginning of their own",
+			},
+			// The query of a summary reads its constant sort key only.
+			notInErr: []string{"coincide", "a query of a Summary partition"},
+		},
+		{
+			name: "a shared sort key prefix and a discriminator",
+			infos: []indexInfo{
+				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", order, false),
+				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", nil, false),
+			},
+			wantWarn: []string{`a query of a Order partition reads the sort keys that begin with "ORDER#", which can include items of Summary`},
+		},
+		{
+			name: "a shared sort key prefix, acknowledged",
+			infos: []indexInfo{
+				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", nil, true),
+				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", nil, false),
+			},
+		},
+		{
+			name: "different partitions",
+			infos: []indexInfo{
+				entity("Order", "t", "TENANT#{id}", "{orderID}", nil, false),
+				entity("Note", "t", "USER#{id}", "{noteID}", nil, false),
+			},
 		},
 		{
 			name: "overlap on a GSI only",
@@ -169,13 +214,22 @@ func TestCheckKeyOverlaps(t *testing.T) {
 					return i
 				}(),
 			},
-			wantErr:  []string{`GSI "GSI1" of table "t": Order and Note`},
+			wantErr:  []string{`GSI "GSI1" of table "t": the keys of Order and Note`},
 			notInErr: []string{`  table "t"`},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkKeyOverlaps(tt.infos)
+			warnings, err := checkKeyOverlaps(tt.infos)
+			warned := strings.Join(warnings, "")
+			if tt.wantWarn == nil && len(warnings) > 0 {
+				t.Errorf("unexpected warnings:\n%s", warned)
+			}
+			for _, want := range tt.wantWarn {
+				if !strings.Contains(warned, want) {
+					t.Errorf("warnings do not contain %q:\n%s", want, warned)
+				}
+			}
 			if tt.wantErr == nil {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

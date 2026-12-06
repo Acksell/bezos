@@ -106,9 +106,9 @@ var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query reads only sort keys that begin with "ORDER#", as every Order
-// item's does, so items of other entities stored in the same partition are not
-// returned.
+// The query reads only sort keys that begin with "ORDER#", which every Order
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
 func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
 		idx: idx,
@@ -244,9 +244,9 @@ var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query reads only sort keys that begin with "MSG#", as every Message
-// item's does, so items of other entities stored in the same partition are not
-// returned.
+// The query reads only sort keys that begin with "MSG#", which every Message
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
 func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
 		idx: idx,
@@ -382,9 +382,9 @@ var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query reads only sort keys that begin with "EVENT#", as every Event
-// item's does, so items of other entities stored in the same partition are not
-// returned.
+// The query reads only sort keys that begin with "EVENT#", which every Event
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
 func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	return EventPrimaryQuery{
 		idx: idx,
@@ -546,9 +546,8 @@ var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query reads only the sort key "SGVsbG8=", which every RandomEntity item
-// has, so items of other entities stored in the same partition are not
-// returned.
+// The query reads only the constant sort key of RandomEntity, so items of other
+// entities stored in the same partition are not returned.
 func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
 		idx: idx,
@@ -595,9 +594,9 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[RandomEntity] = RandomEntityGSI1Qu
 
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
-// The query reads only sort keys that begin with "SAME#", as every RandomEntity
-// item's does, so items of other entities stored in the same partition are not
-// returned.
+// The query reads only sort keys that begin with "SAME#", which every
+// RandomEntity sort key does, so items of other entities stored in the same
+// partition are not returned.
 func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
@@ -696,14 +695,14 @@ func (idx *PostIndexUtil) GSIKeysFrom(e *Post) []table.PrimaryKey {
 
 // UnsafePut creates a Put operation without optimistic locking.
 func (idx *PostIndexUtil) UnsafePut(e *Post) *ddbsdk.Put {
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithDiscriminator(idx.Definition().Discriminator)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithFixedAttribute("type", "post")
 }
 
 // Get describes the lookup of one Post by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *PostIndexUtil) Get(id string) ddbsdk.GetDef[Post] {
 	return ddbsdk.NewGet[Post](idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "post")
 }
 
 // Delete creates a Delete operation.
@@ -714,7 +713,7 @@ func (idx *PostIndexUtil) Delete(id string) *ddbsdk.Delete {
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *PostIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
 	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "post")
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -764,7 +763,7 @@ func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Post](idx.Definition().Table, id).
-			WithDiscriminator(idx.Definition().Discriminator),
+			WithFixedAttribute("type", "post"),
 	}
 }
 
@@ -814,7 +813,7 @@ func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).
 			OnIndex("ByAuthor").
-			WithDiscriminator(idx.primary.Definition().Discriminator),
+			WithFixedAttribute("type", "post"),
 	}
 }
 
@@ -907,14 +906,14 @@ func (idx *CommentIndexUtil) GSIKeysFrom(e *Comment) []table.PrimaryKey {
 
 // UnsafePut creates a Put operation without optimistic locking.
 func (idx *CommentIndexUtil) UnsafePut(e *Comment) *ddbsdk.Put {
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithDiscriminator(idx.Definition().Discriminator)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithFixedAttribute("type", "comment")
 }
 
 // Get describes the lookup of one Comment by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *CommentIndexUtil) Get(id string) ddbsdk.GetDef[Comment] {
 	return ddbsdk.NewGet[Comment](idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "comment")
 }
 
 // Delete creates a Delete operation.
@@ -925,7 +924,7 @@ func (idx *CommentIndexUtil) Delete(id string) *ddbsdk.Delete {
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *CommentIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
 	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "comment")
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -975,7 +974,7 @@ func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Comment](idx.Definition().Table, id).
-			WithDiscriminator(idx.Definition().Discriminator),
+			WithFixedAttribute("type", "comment"),
 	}
 }
 
@@ -1025,7 +1024,7 @@ func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuer
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).
 			OnIndex("ByAuthor").
-			WithDiscriminator(idx.primary.Definition().Discriminator),
+			WithFixedAttribute("type", "comment"),
 	}
 }
 
@@ -1157,9 +1156,9 @@ var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query reads only sort keys that begin with "URL#", as every Bookmark
-// item's does, so items of other entities stored in the same partition are not
-// returned.
+// The query reads only sort keys that begin with "URL#", which every Bookmark
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
 func (idx *BookmarkIndexUtil) Partition(userID string) BookmarkPrimaryQuery {
 	return BookmarkPrimaryQuery{
 		idx: idx,
@@ -1345,8 +1344,8 @@ var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
 //
-// The query reads only the sort key "PROFILE", which every User item has, so
-// items of other entities stored in the same partition are not returned.
+// The query reads only the constant sort key of User, so items of other
+// entities stored in the same partition are not returned.
 func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
 		idx: idx,
@@ -1393,8 +1392,8 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI1Query{}
 
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
-// The query reads only sort keys that begin with "USER#", as every User item's
-// does, so items of other entities stored in the same partition are not
+// The query reads only sort keys that begin with "USER#", which every User sort
+// key does, so items of other entities stored in the same partition are not
 // returned.
 func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
@@ -1478,8 +1477,8 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI2Query{}
 
 // Partition creates a query for the given partition key on the GSI2 GSI.
 //
-// The query reads only sort keys that begin with "USER#", as every User item's
-// does, so items of other entities stored in the same partition are not
+// The query reads only sort keys that begin with "USER#", which every User sort
+// key does, so items of other entities stored in the same partition are not
 // returned.
 func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
