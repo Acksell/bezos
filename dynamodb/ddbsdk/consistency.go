@@ -52,6 +52,9 @@ func (r EventuallyConsistentReader) Get[T any](ctx context.Context, def GetDef[T
 
 // GetItem is [Client.GetItem] with an eventually consistent read.
 func (r EventuallyConsistentReader) GetItem(ctx context.Context, l Lookup) (Item, error) {
+	if err := checkLookups([]Lookup{l}); err != nil {
+		return nil, err
+	}
 	return r.c.getItem(ctx, l.Request(), false)
 }
 
