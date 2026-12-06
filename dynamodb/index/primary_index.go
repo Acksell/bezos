@@ -42,6 +42,9 @@ type PrimaryIndex[E any] struct {
 	// With it, typed reads of this entity decode whatever item they find:
 	// a query of a partition may return another entity's items as this
 	// one, as far as they decode.
+	//
+	// It does not cover two entities with the same discriminator: the code
+	// generator fails on those whenever their keys meet.
 	AllowAmbiguousKeys bool
 }
 
@@ -65,6 +68,9 @@ func (pi *PrimaryIndex[E]) Validate() error {
 		}
 		if pi.isKeyAttribute(pi.Discriminator.Path()[0]) {
 			return fmt.Errorf("discriminator attribute %q is a key attribute", pi.Discriminator.Attribute)
+		}
+		if pi.Discriminator.Path()[0] == pi.Table.TimeToLiveKey {
+			return fmt.Errorf("discriminator attribute %q is the table's TTL attribute", pi.Discriminator.Attribute)
 		}
 	}
 
