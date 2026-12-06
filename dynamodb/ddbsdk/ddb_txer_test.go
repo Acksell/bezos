@@ -416,13 +416,13 @@ func TestTransaction_GetItemsTx(t *testing.T) {
 	}
 
 	// Get items transactionally
-	requests := []GetItemRequest{
-		{Table: txTestTable, Key: txTestKey("user#1", "profile")},
-		{Table: txTestTable, Key: txTestKey("user#2", "profile")},
-		{Table: txTestTable, Key: txTestKey("user#3", "profile")},
+	requests := []Lookup{
+		GetItemRequest{Table: txTestTable, Key: txTestKey("user#1", "profile")},
+		GetItemRequest{Table: txTestTable, Key: txTestKey("user#2", "profile")},
+		GetItemRequest{Table: txTestTable, Key: txTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests)
+	results, err := db.GetItemsTx(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -468,20 +468,20 @@ func TestTransaction_GetItemsTx_WithProjection(t *testing.T) {
 	}
 
 	// Get with projection
-	requests := []GetItemRequest{
-		{
+	requests := []Lookup{
+		GetItemRequest{
 			Table:      txTestTable,
 			Key:        txTestKey("user#1", "profile"),
 			Projection: []string{"pk", "sk", "name"},
 		},
-		{
+		GetItemRequest{
 			Table:      txTestTable,
 			Key:        txTestKey("user#2", "profile"),
 			Projection: []string{"pk", "sk", "name"},
 		},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests)
+	results, err := db.GetItemsTx(ctx, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -614,7 +614,7 @@ func TestTransaction_GetItemsTx_TooManyItems(t *testing.T) {
 	ctx := context.Background()
 
 	// Try to get more than 100 items
-	requests := make([]GetItemRequest, 101)
+	requests := make([]Lookup, 101)
 	for i := 0; i < 101; i++ {
 		requests[i] = GetItemRequest{
 			Table: txTestTable,
@@ -622,7 +622,7 @@ func TestTransaction_GetItemsTx_TooManyItems(t *testing.T) {
 		}
 	}
 
-	_, err := db.GetItemsTx(ctx, requests)
+	_, err := db.GetItemsTx(ctx, requests...)
 	if err == nil {
 		t.Fatal("expected error for >100 items in transaction")
 	}

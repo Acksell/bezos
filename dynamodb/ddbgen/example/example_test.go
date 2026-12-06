@@ -140,7 +140,7 @@ func TestQueryOnAGlobalSecondaryIndexReturnsEntities(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	res, err := db.NewQuery(UserIndexGSI1.Partition("ninja@example.com")).QueryAll(ctx)
+	res, err := db.EventuallyConsistent().NewQuery(UserIndexGSI1.Partition("ninja@example.com")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -153,15 +153,34 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	items, err := db.GetItemsBatch(ctx, []ddbsdk.GetItemRequest{
-		UserIndex.Get("Ninja123").Request(),
-		OrderIndex.Get("t2", "2026-01-03").Request(),
-	})
+	items, err := db.GetItemsBatch(ctx,
+		UserIndex.Get("Ninja123"),
+		OrderIndex.Get("t2", "2026-01-03"),
+	)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
+	}
+}
+
+func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	// The same descriptions as for the strongly consistent reads.
+	user, err := db.EventuallyConsistent().Get(ctx, UserIndex.Get("Ninja123"))
+	if err != nil || user == nil || user.Name != "Ninja" {
+		t.Fatalf("got %+v, %v, want the user Ninja", user, err)
+	}
+	res, err := db.EventuallyConsistent().NewQuery(OrderIndex.Partition("t1")).QueryAll(ctx)
+	if err != nil || len(res.Items) != 3 {
+		t.Fatalf("got %d orders, %v, want 3", len(res.Items), err)
+	}
+	items, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
+	if err != nil || len(items) != 2 {
+		t.Fatalf("got %d items, %v, want 2", len(items), err)
 	}
 }
 
@@ -232,7 +251,7 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 	db := seedFeed(t)
 	ctx := context.Background()
 
-	posts, err := db.NewQuery(PostIndexByAuthor.Partition("ann")).QueryAll(ctx)
+	posts, err := db.EventuallyConsistent().NewQuery(PostIndexByAuthor.Partition("ann")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -244,7 +263,7 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 		t.Fatalf("got posts %q, want [Hello Again] and no comment", titles)
 	}
 
-	comments, err := db.NewQuery(CommentIndexByAuthor.Partition("ann")).QueryAll(ctx)
+	comments, err := db.EventuallyConsistent().NewQuery(CommentIndexByAuthor.Partition("ann")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -253,13 +272,13 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 	}
 
 	// A filter of the caller's own applies on top of the discriminator.
-	again, err := db.NewQuery(PostIndexByAuthor.Partition("ann")).
+	again, err := db.EventuallyConsistent().NewQuery(PostIndexByAuthor.Partition("ann")).
 		Filter(expression.Name("title").Equal(expression.Value("Again"))).QueryAll(ctx)
 	if err != nil || len(again.Items) != 1 || again.Items[0].ID != "p2" {
 		t.Fatalf("filtered query: got %+v, %v, want only p2", again, err)
 	}
 
-	raw, err := db.NewQuery(ddbsdk.QueryPartition(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
+	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.QueryPartition(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}

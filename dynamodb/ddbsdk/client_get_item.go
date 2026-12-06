@@ -11,6 +11,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// Lookup is anything that describes the lookup of one item by its key: a
+// [GetDef] of any type, or a raw [GetItemRequest]. The raw reads take it, so
+// lookups of different entities go in one call:
+//
+//	items, err := db.GetItemsBatch(ctx, UserIndex.Get("Ninja123"), OrderIndex.Get("t1", "o1"))
+type Lookup interface {
+	Request() GetItemRequest
+}
+
 // GetItemRequest identifies an item to retrieve with optional projection.
 // Projection is per-item since different items may have different schemas.
 type GetItemRequest struct {
@@ -18,6 +27,9 @@ type GetItemRequest struct {
 	Key        table.PrimaryKey
 	Projection []string // Optional: limits which attributes are returned
 }
+
+// Request returns the request itself, implementing [Lookup].
+func (r GetItemRequest) Request() GetItemRequest { return r }
 
 // GetDef describes the lookup of one item that decodes into T. Generated
 // code builds it from the key params of an index:
@@ -56,18 +68,19 @@ func (d GetDef[T]) WithFixedAttribute(path string, value any) GetDef[T] {
 	return d
 }
 
-// Request returns the lookup as a raw [GetItemRequest], for the calls that
-// read several items of different types: [Client.GetItemsBatch] and
-// [Client.GetItemsTx].
+// Request returns the lookup as a raw [GetItemRequest], implementing
+// [Lookup].
 func (d GetDef[T]) Request() GetItemRequest {
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: d.Projection}
 }
 
-// Get retrieves a single item and decodes it into T. It returns nil if the
-// item does not exist.
-//
-// Options: [WithEventualConsistency]
-func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOption) (*T, error) {
+// Get retrieves a single item with a strongly consistent read and decodes it
+// into T. It returns nil if the item does not exist.
+func (c *Client) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
+	return c.getTyped(ctx, def, true)
+}
+
+func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent bool) (*T, error) {
 	req := def.Request()
 	if len(req.Projection) > 0 {
 		// The check needs the fixed attributes, whatever the caller projects.
@@ -75,7 +88,7 @@ func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOptio
 			req.Projection = append(req.Projection[:len(req.Projection):len(req.Projection)], f.path)
 		}
 	}
-	item, err := c.GetItem(ctx, req, opts...)
+	item, err := c.getItem(ctx, req, consistent)
 	if err != nil || item == nil {
 		return nil, err
 	}
@@ -89,16 +102,17 @@ func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOptio
 	return &v, nil
 }
 
-// GetItem retrieves a single item from DynamoDB using GetItem. It returns
-// nil if the item does not exist.
-//
-// Options: [WithEventualConsistency]
-func (c *Client) GetItem(ctx context.Context, item GetItemRequest, opts ...GetOption) (Item, error) {
-	o := applyGetOptions(opts)
+// GetItem retrieves a single raw item with a strongly consistent read. It
+// returns nil if the item does not exist.
+func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
+	return c.getItem(ctx, l.Request(), true)
+}
+
+func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (Item, error) {
 	input := &dynamodbv2.GetItemInput{
 		TableName:      &item.Table.Name,
 		Key:            item.Key.DDB(),
-		ConsistentRead: ptr(!o.eventuallyConsistent),
+		ConsistentRead: ptr(consistent),
 	}
 
 	if err := applyProjectionToGetInput(input, item.Projection); err != nil {
@@ -117,26 +131,27 @@ func (c *Client) GetItem(ctx context.Context, item GetItemRequest, opts ...GetOp
 	return res.Item, nil
 }
 
-// GetItemsTx retrieves multiple items transactionally using TransactGetItems.
-// All items are read as of one moment - either all succeed or all fail. The
-// result has one entry per request, in the same order; the entry of an item
+// GetItemsTx reads several items in one transaction, as of one moment:
+// either all reads succeed or all fail. The
+// result has one entry per lookup, in the same order; the entry of an item
 // that does not exist is nil.
 // Maximum 100 items per transaction (DynamoDB limit).
 // Each item can have its own projection since items may have different schemas.
 //
-// A transaction is always strongly consistent, so there is no consistency
-// option to give.
-func (c *Client) GetItemsTx(ctx context.Context, items []GetItemRequest) ([]Item, error) {
-	if len(items) == 0 {
+// A transaction is always strongly consistent, so it has no eventual
+// variant.
+func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, error) {
+	if len(lookups) == 0 {
 		return nil, nil
 	}
 
-	if len(items) > 100 {
-		return nil, fmt.Errorf("transact get items limited to 100 items, got %d", len(items))
+	if len(lookups) > 100 {
+		return nil, fmt.Errorf("transact get items limited to 100 items, got %d", len(lookups))
 	}
 
-	transactItems := make([]types.TransactGetItem, 0, len(items))
-	for _, item := range items {
+	transactItems := make([]types.TransactGetItem, 0, len(lookups))
+	for _, l := range lookups {
+		item := l.Request()
 		get := &types.Get{
 			TableName: &item.Table.Name,
 			Key:       item.Key.DDB(),
@@ -159,30 +174,34 @@ func (c *Client) GetItemsTx(ctx context.Context, items []GetItemRequest) ([]Item
 	return extractItemsFromResponses(res.Responses), nil
 }
 
-// GetItemsBatch retrieves multiple items using BatchGetItem. Items that do
-// not exist are left out of the result, and the order of the result is not
-// the order of the request.
-// Maximum 100 items per batch (DynamoDB limit).
+// GetItemsBatch reads several items at once, with strongly consistent reads.
+// Items that do not exist are left out of the result, and the result is not
+// in the order of the lookups. At most 100 lookups (DynamoDB limit).
 //
-// The batch is not isolated as a whole: each item is read on its own. Use
+// Each item is read on its own, not as of one moment: use
 // [Client.GetItemsTx] when the items must be consistent with each other.
 //
-// Options: [WithEventualConsistency]
+// Mixing strongly and eventually consistent lookups in one batch is
+// deliberately not supported: make another call with
+// EventuallyConsistent().GetItemsBatch for those.
 //
 // TODO: improve the retrying API.
-// TODO: improve the projection API. BatchGetItem applies a projection per
-// table, so all items of a table use the projection of the first item
-// given for that table.
-func (c *Client) GetItemsBatch(ctx context.Context, items []GetItemRequest, opts ...GetOption) ([]Item, error) {
-	if len(items) == 0 {
+// TODO: improve the projection API. All lookups of a table are read with
+// the projection of the first one given for that table.
+func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) ([]Item, error) {
+	return c.getItemsBatch(ctx, lookups, true)
+}
+
+func (c *Client) getItemsBatch(ctx context.Context, lookups []Lookup, consistent bool) ([]Item, error) {
+	if len(lookups) == 0 {
 		return nil, nil
 	}
 
-	if len(items) > 100 {
-		return nil, fmt.Errorf("batch get items limited to 100 items, got %d", len(items))
+	if len(lookups) > 100 {
+		return nil, fmt.Errorf("batch get items limited to 100 items, got %d", len(lookups))
 	}
 
-	requestItems, err := buildBatchRequestItems(items, applyGetOptions(opts))
+	requestItems, err := buildBatchRequestItems(lookups, consistent)
 	if err != nil {
 		return nil, err
 	}
@@ -207,16 +226,17 @@ func (c *Client) GetItemsBatch(ctx context.Context, items []GetItemRequest, opts
 	return allItems, nil
 }
 
-func buildBatchRequestItems(items []GetItemRequest, o getOpts) (map[string]types.KeysAndAttributes, error) {
+func buildBatchRequestItems(lookups []Lookup, consistent bool) (map[string]types.KeysAndAttributes, error) {
 	requestItems := make(map[string]types.KeysAndAttributes)
 
-	for _, item := range items {
+	for _, l := range lookups {
+		item := l.Request()
 		tableName := item.Table.Name
 
 		keysAndAttrs, exists := requestItems[tableName]
 		if !exists {
 			keysAndAttrs = types.KeysAndAttributes{
-				ConsistentRead: ptr(!o.eventuallyConsistent),
+				ConsistentRead: ptr(consistent),
 			}
 
 			// For BatchGetItem, projection is per-table, use first item's projection
@@ -300,28 +320,4 @@ func extractItemsFromResponses(responses []types.ItemResponse) []Item {
 		items = append(items, resp.Item)
 	}
 	return items
-}
-
-// GetOption configures a lookup by key: [Client.GetItem] and
-// [Client.GetItemsBatch]. GetItemsTx takes none.
-type GetOption func(*getOpts)
-
-type getOpts struct {
-	eventuallyConsistent bool
-}
-
-func applyGetOptions(opts []GetOption) getOpts {
-	var o getOpts
-	for _, opt := range opts {
-		opt(&o)
-	}
-	return o
-}
-
-// WithEventualConsistency makes a lookup eventually consistent.
-// By default, lookups are strongly consistent.
-func WithEventualConsistency() GetOption {
-	return func(o *getOpts) {
-		o.eventuallyConsistent = true
-	}
 }

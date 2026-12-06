@@ -99,6 +99,9 @@ type OrderPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q OrderPrimaryQuery) Build() ddbsdk.QueryDef[Order] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q OrderPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Order] { return q.qd }
+
 var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -234,6 +237,9 @@ type MessagePrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q MessagePrimaryQuery) Build() ddbsdk.QueryDef[Message] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q MessagePrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Message] { return q.qd }
+
 var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -368,6 +374,9 @@ type EventPrimaryQuery struct {
 
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q EventPrimaryQuery) Build() ddbsdk.QueryDef[Event] { return q.qd }
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q EventPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Event] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
@@ -528,6 +537,11 @@ type RandomEntityPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q RandomEntityPrimaryQuery) Build() ddbsdk.QueryDef[RandomEntity] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q RandomEntityPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[RandomEntity] {
+	return q.qd
+}
+
 var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -546,24 +560,37 @@ func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 // RandomEntityIndexGSI1 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// RandomEntityIndexGSI1Util provides query methods for the GSI1 GSI.
+// RandomEntityIndexGSI1Util is the type of [RandomEntityIndexGSI1].
 type RandomEntityIndexGSI1Util struct {
 	primary *RandomEntityIndexUtil
 }
 
-// RandomEntityIndexGSI1 is the query-only wrapper for the GSI1 GSI.
+// RandomEntityIndexGSI1 queries the GSI1 GSI of RandomEntity.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(RandomEntityIndexGSI1.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var RandomEntityIndexGSI1 = RandomEntityIndexGSI1Util{primary: &RandomEntityIndex}
 
 // RandomEntityGSI1Query is a query builder for the GSI1 GSI.
 type RandomEntityGSI1Query struct {
 	idx *RandomEntityIndexGSI1Util
-	qd  ddbsdk.QueryDef[RandomEntity]
+	qd  ddbsdk.GSIQueryDef[RandomEntity]
 }
 
-// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q RandomEntityGSI1Query) Build() ddbsdk.QueryDef[RandomEntity] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q RandomEntityGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[RandomEntity] {
+	return q.qd.BuildEventuallyConsistent()
+}
 
-var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
@@ -573,43 +600,44 @@ var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").OnIndex("GSI1").
+		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").
+			OnIndex("GSI1").
 			WithSKCondition(ddbsdk.BeginsWith("SAME#")),
 	}
 }
 
-// IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdEquals(id string) ddbsdk.QueryDef[RandomEntity] {
+// IdEquals adds a sort key equals condition and returns the final query.
+func (q RandomEntityGSI1Query) IdEquals(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("SAME#" + id))
 }
 
-// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdBeginsWith(prefix string) ddbsdk.QueryDef[RandomEntity] {
+// IdBeginsWith adds a sort key begins_with condition and returns the final query.
+func (q RandomEntityGSI1Query) IdBeginsWith(prefix string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("SAME#" + prefix))
 }
 
-// IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[RandomEntity] {
+// IdBetween adds a sort key between condition and returns the final query.
+func (q RandomEntityGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.Between("SAME#"+idStart, "SAME#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdGreaterThan(id string) ddbsdk.QueryDef[RandomEntity] {
+// IdGreaterThan adds a sort key > condition and returns the final query.
+func (q RandomEntityGSI1Query) IdGreaterThan(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("SAME#" + id))
 }
 
-// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[RandomEntity] {
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
+func (q RandomEntityGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("SAME#" + id))
 }
 
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdLessThan(id string) ddbsdk.QueryDef[RandomEntity] {
+// IdLessThan adds a sort key < condition and returns the final query.
+func (q RandomEntityGSI1Query) IdLessThan(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("SAME#" + id))
 }
 
-// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q RandomEntityGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[RandomEntity] {
+// IdLessThanOrEqual adds a sort key <= condition and returns the final query.
+func (q RandomEntityGSI1Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("SAME#" + id))
 }
 
@@ -722,6 +750,9 @@ type PostPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q PostPrimaryQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q PostPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] { return q.qd }
+
 var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -740,24 +771,37 @@ func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 // PostIndexByAuthor - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// PostIndexByAuthorUtil provides query methods for the ByAuthor GSI.
+// PostIndexByAuthorUtil is the type of [PostIndexByAuthor].
 type PostIndexByAuthorUtil struct {
 	primary *PostIndexUtil
 }
 
-// PostIndexByAuthor is the query-only wrapper for the ByAuthor GSI.
+// PostIndexByAuthor queries the ByAuthor GSI of Post.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(PostIndexByAuthor.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var PostIndexByAuthor = PostIndexByAuthorUtil{primary: &PostIndex}
 
 // PostByAuthorQuery is a query builder for the ByAuthor GSI.
 type PostByAuthorQuery struct {
 	idx *PostIndexByAuthorUtil
-	qd  ddbsdk.QueryDef[Post]
+	qd  ddbsdk.GSIQueryDef[Post]
 }
 
-// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q PostByAuthorQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q PostByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] {
+	return q.qd.BuildEventuallyConsistent()
+}
 
-var _ ddbsdk.QueryBuilder[Post] = PostByAuthorQuery{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Post] = PostByAuthorQuery{}
 
 // Partition creates a query for the given partition key on the ByAuthor GSI.
 //
@@ -767,43 +811,44 @@ var _ ddbsdk.QueryBuilder[Post] = PostByAuthorQuery{}
 func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).OnIndex("ByAuthor").
+		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).
+			OnIndex("ByAuthor").
 			WithFixedAttribute("type", "post"),
 	}
 }
 
-// IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdEquals(id string) ddbsdk.QueryDef[Post] {
+// IdEquals adds a sort key equals condition and returns the final query.
+func (q PostByAuthorQuery) IdEquals(id string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.Equals(id))
 }
 
-// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdBeginsWith(prefix string) ddbsdk.QueryDef[Post] {
+// IdBeginsWith adds a sort key begins_with condition and returns the final query.
+func (q PostByAuthorQuery) IdBeginsWith(prefix string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith(prefix))
 }
 
-// IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[Post] {
+// IdBetween adds a sort key between condition and returns the final query.
+func (q PostByAuthorQuery) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.Between(idStart, idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Post] {
+// IdGreaterThan adds a sort key > condition and returns the final query.
+func (q PostByAuthorQuery) IdGreaterThan(id string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan(id))
 }
 
-// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Post] {
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
+func (q PostByAuthorQuery) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual(id))
 }
 
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdLessThan(id string) ddbsdk.QueryDef[Post] {
+// IdLessThan adds a sort key < condition and returns the final query.
+func (q PostByAuthorQuery) IdLessThan(id string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan(id))
 }
 
-// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q PostByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Post] {
+// IdLessThanOrEqual adds a sort key <= condition and returns the final query.
+func (q PostByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(id))
 }
 
@@ -916,6 +961,9 @@ type CommentPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q CommentPrimaryQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q CommentPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment] { return q.qd }
+
 var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -934,24 +982,37 @@ func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 // CommentIndexByAuthor - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// CommentIndexByAuthorUtil provides query methods for the ByAuthor GSI.
+// CommentIndexByAuthorUtil is the type of [CommentIndexByAuthor].
 type CommentIndexByAuthorUtil struct {
 	primary *CommentIndexUtil
 }
 
-// CommentIndexByAuthor is the query-only wrapper for the ByAuthor GSI.
+// CommentIndexByAuthor queries the ByAuthor GSI of Comment.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(CommentIndexByAuthor.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var CommentIndexByAuthor = CommentIndexByAuthorUtil{primary: &CommentIndex}
 
 // CommentByAuthorQuery is a query builder for the ByAuthor GSI.
 type CommentByAuthorQuery struct {
 	idx *CommentIndexByAuthorUtil
-	qd  ddbsdk.QueryDef[Comment]
+	qd  ddbsdk.GSIQueryDef[Comment]
 }
 
-// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q CommentByAuthorQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q CommentByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment] {
+	return q.qd.BuildEventuallyConsistent()
+}
 
-var _ ddbsdk.QueryBuilder[Comment] = CommentByAuthorQuery{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Comment] = CommentByAuthorQuery{}
 
 // Partition creates a query for the given partition key on the ByAuthor GSI.
 //
@@ -961,43 +1022,44 @@ var _ ddbsdk.QueryBuilder[Comment] = CommentByAuthorQuery{}
 func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuery {
 	return CommentByAuthorQuery{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).OnIndex("ByAuthor").
+		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).
+			OnIndex("ByAuthor").
 			WithFixedAttribute("type", "comment"),
 	}
 }
 
-// IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdEquals(id string) ddbsdk.QueryDef[Comment] {
+// IdEquals adds a sort key equals condition and returns the final query.
+func (q CommentByAuthorQuery) IdEquals(id string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.Equals(id))
 }
 
-// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdBeginsWith(prefix string) ddbsdk.QueryDef[Comment] {
+// IdBeginsWith adds a sort key begins_with condition and returns the final query.
+func (q CommentByAuthorQuery) IdBeginsWith(prefix string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith(prefix))
 }
 
-// IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[Comment] {
+// IdBetween adds a sort key between condition and returns the final query.
+func (q CommentByAuthorQuery) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.Between(idStart, idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Comment] {
+// IdGreaterThan adds a sort key > condition and returns the final query.
+func (q CommentByAuthorQuery) IdGreaterThan(id string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan(id))
 }
 
-// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Comment] {
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
+func (q CommentByAuthorQuery) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual(id))
 }
 
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdLessThan(id string) ddbsdk.QueryDef[Comment] {
+// IdLessThan adds a sort key < condition and returns the final query.
+func (q CommentByAuthorQuery) IdLessThan(id string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan(id))
 }
 
-// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q CommentByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Comment] {
+// IdLessThanOrEqual adds a sort key <= condition and returns the final query.
+func (q CommentByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(id))
 }
 
@@ -1135,6 +1197,9 @@ type UserPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q UserPrimaryQuery) Build() ddbsdk.QueryDef[User] { return q.qd }
 
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q UserPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[User] { return q.qd }
+
 var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
@@ -1153,24 +1218,37 @@ func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 // UserIndexGSI1 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// UserIndexGSI1Util provides query methods for the GSI1 GSI.
+// UserIndexGSI1Util is the type of [UserIndexGSI1].
 type UserIndexGSI1Util struct {
 	primary *UserIndexUtil
 }
 
-// UserIndexGSI1 is the query-only wrapper for the GSI1 GSI.
+// UserIndexGSI1 queries the GSI1 GSI of User.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(UserIndexGSI1.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var UserIndexGSI1 = UserIndexGSI1Util{primary: &UserIndex}
 
 // UserGSI1Query is a query builder for the GSI1 GSI.
 type UserGSI1Query struct {
 	idx *UserIndexGSI1Util
-	qd  ddbsdk.QueryDef[User]
+	qd  ddbsdk.GSIQueryDef[User]
 }
 
-// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q UserGSI1Query) Build() ddbsdk.QueryDef[User] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q UserGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
+	return q.qd.BuildEventuallyConsistent()
+}
 
-var _ ddbsdk.QueryBuilder[User] = UserGSI1Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI1Query{}
 
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
@@ -1180,43 +1258,44 @@ var _ ddbsdk.QueryBuilder[User] = UserGSI1Query{}
 func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).OnIndex("GSI1").
+		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).
+			OnIndex("GSI1").
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
 }
 
-// IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q UserGSI1Query) IdEquals(id string) ddbsdk.QueryDef[User] {
+// IdEquals adds a sort key equals condition and returns the final query.
+func (q UserGSI1Query) IdEquals(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + id))
 }
 
-// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q UserGSI1Query) IdBeginsWith(prefix string) ddbsdk.QueryDef[User] {
+// IdBeginsWith adds a sort key begins_with condition and returns the final query.
+func (q UserGSI1Query) IdBeginsWith(prefix string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("USER#" + prefix))
 }
 
-// IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q UserGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[User] {
+// IdBetween adds a sort key between condition and returns the final query.
+func (q UserGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+idStart, "USER#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q UserGSI1Query) IdGreaterThan(id string) ddbsdk.QueryDef[User] {
+// IdGreaterThan adds a sort key > condition and returns the final query.
+func (q UserGSI1Query) IdGreaterThan(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("USER#" + id))
 }
 
-// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q UserGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[User] {
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
+func (q UserGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("USER#" + id))
 }
 
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q UserGSI1Query) IdLessThan(id string) ddbsdk.QueryDef[User] {
+// IdLessThan adds a sort key < condition and returns the final query.
+func (q UserGSI1Query) IdLessThan(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("USER#" + id))
 }
 
-// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
+// IdLessThanOrEqual adds a sort key <= condition and returns the final query.
+func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("USER#" + id))
 }
 
@@ -1224,24 +1303,37 @@ func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
 // UserIndexGSI2 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// UserIndexGSI2Util provides query methods for the GSI2 GSI.
+// UserIndexGSI2Util is the type of [UserIndexGSI2].
 type UserIndexGSI2Util struct {
 	primary *UserIndexUtil
 }
 
-// UserIndexGSI2 is the query-only wrapper for the GSI2 GSI.
+// UserIndexGSI2 queries the GSI2 GSI of User.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(UserIndexGSI2.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var UserIndexGSI2 = UserIndexGSI2Util{primary: &UserIndex}
 
 // UserGSI2Query is a query builder for the GSI2 GSI.
 type UserGSI2Query struct {
 	idx *UserIndexGSI2Util
-	qd  ddbsdk.QueryDef[User]
+	qd  ddbsdk.GSIQueryDef[User]
 }
 
-// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
-func (q UserGSI2Query) Build() ddbsdk.QueryDef[User] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q UserGSI2Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
+	return q.qd.BuildEventuallyConsistent()
+}
 
-var _ ddbsdk.QueryBuilder[User] = UserGSI2Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI2Query{}
 
 // Partition creates a query for the given partition key on the GSI2 GSI.
 //
@@ -1251,42 +1343,43 @@ var _ ddbsdk.QueryBuilder[User] = UserGSI2Query{}
 func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).OnIndex("GSI2").
+		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).
+			OnIndex("GSI2").
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
 }
 
-// IdEquals adds a sort key equals condition and returns the final QueryDef.
-func (q UserGSI2Query) IdEquals(id string) ddbsdk.QueryDef[User] {
+// IdEquals adds a sort key equals condition and returns the final query.
+func (q UserGSI2Query) IdEquals(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + id))
 }
 
-// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q UserGSI2Query) IdBeginsWith(prefix string) ddbsdk.QueryDef[User] {
+// IdBeginsWith adds a sort key begins_with condition and returns the final query.
+func (q UserGSI2Query) IdBeginsWith(prefix string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith("USER#" + prefix))
 }
 
-// IdBetween adds a sort key between condition and returns the final QueryDef.
-func (q UserGSI2Query) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[User] {
+// IdBetween adds a sort key between condition and returns the final query.
+func (q UserGSI2Query) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+idStart, "USER#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q UserGSI2Query) IdGreaterThan(id string) ddbsdk.QueryDef[User] {
+// IdGreaterThan adds a sort key > condition and returns the final query.
+func (q UserGSI2Query) IdGreaterThan(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan("USER#" + id))
 }
 
-// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q UserGSI2Query) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[User] {
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
+func (q UserGSI2Query) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("USER#" + id))
 }
 
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q UserGSI2Query) IdLessThan(id string) ddbsdk.QueryDef[User] {
+// IdLessThan adds a sort key < condition and returns the final query.
+func (q UserGSI2Query) IdLessThan(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan("USER#" + id))
 }
 
-// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
+// IdLessThanOrEqual adds a sort key <= condition and returns the final query.
+func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("USER#" + id))
 }
