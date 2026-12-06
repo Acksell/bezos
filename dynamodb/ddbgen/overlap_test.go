@@ -205,6 +205,15 @@ func TestCheckKeyOverlaps(t *testing.T) {
 			wantWarn: []string{`a partition query of Order reads the sort keys that begin with "ORDER#", which can include items of Summary`},
 		},
 		{
+			// The flag accepts ambiguity; it does not hide the read cost.
+			name: "a shared sort key prefix, two discriminators, acknowledged",
+			infos: []indexInfo{
+				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", order, true),
+				entity("Summary", "t", "TENANT#{id}", "ORDER#SUMMARY", &index.Discriminator{Attribute: "type", Equals: "summary"}, false),
+			},
+			wantWarn: []string{"a partition query of Order reads the sort keys that begin with \"ORDER#\""},
+		},
+		{
 			name: "a shared sort key prefix, acknowledged",
 			infos: []indexInfo{
 				entity("Order", "t", "TENANT#{id}", "ORDER#{orderID}#HEAD", nil, true),

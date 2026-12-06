@@ -183,7 +183,7 @@ func (q {{$idx.Name}}PrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 }
 
 // Partition creates a query for the given partition key on the primary index.
-{{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator}}
+{{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
@@ -277,7 +277,7 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) Projection[P any]() ddbsdk.GSIQueryDef[
 }
 
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
-{{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator}}
+{{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}

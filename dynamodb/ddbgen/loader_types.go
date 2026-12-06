@@ -72,6 +72,9 @@ type indexData struct {
 	// DiscriminatorSet is the Go statement that sets it on the entity, with
 	// discriminatorRoot for the entity variable.
 	DiscriminatorSet string
+	// AllowAmbiguousKeys is set when the index accepts that its typed reads
+	// may return the items of other entities.
+	AllowAmbiguousKeys bool
 
 	// HasTagKey is true when the index sets a TagKey, which the generated
 	// reads and writes then pass to the SDK.
