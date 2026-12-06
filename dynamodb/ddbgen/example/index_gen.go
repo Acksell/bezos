@@ -104,6 +104,12 @@ func (q OrderPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Order] { 
 
 var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Order; see ddbsdk.QueryDef.Projection.
+func (q OrderPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only sort keys that begin with "ORDER#", which every Order
@@ -112,7 +118,7 @@ var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Order](idx.Definition().Table, "TENANT#"+tenantID).
+		qd: ddbsdk.PartitionQueryOf[Order](idx.Definition().Table, "TENANT#"+tenantID).
 			WithSKCondition(ddbsdk.BeginsWith("ORDER#")),
 	}
 }
@@ -242,6 +248,12 @@ func (q MessagePrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Message
 
 var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Message; see ddbsdk.QueryDef.Projection.
+func (q MessagePrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only sort keys that begin with "MSG#", which every Message
@@ -250,7 +262,7 @@ var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Message](idx.Definition().Table, "CHAT#"+chatID).
+		qd: ddbsdk.PartitionQueryOf[Message](idx.Definition().Table, "CHAT#"+chatID).
 			WithSKCondition(ddbsdk.BeginsWith("MSG#")),
 	}
 }
@@ -380,6 +392,12 @@ func (q EventPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Event] { 
 
 var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Event; see ddbsdk.QueryDef.Projection.
+func (q EventPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only sort keys that begin with "EVENT#", which every Event
@@ -388,7 +406,7 @@ var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	return EventPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Event](idx.Definition().Table, "EVENT#"+eventID).
+		qd: ddbsdk.PartitionQueryOf[Event](idx.Definition().Table, "EVENT#"+eventID).
 			WithSKCondition(ddbsdk.BeginsWith("EVENT#")),
 	}
 }
@@ -544,6 +562,12 @@ func (q RandomEntityPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Ra
 
 var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of RandomEntity; see ddbsdk.QueryDef.Projection.
+func (q RandomEntityPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only the constant sort key of RandomEntity, so items of other
@@ -551,7 +575,7 @@ var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.Definition().Table, "world").
+		qd: ddbsdk.PartitionQueryOf[RandomEntity](idx.Definition().Table, "world").
 			WithSKCondition(ddbsdk.Equals([]byte{0x48, 0x65, 0x6c, 0x6c, 0x6f})),
 	}
 }
@@ -592,6 +616,12 @@ func (q RandomEntityGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[Rando
 
 var _ ddbsdk.EventuallyConsistentQueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of RandomEntity; see ddbsdk.QueryDef.Projection.
+func (q RandomEntityGSI1Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
 // The query reads only sort keys that begin with "SAME#", which every
@@ -600,7 +630,7 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[RandomEntity] = RandomEntityGSI1Qu
 func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").
+		qd: ddbsdk.PartitionQueryOf[RandomEntity](idx.primary.Definition().Table, "LOL").
 			OnIndex("GSI1").
 			WithSKCondition(ddbsdk.BeginsWith("SAME#")),
 	}
@@ -755,6 +785,12 @@ func (q PostPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] { re
 
 var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Post; see ddbsdk.QueryDef.Projection.
+func (q PostPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The discriminator of Post filters out the items of other entities stored in
@@ -762,7 +798,7 @@ var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
 func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Post](idx.Definition().Table, id).
+		qd: ddbsdk.PartitionQueryOf[Post](idx.Definition().Table, id).
 			WithFixedAttribute("type", "post"),
 	}
 }
@@ -803,6 +839,12 @@ func (q PostByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] {
 
 var _ ddbsdk.EventuallyConsistentQueryBuilder[Post] = PostByAuthorQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Post; see ddbsdk.QueryDef.Projection.
+func (q PostByAuthorQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the ByAuthor GSI.
 //
 // The query reads every item of the partition, since the sort key of Post does
@@ -811,7 +853,7 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[Post] = PostByAuthorQuery{}
 func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).
+		qd: ddbsdk.PartitionQueryOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).
 			OnIndex("ByAuthor").
 			WithFixedAttribute("type", "post"),
 	}
@@ -966,6 +1008,12 @@ func (q CommentPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment
 
 var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Comment; see ddbsdk.QueryDef.Projection.
+func (q CommentPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The discriminator of Comment filters out the items of other entities stored
@@ -973,7 +1021,7 @@ var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
 func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Comment](idx.Definition().Table, id).
+		qd: ddbsdk.PartitionQueryOf[Comment](idx.Definition().Table, id).
 			WithFixedAttribute("type", "comment"),
 	}
 }
@@ -1014,6 +1062,12 @@ func (q CommentByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Commen
 
 var _ ddbsdk.EventuallyConsistentQueryBuilder[Comment] = CommentByAuthorQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Comment; see ddbsdk.QueryDef.Projection.
+func (q CommentByAuthorQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the ByAuthor GSI.
 //
 // The query reads every item of the partition, since the sort key of Comment
@@ -1022,7 +1076,7 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[Comment] = CommentByAuthorQuery{}
 func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuery {
 	return CommentByAuthorQuery{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).
+		qd: ddbsdk.PartitionQueryOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).
 			OnIndex("ByAuthor").
 			WithFixedAttribute("type", "comment"),
 	}
@@ -1154,6 +1208,12 @@ func (q BookmarkPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Bookma
 
 var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Bookmark; see ddbsdk.QueryDef.Projection.
+func (q BookmarkPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only sort keys that begin with "URL#", which every Bookmark
@@ -1162,7 +1222,7 @@ var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
 func (idx *BookmarkIndexUtil) Partition(userID string) BookmarkPrimaryQuery {
 	return BookmarkPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Bookmark](idx.Definition().Table, "USER#"+userID).
+		qd: ddbsdk.PartitionQueryOf[Bookmark](idx.Definition().Table, "USER#"+userID).
 			WithSKCondition(ddbsdk.BeginsWith("URL#")).
 			WithTagKey(idx.Definition().TagKey),
 	}
@@ -1342,6 +1402,12 @@ func (q UserPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[User] { re
 
 var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of User; see ddbsdk.QueryDef.Projection.
+func (q UserPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 //
 // The query reads only the constant sort key of User, so items of other
@@ -1349,7 +1415,7 @@ var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.Definition().Table, "USER#"+id).
+		qd: ddbsdk.PartitionQueryOf[User](idx.Definition().Table, "USER#"+id).
 			WithSKCondition(ddbsdk.Equals("PROFILE")),
 	}
 }
@@ -1390,6 +1456,12 @@ func (q UserGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
 
 var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI1Query{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of User; see ddbsdk.QueryDef.Projection.
+func (q UserGSI1Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the GSI1 GSI.
 //
 // The query reads only sort keys that begin with "USER#", which every User sort
@@ -1398,7 +1470,7 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI1Query{}
 func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).
+		qd: ddbsdk.PartitionQueryOf[User](idx.primary.Definition().Table, "EMAIL#"+email).
 			OnIndex("GSI1").
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
@@ -1475,6 +1547,12 @@ func (q UserGSI2Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
 
 var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI2Query{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of User; see ddbsdk.QueryDef.Projection.
+func (q UserGSI2Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the GSI2 GSI.
 //
 // The query reads only sort keys that begin with "USER#", which every User sort
@@ -1483,7 +1561,7 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI2Query{}
 func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).
+		qd: ddbsdk.PartitionQueryOf[User](idx.primary.Definition().Table, "NAME#"+name).
 			OnIndex("GSI2").
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}

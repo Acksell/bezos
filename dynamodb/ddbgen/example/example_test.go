@@ -64,12 +64,12 @@ func TestGetReturnsTheEntity(t *testing.T) {
 		t.Fatalf("got %+v for a missing user, want nil", missing)
 	}
 
-	order, err := db.Get(ctx, OrderIndex.Get("t1", "2026-01-02").Project("amount"))
+	order, err := db.Get(ctx, OrderIndex.Get("t1", "2026-01-02").Projection[OrderAmount]())
 	if err != nil {
 		t.Fatalf("Get with a projection failed: %v", err)
 	}
-	if order == nil || order.Amount != 20 || order.OrderID != "" {
-		t.Fatalf("got %+v, want only the amount 20", order)
+	if order == nil || order.Amount != 20 {
+		t.Fatalf("got %+v, want the amount 20", order)
 	}
 }
 
@@ -126,7 +126,7 @@ func TestQueryOfAPartitionLeavesOtherEntitiesOut(t *testing.T) {
 	}
 
 	// The same partition read raw holds four items.
-	raw, err := db.NewQuery(ddbsdk.QueryPartition(OrderTable, "TENANT#t1")).QueryAll(ctx)
+	raw, err := db.NewQuery(ddbsdk.PartitionQuery(OrderTable, "TENANT#t1")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}
@@ -237,11 +237,11 @@ func TestGetOfAnotherEntityFails(t *testing.T) {
 
 	// The check needs the discriminator even when the caller projects
 	// other attributes only.
-	_, err = db.Get(ctx, PostIndex.Get("c1").Project("title"))
+	_, err = db.Get(ctx, PostIndex.Get("c1").Projection[PostTitle]())
 	if !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
 		t.Fatalf("projected Get of a comment as a post: got %v, want ErrAttributeMismatch", err)
 	}
-	found, err := db.Get(ctx, PostIndex.Get("p1").Project("title"))
+	found, err := db.Get(ctx, PostIndex.Get("p1").Projection[PostTitle]())
 	if err != nil || found == nil || found.Title != "Hello" {
 		t.Fatalf("projected Get of a post: got %+v, %v", found, err)
 	}
@@ -278,7 +278,7 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 		t.Fatalf("filtered query: got %+v, %v, want only p2", again, err)
 	}
 
-	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.QueryPartition(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
+	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.PartitionQuery(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}
@@ -356,6 +356,154 @@ func TestEntityWithJSONTags(t *testing.T) {
 	res, err := db.NewQuery(BookmarkIndex.Partition("u1")).QueryAll(ctx)
 	if err != nil || len(res.Items) != 1 || res.Items[0] != *b {
 		t.Fatalf("query: got %+v, %v, want the bookmark", res, err)
+	}
+}
+
+// OrderAmount is a projection of Order: some of its attributes, with the
+// same names and types.
+type OrderAmount struct {
+	OrderID string `dynamodbav:"orderID"`
+	Amount  int    `dynamodbav:"amount"`
+}
+
+// PostTitle is a projection of Post.
+type PostTitle struct {
+	ID    string `dynamodbav:"id"`
+	Title string `dynamodbav:"title"`
+}
+
+// Checked when the test binary starts.
+var _ = ddbsdk.MustBeProjectionOf[Order, OrderAmount]()
+
+func TestProjectedQuery(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	res, err := db.NewQuery(OrderIndex.Partition("t1").Projection[OrderAmount]()).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Items) != 3 || res.Items[0] != (OrderAmount{OrderID: "2025-12-31", Amount: 5}) {
+		t.Fatalf("got %+v, want the three amounts of t1", res.Items)
+	}
+
+	// After a sort key condition, too.
+	res, err = db.NewQuery(OrderIndex.Partition("t1").OrderIDBeginsWith("2026").Projection[OrderAmount]()).QueryAll(ctx)
+	if err != nil || len(res.Items) != 2 {
+		t.Fatalf("got %+v, %v, want the two amounts of 2026", res, err)
+	}
+}
+
+func TestFromPicksEachItemOfABatch(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	amount := OrderIndex.Get("t1", "2026-01-01").Projection[OrderAmount]()
+	whole := OrderIndex.Get("t1", "2026-01-02")
+	user := UserIndex.Get("Ninja123")
+	missing := UserIndex.Get("Nobody")
+
+	for name, read := range map[string]func(...ddbsdk.Lookup) ([]ddbsdk.Item, error){
+		"batch":       func(l ...ddbsdk.Lookup) ([]ddbsdk.Item, error) { return db.GetItemsBatch(ctx, l...) },
+		"transaction": func(l ...ddbsdk.Lookup) ([]ddbsdk.Item, error) { return db.GetItemsTx(ctx, l...) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			items, err := read(amount, whole, user, missing)
+			if err != nil {
+				t.Fatalf("read failed: %v", err)
+			}
+			a, err := amount.From(items)
+			if err != nil || a == nil || a.Amount != 10 {
+				t.Fatalf("amount: got %+v, %v", a, err)
+			}
+			o, err := whole.From(items)
+			if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
+				t.Fatalf("whole order: got %+v, %v", o, err)
+			}
+			u, err := user.From(items)
+			if err != nil || u == nil || u.Name != "Ninja" {
+				t.Fatalf("user: got %+v, %v", u, err)
+			}
+			m, err := missing.From(items)
+			if err != nil || m != nil {
+				t.Fatalf("missing user: got %+v, %v, want nil", m, err)
+			}
+		})
+	}
+}
+
+func TestFromChecksTheDiscriminator(t *testing.T) {
+	db := seedFeed(t)
+	ctx := context.Background()
+
+	asPost := PostIndex.Get("c1")
+	items, err := db.GetItemsBatch(ctx, asPost)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("batch: got %v, %v", items, err)
+	}
+	if _, err := asPost.From(items); !errors.Is(err, ddbsdk.ErrAttributeMismatch) {
+		t.Fatalf("got %v, want ErrAttributeMismatch", err)
+	}
+}
+
+// NotAnOrder has an attribute Order does not have.
+type NotAnOrder struct {
+	Amount int    `dynamodbav:"amount"`
+	Note   string `dynamodbav:"note"`
+}
+
+// WrongType has Order's amount as a string.
+type WrongType struct {
+	Amount string `dynamodbav:"amount"`
+}
+
+func TestProjectionMustBeASubsetOfTheEntity(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	_, err := db.Get(ctx, OrderIndex.Get("t1", "2026-01-01").Projection[NotAnOrder]())
+	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
+		t.Fatalf("got %v, want ErrNotAProjection", err)
+	}
+	_, err = db.NewQuery(OrderIndex.Partition("t1").Projection[WrongType]()).Next(ctx)
+	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
+		t.Fatalf("got %v, want ErrNotAProjection", err)
+	}
+	_, err = db.GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01").Projection[WrongType]())
+	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
+		t.Fatalf("got %v, want ErrNotAProjection", err)
+	}
+	if err := ddbsdk.CheckProjection[Order, NotAnOrder](); !errors.Is(err, ddbsdk.ErrNotAProjection) {
+		t.Fatalf("CheckProjection: got %v, want ErrNotAProjection", err)
+	}
+}
+
+func TestProjectionWithAnotherTagKey(t *testing.T) {
+	type BookmarkTitle struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	}
+	if err := ddbsdk.CheckProjection[Bookmark, BookmarkTitle](ddbsdk.TagKey("json")); err != nil {
+		t.Fatalf("CheckProjection with json tags: %v", err)
+	}
+
+	db := ddbtest.NewMemoryClient(BookmarkTable)
+	ctx := context.Background()
+	if err := db.PutItem(ctx, BookmarkIndex.UnsafePut(&Bookmark{UserID: "u1", URL: "a.com", Title: "A"})); err != nil {
+		t.Fatalf("put failed: %v", err)
+	}
+	got, err := db.Get(ctx, BookmarkIndex.Get("u1", "a.com").Projection[BookmarkTitle]())
+	if err != nil || got == nil || *got != (BookmarkTitle{URL: "a.com", Title: "A"}) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	raw, err := db.GetItem(ctx, BookmarkIndex.Get("u1", "a.com"))
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	decoded, err := ddbsdk.Decode[BookmarkTitle](raw, ddbsdk.TagKey("json"))
+	if err != nil || decoded != (BookmarkTitle{URL: "a.com", Title: "A"}) {
+		t.Fatalf("Decode: got %+v, %v", decoded, err)
 	}
 }
 

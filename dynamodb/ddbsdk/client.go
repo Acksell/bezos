@@ -32,7 +32,7 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 // query, use EventuallyConsistent().NewQuery instead, see
 // [Client.EventuallyConsistent].
 //
-// Configure with method chaining: Descending(), PageSize(n), Projection(...), Filter(...).
+// Configure with method chaining: Descending(), PageSize(n), Filter(...).
 //
 // The items of the result have the type the query was built for. A query
 // from generated code returns entities:
@@ -40,7 +40,7 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 //	res, err := db.NewQuery(OrderIndex.Partition("t1")).QueryAll(ctx)
 //	// res.Items is a []Order
 //
-// and a query built by hand with [QueryPartition] returns raw items.
+// and a query built by hand with [PartitionQuery] returns raw items.
 //
 // See [QueryBuilder] for how to build queries.
 func (c *Client) NewQuery[T any](qb QueryBuilder[T]) *Querier[T] {

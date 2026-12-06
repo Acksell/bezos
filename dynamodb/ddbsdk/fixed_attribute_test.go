@@ -106,7 +106,10 @@ func TestFixedAttributeOnGet(t *testing.T) {
 		t.Fatalf("item of another entity: got %v, want ErrAttributeMismatch", err)
 	}
 	// A projection that leaves out the fixed attribute still gets it checked.
-	_, err = db.Get(ctx, NewGet[testEntity](clientTestTable, testKey("b", "x")).Project("name").WithFixedAttribute("type", "order"))
+	type testName struct {
+		Name string `dynamodbav:"name"`
+	}
+	_, err = db.Get(ctx, NewGet[testEntity](clientTestTable, testKey("b", "x")).WithFixedAttribute("type", "order").Projection[testName]())
 	if !errors.Is(err, ErrAttributeMismatch) {
 		t.Fatalf("projected item of another entity: got %v, want ErrAttributeMismatch", err)
 	}
@@ -136,7 +139,7 @@ func TestFixedAttributeOnQuery(t *testing.T) {
 	putTyped(t, db, &testEntity{PK: "p", SK: "2", Name: "a note"}, "note")
 	putTyped(t, db, &testEntity{PK: "p", SK: "3", Name: "second"}, "order")
 
-	q := QueryPartitionOf[testEntity](clientTestTable, "p").WithFixedAttribute("type", "order")
+	q := PartitionQueryOf[testEntity](clientTestTable, "p").WithFixedAttribute("type", "order")
 	res, err := db.NewQuery(q).QueryAll(ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -154,6 +154,12 @@ func (q {{$idx.Name}}PrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[{
 
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of {{resultType $idx}}; see ddbsdk.QueryDef.Projection.
+func (q {{$idx.Name}}PrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the primary index.
 {{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator}}
 //
@@ -162,7 +168,7 @@ var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$idx.Name}}PrimaryQuery {
 	return {{$idx.Name}}PrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
+		qd:  ddbsdk.PartitionQueryOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
 			WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.
 			WithTagKey(idx.Definition().TagKey){{end}},
@@ -242,6 +248,12 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventuallyConsistent() ddbsdk.Quer
 
 var _ ddbsdk.EventuallyConsistentQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
 
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of {{resultType $idx}}; see ddbsdk.QueryDef.Projection.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
 {{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator}}
 //
@@ -250,7 +262,7 @@ var _ ddbsdk.EventuallyConsistentQueryBuilder[{{resultType $idx}}] = {{$idx.Name
 func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.PartitionKey}}) {{$idx.Name}}{{$gsi.Name}}Query {
 	return {{$idx.Name}}{{$gsi.Name}}Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
+		qd: ddbsdk.PartitionQueryOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
 			OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
 			WithFixedAttribute({{fixedAttribute .}}){{end}}{{if $idx.HasTagKey}}.

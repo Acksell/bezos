@@ -1,0 +1,178 @@
+package ddbsdk
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/acksell/bezos/dynamodb/table"
+)
+
+// ErrNotAProjection is returned for a read projected onto a struct that is
+// not a projection of the entity read: it has an attribute the entity does
+// not have, or has it with another type.
+var ErrNotAProjection = errors.New("ddbsdk: not a projection of the entity")
+
+// CodecOption configures how structs are encoded and decoded outside of a
+// read or write that generated code describes. See [TagKey].
+type CodecOption func(*codecOpts)
+
+type codecOpts struct {
+	tagKey string
+}
+
+// TagKey reads the struct tag tagKey, such as "json", instead of
+// "dynamodbav". Use the TagKey of the entity's index.
+func TagKey(tagKey string) CodecOption {
+	return func(o *codecOpts) { o.tagKey = tagKey }
+}
+
+func applyCodecOptions(opts []CodecOption) codecOpts {
+	var o codecOpts
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
+
+// Decode turns a raw item into a T. Use it for items that come without a
+// lookup to decode them, such as those of a raw query:
+//
+//	name, err := ddbsdk.Decode[UserName](item)
+//
+// Nothing checks that the item is a T. For an item of a batch or a
+// transaction, prefer [GetDef.From], which does.
+func Decode[T any](item Item, opts ...CodecOption) (T, error) {
+	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
+}
+
+// CheckProjection returns [ErrNotAProjection] unless every attribute of P is
+// an attribute of the entity E, with the same type. A projected read runs
+// the same check; this runs it ahead of time, for a test.
+func CheckProjection[E, P any](opts ...CodecOption) error {
+	_, err := projectionAttributes[E, P](applyCodecOptions(opts).tagKey)
+	return err
+}
+
+// MustBeProjectionOf panics unless P is a projection of the entity E; see
+// [CheckProjection]. Assign it to a package variable to check at start-up:
+//
+//	var _ = ddbsdk.MustBeProjectionOf[User, UserName]()
+func MustBeProjectionOf[E, P any](opts ...CodecOption) bool {
+	if err := CheckProjection[E, P](opts...); err != nil {
+		panic(err)
+	}
+	return true
+}
+
+// projectionAttributes returns the attributes P holds, after checking that
+// each of them is an attribute of E with the same type. When E is [Item],
+// there is nothing to check against.
+func projectionAttributes[E, P any](tagKey string) ([]string, error) {
+	pType := reflect.TypeFor[P]()
+	if pType.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("%w: %s is not a struct", ErrNotAProjection, pType)
+	}
+	names, pFields := attributeFields(pType, tagKey)
+	eType := reflect.TypeFor[E]()
+	if eType == reflect.TypeFor[Item]() {
+		return names, nil
+	}
+	if eType.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("%w: %s is not a struct", ErrNotAProjection, eType)
+	}
+	_, eFields := attributeFields(eType, tagKey)
+	var problems []string
+	for _, name := range names {
+		want, ok := eFields[name]
+		switch {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("%s has attribute %q, which %s does not have", pType, name, eType))
+		case want != pFields[name]:
+			problems = append(problems, fmt.Sprintf("%s has attribute %q as %s, %s has it as %s", pType, name, pFields[name], eType, want))
+		}
+	}
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%w: %s", ErrNotAProjection, strings.Join(problems, "; "))
+	}
+	return names, nil
+}
+
+// attributeFields lists the attributes a struct type is encoded into, the
+// way the AWS encoder does it: the tag's name, or the field's name when
+// untagged; "-" skipped; untagged embedded structs flattened.
+func attributeFields(t reflect.Type, tagKey string) ([]string, map[string]reflect.Type) {
+	if tagKey == "" {
+		tagKey = "dynamodbav"
+	}
+	var names []string
+	types := map[string]reflect.Type{}
+	var walk func(t reflect.Type)
+	walk = func(t reflect.Type) {
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			tag := f.Tag.Get(tagKey)
+			if tag == "-" {
+				continue
+			}
+			name, _, _ := strings.Cut(tag, ",")
+			if f.Anonymous && name == "" {
+				ft := f.Type
+				if ft.Kind() == reflect.Pointer {
+					ft = ft.Elem()
+				}
+				if ft.Kind() == reflect.Struct {
+					walk(ft)
+					continue
+				}
+			}
+			if !f.IsExported() {
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+			if _, seen := types[name]; seen {
+				continue
+			}
+			names = append(names, name)
+			types[name] = f.Type
+		}
+	}
+	walk(t)
+	return names, types
+}
+
+// withKeyAttributes adds the key attributes of the table to a projection, so
+// that a projected item can be matched to its lookup by key.
+func withKeyAttributes(attrs []string, t table.TableDefinition) []string {
+	out := append([]string(nil), attrs...)
+	for _, k := range []string{t.KeyDefinitions.PartitionKey.Name, t.KeyDefinitions.SortKey.Name} {
+		if k != "" {
+			out = appendUnique(out, k)
+		}
+	}
+	return out
+}
+
+func appendUnique(attrs []string, name string) []string {
+	for _, a := range attrs {
+		if a == name {
+			return attrs
+		}
+	}
+	return append(attrs, name)
+}
+
+// hasKey reports whether item holds every attribute of key with the same
+// value.
+func hasKey(item Item, key Item) bool {
+	for name, want := range key {
+		got, ok := item[name]
+		if !ok || !isAttrEqual(got, want) {
+			return false
+		}
+	}
+	return true
+}

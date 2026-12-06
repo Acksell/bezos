@@ -229,11 +229,11 @@ func TestGetter_Consistency(t *testing.T) {
 			return len(items) == 1, err
 		}, false},
 		{"NewQuery is strongly consistent", func(db *Client) (bool, error) {
-			res, err := db.NewQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
+			res, err := db.NewQuery(PartitionQuery(getterTestTable, "user#1")).Next(ctx)
 			return err == nil && len(res.Items) == 1, err
 		}, true},
 		{"EventuallyConsistent().NewQuery", func(db *Client) (bool, error) {
-			res, err := db.EventuallyConsistent().NewQuery(QueryPartition(getterTestTable, "user#1")).Next(ctx)
+			res, err := db.EventuallyConsistent().NewQuery(PartitionQuery(getterTestTable, "user#1")).Next(ctx)
 			return err == nil && len(res.Items) == 1, err
 		}, false},
 	}
