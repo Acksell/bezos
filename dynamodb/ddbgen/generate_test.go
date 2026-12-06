@@ -55,6 +55,12 @@ type discNumber struct {
 	Kind uint8 `dynamodbav:"kind"`
 }
 
+type discKind string
+
+type discNumberAsString struct {
+	Kind int `dynamodbav:"kind,omitempty,string"`
+}
+
 type discMeta struct {
 	Type string `dynamodbav:"type"`
 }
@@ -109,6 +115,8 @@ func TestDiscriminatorSetter(t *testing.T) {
 		{name: "pointer field", d: typ, entity: discPointer{}, want: `ddbgenSet(&e.Type, "order")`},
 		{name: "any field", d: typ, entity: discAny{}, want: `e.Type = "order"`},
 		{name: "number field", d: num, entity: discNumber{}, want: `e.Kind = 3`},
+		{name: "number stored as a string", d: num, entity: discNumberAsString{}, wantErr: `tagged ",string"`},
+		{name: "named string value", d: &index.Discriminator{Attribute: "type", Equals: discKind("order")}, entity: discTagged{}, want: `e.Kind = "order"`},
 		{name: "number value in a string field", d: &index.Discriminator{Attribute: "type", Equals: 3}, entity: discTagged{}, wantErr: "cannot be stored"},
 		{name: "string value in a number field", d: &index.Discriminator{Attribute: "kind", Equals: "x"}, entity: discNumber{}, wantErr: "cannot be stored"},
 		{name: "nested struct", d: metaType, entity: discNested{}, want: `e.Meta.Type = "order"`},
@@ -131,7 +139,7 @@ func TestDiscriminatorSetter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got := strings.ReplaceAll(code, discriminatorRoot, "e"); got != tt.want {
+			if got := strings.Replace(code, discriminatorRoot, "e", 1); got != tt.want {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})

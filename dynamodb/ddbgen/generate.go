@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -256,7 +257,7 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type, fieldT
 		}
 		next, ok := lookupAttribute(t, name, fieldTag)
 		if !ok {
-			example := ""
+			example := ". "
 			if len(d.Path()) == 1 {
 				goType := "string"
 				if d.IsNumber() {
@@ -314,6 +315,10 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type, fieldT
 		return "", fmt.Errorf("discriminator %q = %v cannot be stored in the field of %s, of type %s",
 			d.Attribute, d.Equals, entityType.Name(), last.typ)
 	}
+	if isInt && last.asString {
+		return "", fmt.Errorf("discriminator %q: the field %s of %s is tagged \",string\", so it is stored as a string and the generated queries, which compare a number, would not find it",
+			d.Attribute, last.name, entityType.Name())
+	}
 	if isPointer {
 		if last.mapKey {
 			return "", fmt.Errorf("discriminator %q: %s holds it in a map of pointers, which the generated code does not set",
@@ -327,9 +332,10 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type, fieldT
 // An attributeHop is one step from a Go value to an attribute stored in it:
 // a struct field, or the key of a map.
 type attributeHop struct {
-	name   string // the Go field name, or the map key
-	mapKey bool
-	typ    reflect.Type // the type of the field, or of the map's values
+	name     string // the Go field name, or the map key
+	mapKey   bool
+	typ      reflect.Type // the type of the field, or of the map's values
+	asString bool         // the field is tagged ",string"
 }
 
 // lookupAttribute returns the steps from a value of type t to the attribute
@@ -349,10 +355,7 @@ func lookupAttribute(t reflect.Type, name, fieldTag string) ([]attributeHop, boo
 	}
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		tag := f.Tag.Get(fieldTag)
-		if commaIdx := strings.IndexByte(tag, ','); commaIdx != -1 {
-			tag = tag[:commaIdx]
-		}
+		tag, opts, _ := strings.Cut(f.Tag.Get(fieldTag), ",")
 		if tag == "-" {
 			continue
 		}
@@ -374,7 +377,8 @@ func lookupAttribute(t reflect.Type, name, fieldTag string) ([]attributeHop, boo
 			fieldName = f.Name
 		}
 		if fieldName == name {
-			return []attributeHop{{name: f.Name, typ: f.Type}}, true
+			asString := slices.Contains(strings.Split(opts, ","), "string")
+			return []attributeHop{{name: f.Name, typ: f.Type, asString: asString}}, true
 		}
 	}
 	return nil, false
