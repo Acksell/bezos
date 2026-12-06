@@ -484,3 +484,6 @@ func TestQuery_OnGSI(t *testing.T) {
 		}
 	}
 }
+
+// A query read with strong consistency can also be read eventually.
+var _ EventuallyConsistentQueryBuilder[Item] = QueryBuilder[Item](nil)

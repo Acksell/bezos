@@ -94,6 +94,9 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 // GetItem retrieves a single raw item with a strongly consistent read. It
 // returns nil if the item does not exist.
 func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
+	if err := checkLookups([]Lookup{l}); err != nil {
+		return nil, err
+	}
 	return c.getItem(ctx, l.Request(), true)
 }
 
@@ -138,6 +141,9 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, err
 		return nil, fmt.Errorf("transact get items limited to 100 items, got %d", len(lookups))
 	}
 
+	if err := checkLookups(lookups); err != nil {
+		return nil, err
+	}
 	transactItems := make([]types.TransactGetItem, 0, len(lookups))
 	for _, l := range lookups {
 		item := l.Request()
@@ -215,7 +221,20 @@ func (c *Client) getItemsBatch(ctx context.Context, lookups []Lookup, consistent
 	return allItems, nil
 }
 
+// checkLookups returns an error for a nil lookup.
+func checkLookups(lookups []Lookup) error {
+	for i, l := range lookups {
+		if l == nil {
+			return fmt.Errorf("lookup %d is nil", i)
+		}
+	}
+	return nil
+}
+
 func buildBatchRequestItems(lookups []Lookup, consistent bool) (map[string]types.KeysAndAttributes, error) {
+	if err := checkLookups(lookups); err != nil {
+		return nil, err
+	}
 	requestItems := make(map[string]types.KeysAndAttributes)
 
 	for _, l := range lookups {

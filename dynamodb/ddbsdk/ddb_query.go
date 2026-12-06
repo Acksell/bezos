@@ -54,6 +54,7 @@ type DynamoKeyValue interface {
 // [Client.NewQuery] and db.EventuallyConsistent().NewQuery take it. A query on a
 // global secondary index is only an [EventuallyConsistentQueryBuilder].
 type QueryBuilder[T any] interface {
+	EventuallyConsistentQueryBuilder[T]
 	Build() QueryDef[T]
 }
 
