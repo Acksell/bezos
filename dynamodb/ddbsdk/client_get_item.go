@@ -179,12 +179,6 @@ func (c *Client) Get[T any](ctx context.Context, def GetDef[T]) (*T, error) {
 	return getTyped(ctx, c, def, true)
 }
 
-// GetEventual is [Client.Get] with an eventually consistent read: it may
-// miss a write made just before it, at half the read cost.
-func (c *Client) GetEventual[T any](ctx context.Context, def GetDef[T]) (*T, error) {
-	return getTyped(ctx, c, def, false)
-}
-
 func getTyped[T any](ctx context.Context, c *Client, def GetDef[T], consistent bool) (*T, error) {
 	req, err := def.Request()
 	if err != nil {
@@ -212,15 +206,6 @@ func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
 		return nil, err
 	}
 	return c.getItem(ctx, req, true)
-}
-
-// GetItemEventual is [Client.GetItem] with an eventually consistent read.
-func (c *Client) GetItemEventual(ctx context.Context, l Lookup) (Item, error) {
-	req, err := l.Request()
-	if err != nil {
-		return nil, err
-	}
-	return c.getItem(ctx, req, false)
 }
 
 func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (Item, error) {
@@ -311,12 +296,6 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, err
 // TODO: improve the retrying API.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) ([]Item, error) {
 	return c.getItemsBatch(ctx, lookups, true)
-}
-
-// GetItemsBatchEventual is [Client.GetItemsBatch] with eventually consistent
-// reads.
-func (c *Client) GetItemsBatchEventual(ctx context.Context, lookups ...Lookup) ([]Item, error) {
-	return c.getItemsBatch(ctx, lookups, false)
 }
 
 func (c *Client) getItemsBatch(ctx context.Context, lookups []Lookup, consistent bool) ([]Item, error) {

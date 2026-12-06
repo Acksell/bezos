@@ -149,8 +149,8 @@ type {{$idx.Name}}PrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q {{$idx.Name}}PrimaryQuery) Build() ddbsdk.QueryDef[{{resultType $idx}}] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q {{$idx.Name}}PrimaryQuery) BuildEventual() ddbsdk.QueryDef[{{resultType $idx}}] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q {{$idx.Name}}PrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[{{resultType $idx}}] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
@@ -219,8 +219,8 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{sk
 // {{$idx.Name}}Index{{$gsi.Name}}Util is the {{$gsi.Name}} GSI of {{resultType $idx}}.
 //
 // DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with db.NewEventualQuery,
-// and db.NewQuery does not take them.
+// write made just before it. So its queries are run with
+// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
 type {{$idx.Name}}Index{{$gsi.Name}}Util struct {
 	primary *{{$idx.Name}}IndexUtil
 }
@@ -234,14 +234,14 @@ type {{$idx.Name}}{{$gsi.Name}}Query struct {
 	qd  ddbsdk.GSIQueryDef[{{resultType $idx}}]
 }
 
-// BuildEventual returns the underlying QueryDef, implementing
-// ddbsdk.EventualQueryBuilder. There is no Build: a GSI cannot be read with
-// strong consistency.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventual() ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.BuildEventual()
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
+// read with strong consistency.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventuallyConsistent() ddbsdk.QueryDef[{{resultType $idx}}] {
+	return q.qd.BuildEventuallyConsistent()
 }
 
-var _ ddbsdk.EventualQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of {{resultType $idx}}; see ddbsdk.QueryDef.Projection.

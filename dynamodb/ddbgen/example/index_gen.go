@@ -99,8 +99,8 @@ type OrderPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q OrderPrimaryQuery) Build() ddbsdk.QueryDef[Order] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q OrderPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Order] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q OrderPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Order] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Order] = OrderPrimaryQuery{}
 
@@ -242,8 +242,8 @@ type MessagePrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q MessagePrimaryQuery) Build() ddbsdk.QueryDef[Message] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q MessagePrimaryQuery) BuildEventual() ddbsdk.QueryDef[Message] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q MessagePrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Message] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Message] = MessagePrimaryQuery{}
 
@@ -385,8 +385,8 @@ type EventPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q EventPrimaryQuery) Build() ddbsdk.QueryDef[Event] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q EventPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Event] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q EventPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Event] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Event] = EventPrimaryQuery{}
 
@@ -552,8 +552,10 @@ type RandomEntityPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q RandomEntityPrimaryQuery) Build() ddbsdk.QueryDef[RandomEntity] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q RandomEntityPrimaryQuery) BuildEventual() ddbsdk.QueryDef[RandomEntity] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q RandomEntityPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[RandomEntity] {
+	return q.qd
+}
 
 var _ ddbsdk.QueryBuilder[RandomEntity] = RandomEntityPrimaryQuery{}
 
@@ -582,8 +584,8 @@ func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 // RandomEntityIndexGSI1Util is the GSI1 GSI of RandomEntity.
 //
 // DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with db.NewEventualQuery,
-// and db.NewQuery does not take them.
+// write made just before it. So its queries are run with
+// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
 type RandomEntityIndexGSI1Util struct {
 	primary *RandomEntityIndexUtil
 }
@@ -597,14 +599,14 @@ type RandomEntityGSI1Query struct {
 	qd  ddbsdk.GSIQueryDef[RandomEntity]
 }
 
-// BuildEventual returns the underlying QueryDef, implementing
-// ddbsdk.EventualQueryBuilder. There is no Build: a GSI cannot be read with
-// strong consistency.
-func (q RandomEntityGSI1Query) BuildEventual() ddbsdk.QueryDef[RandomEntity] {
-	return q.qd.BuildEventual()
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
+// read with strong consistency.
+func (q RandomEntityGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[RandomEntity] {
+	return q.qd.BuildEventuallyConsistent()
 }
 
-var _ ddbsdk.EventualQueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[RandomEntity] = RandomEntityGSI1Query{}
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of RandomEntity; see ddbsdk.QueryDef.Projection.
@@ -769,8 +771,8 @@ type PostPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q PostPrimaryQuery) Build() ddbsdk.QueryDef[Post] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q PostPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Post] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q PostPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Post] = PostPrimaryQuery{}
 
@@ -796,8 +798,8 @@ func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 // PostIndexByAuthorUtil is the ByAuthor GSI of Post.
 //
 // DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with db.NewEventualQuery,
-// and db.NewQuery does not take them.
+// write made just before it. So its queries are run with
+// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
 type PostIndexByAuthorUtil struct {
 	primary *PostIndexUtil
 }
@@ -811,14 +813,14 @@ type PostByAuthorQuery struct {
 	qd  ddbsdk.GSIQueryDef[Post]
 }
 
-// BuildEventual returns the underlying QueryDef, implementing
-// ddbsdk.EventualQueryBuilder. There is no Build: a GSI cannot be read with
-// strong consistency.
-func (q PostByAuthorQuery) BuildEventual() ddbsdk.QueryDef[Post] {
-	return q.qd.BuildEventual()
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
+// read with strong consistency.
+func (q PostByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] {
+	return q.qd.BuildEventuallyConsistent()
 }
 
-var _ ddbsdk.EventualQueryBuilder[Post] = PostByAuthorQuery{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Post] = PostByAuthorQuery{}
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of Post; see ddbsdk.QueryDef.Projection.
@@ -980,8 +982,8 @@ type CommentPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q CommentPrimaryQuery) Build() ddbsdk.QueryDef[Comment] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q CommentPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Comment] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q CommentPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Comment] = CommentPrimaryQuery{}
 
@@ -1007,8 +1009,8 @@ func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 // CommentIndexByAuthorUtil is the ByAuthor GSI of Comment.
 //
 // DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with db.NewEventualQuery,
-// and db.NewQuery does not take them.
+// write made just before it. So its queries are run with
+// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
 type CommentIndexByAuthorUtil struct {
 	primary *CommentIndexUtil
 }
@@ -1022,14 +1024,14 @@ type CommentByAuthorQuery struct {
 	qd  ddbsdk.GSIQueryDef[Comment]
 }
 
-// BuildEventual returns the underlying QueryDef, implementing
-// ddbsdk.EventualQueryBuilder. There is no Build: a GSI cannot be read with
-// strong consistency.
-func (q CommentByAuthorQuery) BuildEventual() ddbsdk.QueryDef[Comment] {
-	return q.qd.BuildEventual()
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
+// read with strong consistency.
+func (q CommentByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment] {
+	return q.qd.BuildEventuallyConsistent()
 }
 
-var _ ddbsdk.EventualQueryBuilder[Comment] = CommentByAuthorQuery{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Comment] = CommentByAuthorQuery{}
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of Comment; see ddbsdk.QueryDef.Projection.
@@ -1168,8 +1170,8 @@ type BookmarkPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q BookmarkPrimaryQuery) Build() ddbsdk.QueryDef[Bookmark] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q BookmarkPrimaryQuery) BuildEventual() ddbsdk.QueryDef[Bookmark] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q BookmarkPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Bookmark] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[Bookmark] = BookmarkPrimaryQuery{}
 
@@ -1361,8 +1363,8 @@ type UserPrimaryQuery struct {
 // Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
 func (q UserPrimaryQuery) Build() ddbsdk.QueryDef[User] { return q.qd }
 
-// BuildEventual returns the underlying QueryDef, implementing ddbsdk.EventualQueryBuilder.
-func (q UserPrimaryQuery) BuildEventual() ddbsdk.QueryDef[User] { return q.qd }
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q UserPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[User] { return q.qd }
 
 var _ ddbsdk.QueryBuilder[User] = UserPrimaryQuery{}
 
@@ -1391,8 +1393,8 @@ func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 // UserIndexGSI1Util is the GSI1 GSI of User.
 //
 // DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with db.NewEventualQuery,
-// and db.NewQuery does not take them.
+// write made just before it. So its queries are run with
+// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
 type UserIndexGSI1Util struct {
 	primary *UserIndexUtil
 }
@@ -1406,14 +1408,14 @@ type UserGSI1Query struct {
 	qd  ddbsdk.GSIQueryDef[User]
 }
 
-// BuildEventual returns the underlying QueryDef, implementing
-// ddbsdk.EventualQueryBuilder. There is no Build: a GSI cannot be read with
-// strong consistency.
-func (q UserGSI1Query) BuildEventual() ddbsdk.QueryDef[User] {
-	return q.qd.BuildEventual()
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
+// read with strong consistency.
+func (q UserGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
+	return q.qd.BuildEventuallyConsistent()
 }
 
-var _ ddbsdk.EventualQueryBuilder[User] = UserGSI1Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI1Query{}
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of User; see ddbsdk.QueryDef.Projection.
@@ -1476,8 +1478,8 @@ func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 // UserIndexGSI2Util is the GSI2 GSI of User.
 //
 // DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with db.NewEventualQuery,
-// and db.NewQuery does not take them.
+// write made just before it. So its queries are run with
+// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
 type UserIndexGSI2Util struct {
 	primary *UserIndexUtil
 }
@@ -1491,14 +1493,14 @@ type UserGSI2Query struct {
 	qd  ddbsdk.GSIQueryDef[User]
 }
 
-// BuildEventual returns the underlying QueryDef, implementing
-// ddbsdk.EventualQueryBuilder. There is no Build: a GSI cannot be read with
-// strong consistency.
-func (q UserGSI2Query) BuildEventual() ddbsdk.QueryDef[User] {
-	return q.qd.BuildEventual()
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
+// read with strong consistency.
+func (q UserGSI2Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
+	return q.qd.BuildEventuallyConsistent()
 }
 
-var _ ddbsdk.EventualQueryBuilder[User] = UserGSI2Query{}
+var _ ddbsdk.EventuallyConsistentQueryBuilder[User] = UserGSI2Query{}
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of User; see ddbsdk.QueryDef.Projection.
