@@ -155,11 +155,11 @@ func meeting(a, b keyUser, coincide bool) string {
 func describeQuery(x keyUser) string {
 	switch fixed, exact := queryText(x.Sort); {
 	case exact:
-		return fmt.Sprintf("a query of a %s partition reads the sort key %q", x.Entity, fixed)
+		return fmt.Sprintf("a partition query of %s reads the sort key %q", x.Entity, fixed)
 	case fixed != "":
-		return fmt.Sprintf("a query of a %s partition reads the sort keys that begin with %q", x.Entity, fixed)
+		return fmt.Sprintf("a partition query of %s reads the sort keys that begin with %q", x.Entity, fixed)
 	}
-	return fmt.Sprintf("a query of a %s partition reads every item of the partition", x.Entity)
+	return fmt.Sprintf("a partition query of %s reads every item of the partition", x.Entity)
 }
 
 func describeReach(other keyUser) string {
