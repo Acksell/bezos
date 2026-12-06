@@ -510,6 +510,7 @@ var tmplFuncs = template.FuncMap{
 	// the literal text every sort key of the entity starts with. It is empty
 	// when the sort key has neither, and then nothing tells the entity apart
 	// from others in the partition.
+	// TODO(ai-review): refuse another entity whose sort keys can begin with this prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109915
 	"entityCondition": func(kd *keyData) string {
 		switch {
 		case kd == nil:
@@ -531,9 +532,9 @@ var tmplFuncs = template.FuncMap{
 		case kd == nil:
 			text = fmt.Sprintf("The discriminator of %s filters out the items of other entities stored in the partition. Filtered items still consume read capacity.", entity)
 		case kd.IsConstant:
-			text = fmt.Sprintf("The query reads only the sort key %q, which every %s item has, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+			text = fmt.Sprintf("The query reads only the constant sort key of %s, so items of other entities stored in the same partition are not returned.", entity)
 		case kd.LiteralPrefix != "":
-			text = fmt.Sprintf("The query reads only sort keys that begin with %q, as every %s item's does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+			text = fmt.Sprintf("The query reads only sort keys that begin with %q, which every %s sort key does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
 		case discriminated:
 			text = fmt.Sprintf("The query reads every item of the partition, since the sort key of %s does not begin with fixed text, and its discriminator filters out the items of other entities. Filtered items still consume read capacity.", entity)
 		default:

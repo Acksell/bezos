@@ -38,23 +38,6 @@ func main() {
 		panic(fmt.Sprintf("failed to update item: %v", err))
 	}
 
-	// Delete the user
-	deleteOp := UserIndex.Delete(user.UserID)
-	if err := db.DeleteItem(ctx, deleteOp); err != nil {
-		panic(fmt.Sprintf("failed to delete item: %v", err))
-	}
-
-	// tx
-	tx := db.NewTx()
-	tx.AddAction(
-		UserIndex.UnsafePut(user),
-		UserIndex.UnsafeUpdate(user.UserID).AddOp(ddbsdk.SetFieldOp("name", "Jane Doe")),
-		UserIndex.Delete(user.UserID),
-	)
-	if err := tx.Commit(context.Background()); err != nil {
-		panic(fmt.Sprintf("failed to commit transaction: %v", err))
-	}
-
 	// lookup - the generated Get knows the entity, so the result is a *User
 	found, err := db.Get(ctx, UserIndex.Get(user.UserID))
 	if err != nil {
@@ -73,6 +56,23 @@ func main() {
 	}
 	for _, u := range users.Items {
 		fmt.Println(u.Email)
+	}
+
+	// Delete the user
+	deleteOp := UserIndex.Delete(user.UserID)
+	if err := db.DeleteItem(ctx, deleteOp); err != nil {
+		panic(fmt.Sprintf("failed to delete item: %v", err))
+	}
+
+	// tx
+	tx := db.NewTx()
+	tx.AddAction(
+		UserIndex.UnsafePut(user),
+		UserIndex.UnsafeUpdate(user.UserID).AddOp(ddbsdk.SetFieldOp("name", "Jane Doe")),
+		UserIndex.Delete(user.UserID),
+	)
+	if err := tx.Commit(context.Background()); err != nil {
+		panic(fmt.Sprintf("failed to commit transaction: %v", err))
 	}
 
 	// query - using primary index builder, the items are orders
