@@ -103,7 +103,8 @@ type QueryDef[T any] struct {
 	// [QueryDef.Projection] sets it from the struct projected onto.
 	Attributes []string
 
-	err error
+	projected bool
+	err       error
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -184,15 +185,20 @@ func (g GSIQueryDef[T]) WithFilter(c expression2.ConditionBuilder) GSIQueryDef[T
 }
 
 // WithTagKey decodes the items with the struct tag tagKey, such as "json",
-// instead of "dynamodbav". Returns a new QueryDef.
+// instead of "dynamodbav". Returns a new QueryDef. Call it before
+// [QueryDef.Projection]: after it, another tag key makes the query fail.
 func (qd QueryDef[T]) WithTagKey(tagKey string) QueryDef[T] {
+	if qd.projected && tagKey != qd.TagKey {
+		qd.err = errors.Join(qd.err, errTagKeyAfterProjection)
+	}
 	qd.TagKey = tagKey
 	return qd
 }
 
 // Projection reads only the attributes of P, a struct that holds some of
 // the attributes of T, and decodes the items into P; see
-// [GetDef.Projection]. Returns a new QueryDef.
+// [GetDef.Projection]. The key attributes of the table are always read
+// too. Returns a new QueryDef.
 func (qd QueryDef[T]) Projection[P any]() QueryDef[P] {
 	attrs, err := projectionAttributes[T, P](qd.TagKey)
 	return QueryDef[P]{
@@ -202,7 +208,8 @@ func (qd QueryDef[T]) Projection[P any]() QueryDef[P] {
 		SortKey:    qd.SortKey,
 		Filter:     qd.Filter,
 		TagKey:     qd.TagKey,
-		Attributes: attrs,
+		Attributes: withKeyAttributes(attrs, qd.Table),
+		projected:  true,
 		err:        errors.Join(qd.err, err),
 	}
 }
@@ -214,7 +221,7 @@ func (g GSIQueryDef[T]) Projection[P any]() GSIQueryDef[P] {
 
 // WithTagKey is [QueryDef.WithTagKey]. Returns a new GSIQueryDef.
 func (g GSIQueryDef[T]) WithTagKey(tagKey string) GSIQueryDef[T] {
-	g.qd.TagKey = tagKey
+	g.qd = g.qd.WithTagKey(tagKey)
 	return g
 }
 

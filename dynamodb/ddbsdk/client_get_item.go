@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/table"
@@ -54,7 +55,8 @@ type GetDef[T any] struct {
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
 
-	err error
+	projected bool
+	err       error
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -82,16 +84,23 @@ func (d GetDef[T]) Projection[P any]() GetDef[P] {
 		Key:        d.Key,
 		Attributes: withKeyAttributes(attrs, d.Table),
 		TagKey:     d.TagKey,
+		projected:  true,
 		err:        errors.Join(d.err, err),
 	}
 }
 
 // WithTagKey decodes the item with the struct tag tagKey, such as "json",
-// instead of "dynamodbav". Returns a new GetDef.
+// instead of "dynamodbav". Returns a new GetDef. Call it before
+// [GetDef.Projection]: after it, another tag key makes the read fail.
 func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
+	if d.projected && tagKey != d.TagKey {
+		d.err = errors.Join(d.err, errTagKeyAfterProjection)
+	}
 	d.TagKey = tagKey
 	return d
 }
+
+var errTagKeyAfterProjection = errors.New("ddbsdk: WithTagKey after Projection; set the tag key before projecting")
 
 // Request returns the lookup as a raw [GetItemRequest], implementing
 // [Lookup].
@@ -118,10 +127,17 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 //	name := UserIndex.Get("a").Projection[UserName]()
 //	items, err := db.GetItemsBatch(ctx, name, order)
 //	n, err := name.From(items) // *UserName
+//
+// It matches by key alone, so it cannot tell apart items of two tables
+// that have the same key attributes and values; read those in separate
+// calls.
 func (d GetDef[T]) From(items []Item) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
+	// TODO(ai-review): items of two tables with the same key match alike;
+	// results that keep the table of each item (the agreed read batch,
+	// keyed by ItemKey) would fix that.
 	key := d.Key.DDB()
 	for _, item := range items {
 		if item == nil || !hasKey(item, key) {
@@ -327,7 +343,8 @@ func checkLookups(lookups []Lookup) error {
 	return nil
 }
 
-// buildBatchRequestItems groups the lookups by table. BatchGetItem takes one
+// buildBatchRequestItems groups the lookups by table, asking for each key
+// once. BatchGetItem takes one
 // projection per table, so lookups of one table with different projections
 // are sent the union of them, and a lookup without a projection makes the
 // whole items of its table be read. [GetDef.From] trims each item back to
@@ -354,7 +371,14 @@ func buildBatchRequestItems(lookups []Lookup, consistent bool) (map[string]types
 			byTable[item.Table.Name] = tl
 			order = append(order, item.Table.Name)
 		}
-		tl.keys = append(tl.keys, item.Key.DDB())
+		// BatchGetItem rejects a key asked for twice, such as two
+		// projections of one item; both find it in the results.
+		key := item.Key.DDB()
+		if !slices.ContainsFunc(tl.keys, func(k map[string]types.AttributeValue) bool {
+			return len(k) == len(key) && hasKey(k, key)
+		}) {
+			tl.keys = append(tl.keys, key)
+		}
 		if len(item.Projection) == 0 {
 			tl.whole = true
 		}
