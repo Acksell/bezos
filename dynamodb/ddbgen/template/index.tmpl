@@ -176,7 +176,7 @@ func (q {{$idx.Name}}PrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[{
 var _ ddbsdk.QueryBuilder[{{resultType $idx}}] = {{$idx.Name}}PrimaryQuery{}
 
 // Partition creates a query for the given partition key on the primary index.
-{{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator}}
+{{- with entityConditionDoc $idx.SortKey (resultType $idx) $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
@@ -263,7 +263,7 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventuallyConsistent() ddbsdk.Quer
 var _ ddbsdk.EventuallyConsistentQueryBuilder[{{resultType $idx}}] = {{$idx.Name}}{{$gsi.Name}}Query{}
 
 // Partition creates a query for the given partition key on the {{$gsi.Name}} GSI.
-{{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator}}
+{{- with entityConditionDoc $gsi.SortKey (resultType $idx) $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
