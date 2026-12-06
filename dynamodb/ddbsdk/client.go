@@ -37,7 +37,7 @@ func (c *Client) NewWriteBatch(opts ...BatchOption) *WriteBatch {
 //	res, err := db.NewQuery(OrderIndex.Partition("t1")).QueryAll(ctx)
 //	// res.Items is a []Order
 //
-// and a query built by hand with [QueryPartition] returns raw items.
+// and a query built by hand with [PartitionQuery] returns raw items.
 //
 // See [QueryBuilder] for how to build queries.
 //

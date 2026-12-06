@@ -169,7 +169,7 @@ func (q {{$idx.Name}}PrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$idx.Name}}PrimaryQuery {
 	return {{$idx.Name}}PrimaryQuery{
 		idx: idx,
-		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
+		qd:  ddbsdk.PartitionQueryOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{if $idx.HasDiscriminator}}.
 			WithDiscriminator(idx.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.
 			WithTagKey(idx.Definition().TagKey){{end}},
@@ -258,7 +258,7 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) Projection[P any]() ddbsdk.GSIQueryDef[
 func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.PartitionKey}}) {{$idx.Name}}{{$gsi.Name}}Query {
 	return {{$idx.Name}}{{$gsi.Name}}Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
+		qd: ddbsdk.PartitionQueryOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
 			OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{if $idx.HasDiscriminator}}.
 			WithDiscriminator(idx.primary.Definition().Discriminator){{end}}{{if $idx.HasTagKey}}.

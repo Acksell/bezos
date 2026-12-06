@@ -117,7 +117,7 @@ func (q OrderPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	return OrderPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Order](idx.Definition().Table, "TENANT#"+tenantID).
+		qd: ddbsdk.PartitionQueryOf[Order](idx.Definition().Table, "TENANT#"+tenantID).
 			WithSKCondition(ddbsdk.BeginsWith("ORDER#")),
 	}
 }
@@ -260,7 +260,7 @@ func (q MessagePrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	return MessagePrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Message](idx.Definition().Table, "CHAT#"+chatID).
+		qd: ddbsdk.PartitionQueryOf[Message](idx.Definition().Table, "CHAT#"+chatID).
 			WithSKCondition(ddbsdk.BeginsWith("MSG#")),
 	}
 }
@@ -403,7 +403,7 @@ func (q EventPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	return EventPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Event](idx.Definition().Table, "EVENT#"+eventID).
+		qd: ddbsdk.PartitionQueryOf[Event](idx.Definition().Table, "EVENT#"+eventID).
 			WithSKCondition(ddbsdk.BeginsWith("EVENT#")),
 	}
 }
@@ -572,7 +572,7 @@ func (q RandomEntityPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 	return RandomEntityPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.Definition().Table, "world").
+		qd: ddbsdk.PartitionQueryOf[RandomEntity](idx.Definition().Table, "world").
 			WithSKCondition(ddbsdk.Equals([]byte{0x48, 0x65, 0x6c, 0x6c, 0x6f})),
 	}
 }
@@ -621,7 +621,7 @@ func (q RandomEntityGSI1Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
 func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	return RandomEntityGSI1Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[RandomEntity](idx.primary.Definition().Table, "LOL").
+		qd: ddbsdk.PartitionQueryOf[RandomEntity](idx.primary.Definition().Table, "LOL").
 			OnIndex("GSI1").
 			WithSKCondition(ddbsdk.BeginsWith("SAME#")),
 	}
@@ -786,7 +786,7 @@ func (q PostPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Post](idx.Definition().Table, id).
+		qd: ddbsdk.PartitionQueryOf[Post](idx.Definition().Table, id).
 			WithDiscriminator(idx.Definition().Discriminator),
 	}
 }
@@ -832,7 +832,7 @@ func (q PostByAuthorQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
 func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).
+		qd: ddbsdk.PartitionQueryOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).
 			OnIndex("ByAuthor").
 			WithDiscriminator(idx.primary.Definition().Discriminator),
 	}
@@ -997,7 +997,7 @@ func (q CommentPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Comment](idx.Definition().Table, id).
+		qd: ddbsdk.PartitionQueryOf[Comment](idx.Definition().Table, id).
 			WithDiscriminator(idx.Definition().Discriminator),
 	}
 }
@@ -1043,7 +1043,7 @@ func (q CommentByAuthorQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
 func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuery {
 	return CommentByAuthorQuery{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).
+		qd: ddbsdk.PartitionQueryOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).
 			OnIndex("ByAuthor").
 			WithDiscriminator(idx.primary.Definition().Discriminator),
 	}
@@ -1188,7 +1188,7 @@ func (q BookmarkPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *BookmarkIndexUtil) Partition(userID string) BookmarkPrimaryQuery {
 	return BookmarkPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[Bookmark](idx.Definition().Table, "USER#"+userID).
+		qd: ddbsdk.PartitionQueryOf[Bookmark](idx.Definition().Table, "USER#"+userID).
 			WithSKCondition(ddbsdk.BeginsWith("URL#")).
 			WithTagKey(idx.Definition().TagKey),
 	}
@@ -1381,7 +1381,7 @@ func (q UserPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 	return UserPrimaryQuery{
 		idx: idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.Definition().Table, "USER#"+id).
+		qd: ddbsdk.PartitionQueryOf[User](idx.Definition().Table, "USER#"+id).
 			WithSKCondition(ddbsdk.Equals("PROFILE")),
 	}
 }
@@ -1430,7 +1430,7 @@ func (q UserGSI1Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
 func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	return UserGSI1Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "EMAIL#"+email).
+		qd: ddbsdk.PartitionQueryOf[User](idx.primary.Definition().Table, "EMAIL#"+email).
 			OnIndex("GSI1").
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}
@@ -1515,7 +1515,7 @@ func (q UserGSI2Query) Projection[P any]() ddbsdk.GSIQueryDef[P] {
 func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	return UserGSI2Query{
 		idx: &idx,
-		qd: ddbsdk.QueryPartitionOf[User](idx.primary.Definition().Table, "NAME#"+name).
+		qd: ddbsdk.PartitionQueryOf[User](idx.primary.Definition().Table, "NAME#"+name).
 			OnIndex("GSI2").
 			WithSKCondition(ddbsdk.BeginsWith("USER#")),
 	}

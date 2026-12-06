@@ -112,7 +112,7 @@ func TestQueryOfAPartitionLeavesOtherEntitiesOut(t *testing.T) {
 	}
 
 	// The same partition read raw holds four items.
-	raw, err := db.NewQuery(ddbsdk.QueryPartition(OrderTable, "TENANT#t1")).QueryAll(ctx)
+	raw, err := db.NewQuery(ddbsdk.PartitionQuery(OrderTable, "TENANT#t1")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 		t.Fatalf("filtered query: got %+v, %v, want only p2", again, err)
 	}
 
-	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.QueryPartition(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
+	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.PartitionQuery(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}

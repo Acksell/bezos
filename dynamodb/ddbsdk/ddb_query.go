@@ -29,15 +29,15 @@ type DynamoKeyValue interface {
 //	   SortKey:  ddbsdk.BeginsWith("PROFILE#"),
 //	}).Descending().PageSize(20)
 //
-// #2 Use [QueryPartition] and chain [QueryDef.OnIndex] and [QueryDef.WithSKCondition]:
+// #2 Use [PartitionQuery] and chain [QueryDef.OnIndex] and [QueryDef.WithSKCondition]:
 //
 //	// Create a QueryDef for partition key "USER#Ninja123"
-//	q := QueryPartition(usersTable, "USER#Ninja123").
+//	q := PartitionQuery(usersTable, "USER#Ninja123").
 //		WithSKCondition(BeginsWith("PROFILE#"))
 //	db.NewQuery(q).Descending().PageSize(20)
 //
 //	// The same on a GSI, which can only be read eventually consistently:
-//	g := QueryPartition(usersTable, "EMAIL#ninja@example.com").OnIndex("GSI1")
+//	g := PartitionQuery(usersTable, "EMAIL#ninja@example.com").OnIndex("GSI1")
 //	db.EventuallyConsistent().NewQuery(g)
 //
 // #3 Use an external library that builds queries.
@@ -49,7 +49,7 @@ type DynamoKeyValue interface {
 //
 // The type parameter T is what each item of the result is decoded into.
 // Generated code sets it to the entity of the index, so the query above
-// returns users. A query built by hand with [QueryPartition] has T = [Item]
+// returns users. A query built by hand with [PartitionQuery] has T = [Item]
 // and returns the raw items.
 //
 // A QueryBuilder can be read with strong consistency, so both
@@ -74,7 +74,7 @@ type EventuallyConsistentQueryBuilder[T any] interface {
 // QueryDef defines a query against a DynamoDB table or GSI.
 // It holds the table, optional index name, partition key value, and optional sort key condition.
 //
-// Use [QueryPartition] to create a QueryDef, then optionally chain [QueryDef.OnIndex]
+// Use [PartitionQuery] to create a QueryDef, then optionally chain [QueryDef.OnIndex]
 // and [QueryDef.WithSKCondition] to configure the query.
 //
 // Typically, generated code wraps these calls to provide type-safe, format-aware query methods.
@@ -112,25 +112,25 @@ func (qd QueryDef[T]) Build() QueryDef[T] { return qd }
 // BuildEventuallyConsistent returns itself, implementing [EventuallyConsistentQueryBuilder].
 func (qd QueryDef[T]) BuildEventuallyConsistent() QueryDef[T] { return qd }
 
-// QueryPartition creates a QueryDef for a partition key query on the given table.
+// PartitionQuery creates a QueryDef for a partition key query on the given table.
 // The partition value is constrained to valid DynamoDB key types.
 //
-// The query returns raw items. Use [QueryPartitionOf] for a query whose
+// The query returns raw items. Use [PartitionQueryOf] for a query whose
 // items are all one entity.
-func QueryPartition[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[Item] {
-	return QueryPartitionOf[Item](t, partition)
+func PartitionQuery[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[Item] {
+	return PartitionQueryOf[Item](t, partition)
 }
 
-// QueryPartitionOf is [QueryPartition] for a query whose items all decode
+// PartitionQueryOf is [PartitionQuery] for a query whose items all decode
 // into T:
 //
-//	q := ddbsdk.QueryPartitionOf[Order](ordersTable, "TENANT#t1").
+//	q := ddbsdk.PartitionQueryOf[Order](ordersTable, "TENANT#t1").
 //		WithSKCondition(ddbsdk.BeginsWith("ORDER#"))
 //
 // Nothing checks that the partition holds only that entity. If other
 // entities share it, narrow the query with a sort key condition, as
 // generated code does.
-func QueryPartitionOf[T any, P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[T] {
+func PartitionQueryOf[T any, P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[T] {
 	return QueryDef[T]{
 		Table:     t,
 		Partition: partition,
