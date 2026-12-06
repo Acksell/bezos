@@ -102,6 +102,11 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		{"bool", Discriminator{Attribute: "type", Equals: true}, true},
 		{"table key", Discriminator{Attribute: "pk", Equals: "order"}, true},
 		{"GSI key", Discriminator{Attribute: "gsi1sk", Equals: "order"}, true},
+		{"GSI partition key", Discriminator{Attribute: "gsi1pk", Equals: "order"}, true},
+		{"key of a GSI not on the table", Discriminator{Attribute: "gsi2pk", Equals: "order"}, true},
+		{"named string type", Discriminator{Attribute: "type", Equals: testKind("order")}, false},
+		{"named integer type", Discriminator{Attribute: "type", Equals: testLevel(2)}, false},
+		{"empty named string", Discriminator{Attribute: "type", Equals: testKind("")}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,6 +114,15 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 				Table:         tbl,
 				PartitionKey:  val.Fmt("{id}"),
 				Discriminator: &tt.d,
+				Secondary: []SecondaryIndex{{
+					GSI: table.GSIDefinition{
+						Name: "GSI2",
+						KeyDefinitions: table.PrimaryKeyDefinition{
+							PartitionKey: table.KeyDef{Name: "gsi2pk", Kind: table.KeyKindS},
+						},
+					},
+					Partition: val.Fmt("{id}"),
+				}},
 			}
 			err := idx.Validate()
 			if (err != nil) != tt.wantErr {
@@ -117,6 +131,10 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		})
 	}
 }
+
+type testKind string
+
+type testLevel uint8
 
 func TestDiscriminator_Same(t *testing.T) {
 	a := Discriminator{Attribute: "type", Equals: "1"}

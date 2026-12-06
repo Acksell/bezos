@@ -2,6 +2,7 @@ package index
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 )
@@ -40,8 +41,8 @@ type Discriminator struct {
 	// Attribute is the name of the attribute, or a path to a nested one
 	// such as "meta.type".
 	Attribute string
-	// Equals is the value of the attribute for this entity: a string or a
-	// number.
+	// Equals is the value of the attribute for this entity: a string or an
+	// integer, of a named type too.
 	Equals any
 }
 
@@ -81,34 +82,20 @@ func (d Discriminator) Text() string {
 }
 
 func (d Discriminator) value() (isNumber bool, text string, err error) {
-	switch v := d.Equals.(type) {
-	case string:
-		if v == "" {
+	if d.Equals == nil {
+		return false, "", fmt.Errorf("discriminator %q: value is required", d.Attribute)
+	}
+	v := reflect.ValueOf(d.Equals)
+	switch v.Kind() {
+	case reflect.String:
+		if v.String() == "" {
 			return false, "", fmt.Errorf("discriminator %q: value cannot be empty", d.Attribute)
 		}
-		return false, v, nil
-	case int:
-		return true, strconv.FormatInt(int64(v), 10), nil
-	case int8:
-		return true, strconv.FormatInt(int64(v), 10), nil
-	case int16:
-		return true, strconv.FormatInt(int64(v), 10), nil
-	case int32:
-		return true, strconv.FormatInt(int64(v), 10), nil
-	case int64:
-		return true, strconv.FormatInt(v, 10), nil
-	case uint:
-		return true, strconv.FormatUint(uint64(v), 10), nil
-	case uint8:
-		return true, strconv.FormatUint(uint64(v), 10), nil
-	case uint16:
-		return true, strconv.FormatUint(uint64(v), 10), nil
-	case uint32:
-		return true, strconv.FormatUint(uint64(v), 10), nil
-	case uint64:
-		return true, strconv.FormatUint(v, 10), nil
-	case nil:
-		return false, "", fmt.Errorf("discriminator %q: value is required", d.Attribute)
+		return false, v.String(), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return true, strconv.FormatInt(v.Int(), 10), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true, strconv.FormatUint(v.Uint(), 10), nil
 	}
 	return false, "", fmt.Errorf("discriminator %q: value must be a string or an integer, got %T", d.Attribute, d.Equals)
 }
