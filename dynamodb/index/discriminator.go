@@ -21,10 +21,12 @@ import (
 //
 //	{"pk": "TENANT#t1", "sk": "o1", "type": "order", ...}
 //
-// The SDK writes the value on every put and update of the entity, unless
-// the entity already holds it, and refuses a write whose entity holds
-// another value. Typed queries return only the items that hold the value,
-// and a typed lookup of an item that holds another value, or none, fails.
+// The entity must have a field stored in the attribute; the code generator
+// fails otherwise. A put fills that field in when it is empty and fails when
+// it holds another value. An update fails on an item that holds another
+// value, and writes the value when it creates the item. Typed queries return
+// only the items that hold the value, with a filter, and a typed lookup of
+// an item that holds another value, or none, fails.
 //
 // A discriminator is only needed where the keys of two entities of one
 // table or index can coincide. The code generator finds those and fails

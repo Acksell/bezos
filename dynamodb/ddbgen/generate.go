@@ -207,31 +207,96 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	}, nil
 }
 
-// checkDiscriminatorField checks that an entity field stored in the
-// discriminator attribute, if the entity has one, can hold its value. The
-// entity needs no such field: the SDK writes the value itself.
+// checkDiscriminatorField checks that the entity has a field stored in the
+// discriminator attribute, and that the field can hold its value. A nested
+// attribute such as "meta.type" is followed through struct fields; a map on
+// the way can hold any name.
 func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) error {
-	if d == nil || entityType.Kind() != reflect.Struct || len(d.Path()) != 1 {
+	if d == nil {
 		return nil
 	}
-	for i := 0; i < entityType.NumField(); i++ {
-		f := entityType.Field(i)
+	t := entityType
+	for i, name := range d.Path() {
+		next, ok := attributeType(t, name)
+		if !ok {
+			example := ""
+			if len(d.Path()) == 1 {
+				goType := "string"
+				if d.IsNumber() {
+					goType = "int"
+				}
+				example = fmt.Sprintf(", such as\n  Type %s `dynamodbav:\"%s\"`\n", goType, name)
+			}
+			return fmt.Errorf("%s has no field stored in %q, the attribute of its discriminator: add one%s"+
+				"The SDK fills the field in on put, so the entity always carries the value it is stored with",
+				entityType.Name(), strings.Join(d.Path()[:i+1], "."), example)
+		}
+		t = next
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	k := t.Kind()
+	isString := k == reflect.String
+	isInt := k >= reflect.Int && k <= reflect.Uint64
+	if k != reflect.Interface && (d.IsNumber() && !isInt || !d.IsNumber() && !isString) {
+		return fmt.Errorf("discriminator %q = %v cannot be stored in the field of %s, of type %s",
+			d.Attribute, d.Equals, entityType.Name(), t)
+	}
+	return nil
+}
+
+// attributeType returns the type of the value t stores in the attribute
+// name, the way the AWS SDK's attributevalue package names fields: by the
+// dynamodbav tag, else by the field name, with untagged embedded structs
+// flattened into their parent.
+func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Map:
+		if t.Key().Kind() == reflect.String {
+			return t.Elem(), true
+		}
+		return nil, false
+	case reflect.Interface:
+		return t, true
+	case reflect.Struct:
+	default:
+		return nil, false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
 		tag := f.Tag.Get("dynamodbav")
 		if commaIdx := strings.IndexByte(tag, ','); commaIdx != -1 {
 			tag = tag[:commaIdx]
 		}
-		if tag != d.Attribute {
+		if tag == "-" {
 			continue
 		}
-		k := f.Type.Kind()
-		isString := k == reflect.String
-		isInt := k >= reflect.Int && k <= reflect.Uint64
-		if d.IsNumber() && !isInt || !d.IsNumber() && !isString {
-			return fmt.Errorf("discriminator %q = %v cannot be stored in field %s of type %s",
-				d.Attribute, d.Equals, f.Name, f.Type)
+		ft := f.Type
+		for ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Anonymous && tag == "" && ft.Kind() == reflect.Struct {
+			if at, ok := attributeType(ft, name); ok {
+				return at, true
+			}
+			continue
+		}
+		if !f.IsExported() {
+			continue
+		}
+		fieldName := tag
+		if fieldName == "" {
+			fieldName = f.Name
+		}
+		if fieldName == name {
+			return f.Type, true
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // reflectTypeString returns a string representation of a reflect.Type.
