@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"go/format"
 	"os"
+	"strconv"
 	"strings"
 	"text/template"
 
+	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
 )
 
@@ -181,7 +183,7 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 		PartitionKey: pkData,
 		IsVersioned:  idx.IsVersioned,
 
-		HasDiscriminator: idx.Discriminator != nil,
+		Discriminator: idx.Discriminator,
 	}
 
 	if idx.SortKey != nil && !idx.SortKey.IsZero() {
@@ -524,6 +526,15 @@ var tmplFuncs = template.FuncMap{
 	},
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
+	// fixedAttribute is the arguments of WithFixedAttribute for d: its
+	// attribute and its value as a Go literal.
+	"fixedAttribute": func(d *index.Discriminator) string {
+		value := strconv.Quote(d.Text())
+		if d.IsNumber() {
+			value = d.Text()
+		}
+		return strconv.Quote(d.Attribute) + ", " + value
+	},
 	"entityConditionDoc": func(kd *keyData, entity string, discriminated bool) string {
 		var text string
 		switch {

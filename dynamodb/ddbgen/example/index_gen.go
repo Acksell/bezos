@@ -667,14 +667,14 @@ func (idx *PostIndexUtil) GSIKeysFrom(e *Post) []table.PrimaryKey {
 
 // UnsafePut creates a Put operation without optimistic locking.
 func (idx *PostIndexUtil) UnsafePut(e *Post) *ddbsdk.Put {
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithDiscriminator(idx.Definition().Discriminator)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithFixedAttribute("type", "post")
 }
 
 // Get describes the lookup of one Post by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *PostIndexUtil) Get(id string) ddbsdk.GetDef[Post] {
 	return ddbsdk.NewGet[Post](idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "post")
 }
 
 // Delete creates a Delete operation.
@@ -685,7 +685,7 @@ func (idx *PostIndexUtil) Delete(id string) *ddbsdk.Delete {
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *PostIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
 	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "post")
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -732,7 +732,7 @@ func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Post](idx.Definition().Table, id).
-			WithDiscriminator(idx.Definition().Discriminator),
+			WithFixedAttribute("type", "post"),
 	}
 }
 
@@ -768,7 +768,7 @@ func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).OnIndex("ByAuthor").
-			WithDiscriminator(idx.primary.Definition().Discriminator),
+			WithFixedAttribute("type", "post"),
 	}
 }
 
@@ -861,14 +861,14 @@ func (idx *CommentIndexUtil) GSIKeysFrom(e *Comment) []table.PrimaryKey {
 
 // UnsafePut creates a Put operation without optimistic locking.
 func (idx *CommentIndexUtil) UnsafePut(e *Comment) *ddbsdk.Put {
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithDiscriminator(idx.Definition().Discriminator)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithFixedAttribute("type", "comment")
 }
 
 // Get describes the lookup of one Comment by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *CommentIndexUtil) Get(id string) ddbsdk.GetDef[Comment] {
 	return ddbsdk.NewGet[Comment](idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "comment")
 }
 
 // Delete creates a Delete operation.
@@ -879,7 +879,7 @@ func (idx *CommentIndexUtil) Delete(id string) *ddbsdk.Delete {
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *CommentIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
 	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
-		WithDiscriminator(idx.Definition().Discriminator)
+		WithFixedAttribute("type", "comment")
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -926,7 +926,7 @@ func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Comment](idx.Definition().Table, id).
-			WithDiscriminator(idx.Definition().Discriminator),
+			WithFixedAttribute("type", "comment"),
 	}
 }
 
@@ -962,7 +962,7 @@ func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuer
 	return CommentByAuthorQuery{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).OnIndex("ByAuthor").
-			WithDiscriminator(idx.primary.Definition().Discriminator),
+			WithFixedAttribute("type", "comment"),
 	}
 }
 

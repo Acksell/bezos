@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -31,10 +30,7 @@ type GetDef[T any] struct {
 	Key        table.PrimaryKey
 	Projection []string // Optional: limits which attributes are returned
 
-	// Discriminator, when set, is checked on the item found: [Client.Get]
-	// returns [ErrOtherEntity] for an item that does not hold its value.
-	// Generated code sets it from the index definition.
-	Discriminator *index.Discriminator
+	fixed []fixedAttribute
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -49,10 +45,14 @@ func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
 	return d
 }
 
-// WithDiscriminator makes [Client.Get] check that the item found holds the
-// value d declares. A nil d checks nothing. Returns a new GetDef.
-func (d GetDef[T]) WithDiscriminator(disc *index.Discriminator) GetDef[T] {
-	d.Discriminator = disc
+// WithFixedAttribute makes [Client.Get] return [ErrAttributeMismatch] when
+// the item found does not hold value at path, such as an item of another
+// entity that has the same key. Path names a top-level attribute, or a
+// nested one with dots, such as "meta.type". Returns a new GetDef.
+//
+// Generated code calls it for an index with a discriminator.
+func (d GetDef[T]) WithFixedAttribute(path string, value any) GetDef[T] {
+	d.fixed = append(d.fixed[:len(d.fixed):len(d.fixed)], fixedAttribute{path: path, value: value})
 	return d
 }
 
@@ -69,15 +69,17 @@ func (d GetDef[T]) Request() GetItemRequest {
 // Options: [WithEventualConsistency]
 func (c *Client) Get[T any](ctx context.Context, def GetDef[T], opts ...GetOption) (*T, error) {
 	req := def.Request()
-	if def.Discriminator != nil && len(req.Projection) > 0 {
-		// The check needs the attribute, whatever the caller projects.
-		req.Projection = append(req.Projection[:len(req.Projection):len(req.Projection)], def.Discriminator.Attribute)
+	if len(req.Projection) > 0 {
+		// The check needs the fixed attributes, whatever the caller projects.
+		for _, f := range def.fixed {
+			req.Projection = append(req.Projection[:len(req.Projection):len(req.Projection)], f.path)
+		}
 	}
 	item, err := c.GetItem(ctx, req, opts...)
 	if err != nil || item == nil {
 		return nil, err
 	}
-	if err := checkDiscriminator(item, def.Discriminator); err != nil {
+	if err := checkFixed(item, def.fixed); err != nil {
 		return nil, err
 	}
 	v, err := decodeItem[T](item)

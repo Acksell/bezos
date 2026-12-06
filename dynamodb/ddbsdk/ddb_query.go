@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
-	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/table"
 
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
@@ -68,12 +67,10 @@ type QueryDef[T any] struct {
 	Partition any
 	SortKey   SortKeyCondition
 
-	// Discriminator, when set, limits the query to the items that hold its
-	// value, with a filter. Generated code sets it from the index
-	// definition. Like any filter, it is applied after the read: filtered
-	// items still consume read capacity, and a page can hold fewer items
-	// than the page size even when more follow.
-	Discriminator *index.Discriminator
+	// Filter, when set, drops the items it is false for. It is applied after
+	// the read: filtered items still consume read capacity, and a page can
+	// hold fewer items than the page size even when more follow.
+	Filter expression2.ConditionBuilder
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -116,11 +113,20 @@ func (qd QueryDef[T]) WithSKCondition(sk SortKeyCondition) QueryDef[T] {
 	return qd
 }
 
-// WithDiscriminator limits the query to the items that hold the value d
-// declares. A nil d limits nothing. Returns a new QueryDef.
-func (qd QueryDef[T]) WithDiscriminator(d *index.Discriminator) QueryDef[T] {
-	qd.Discriminator = d
+// WithFilter adds a filter to the query, ANDed with the filter it already
+// has. See [QueryDef.Filter]. Returns a new QueryDef.
+func (qd QueryDef[T]) WithFilter(c expression2.ConditionBuilder) QueryDef[T] {
+	qd.Filter = andCondition(qd.Filter, c)
 	return qd
+}
+
+// WithFixedAttribute limits the query to the items that hold value at path,
+// with a filter: see [QueryDef.Filter]. Path names a top-level attribute, or
+// a nested one with dots, such as "meta.type". Returns a new QueryDef.
+//
+// Generated code calls it for an index with a discriminator.
+func (qd QueryDef[T]) WithFixedAttribute(path string, value any) QueryDef[T] {
+	return qd.WithFilter(fixedAttribute{path: path, value: value}.condition())
 }
 
 // Querier executes DynamoDB queries with configurable options.
@@ -224,14 +230,7 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	}
 	b = b.WithKeyCondition(key)
 
-	filter := q.filter
-	if d := q.queryDef.Discriminator; d != nil {
-		if filter.IsSet() {
-			filter = discriminatorCondition(d).And(filter)
-		} else {
-			filter = discriminatorCondition(d)
-		}
-	}
+	filter := andCondition(q.queryDef.Filter, q.filter)
 	if filter.IsSet() {
 		b = b.WithFilter(filter)
 	}
