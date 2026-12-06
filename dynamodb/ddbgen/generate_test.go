@@ -61,6 +61,10 @@ type discZeroOmitted struct {
 	Kind int `dynamodbav:"kind,omitempty"`
 }
 
+type discZeroPointer struct {
+	Kind *int `dynamodbav:"kind,omitempty"`
+}
+
 type discSmall struct {
 	Kind int8 `dynamodbav:"kind"`
 }
@@ -143,6 +147,7 @@ func TestDiscriminatorSetter(t *testing.T) {
 		{name: "any field", d: typ, entity: discAny{}, want: `e.Type = "order"`},
 		{name: "number field", d: num, entity: discNumber{}, want: `e.Kind = 3`},
 		{name: "zero omitted", d: &index.Discriminator{Attribute: "kind", Equals: 0}, entity: discZeroOmitted{}, wantErr: `tagged ",omitempty"`},
+		{name: "zero in a pointer with omitempty", d: &index.Discriminator{Attribute: "kind", Equals: 0}, entity: discZeroPointer{}, want: `ddbgenSet(&e.Kind, 0)`},
 		{name: "nonzero with omitempty", d: num, entity: discZeroOmitted{}, want: `e.Kind = 3`},
 		{name: "too big for the field", d: &index.Discriminator{Attribute: "kind", Equals: 300}, entity: discSmall{}, wantErr: "does not fit"},
 		{name: "negative in an unsigned field", d: &index.Discriminator{Attribute: "kind", Equals: -1}, entity: discNumber{}, wantErr: "does not fit"},
