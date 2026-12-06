@@ -327,6 +327,38 @@ func isString(v types.AttributeValue, want string) bool {
 	return ok && s.Value == want
 }
 
+func TestEntityWithJSONTags(t *testing.T) {
+	db := ddbtest.NewMemoryClient(BookmarkTable)
+	ctx := context.Background()
+
+	b := &Bookmark{UserID: "u1", URL: "example.com", Title: "Example"}
+	if err := db.PutItem(ctx, BookmarkIndex.UnsafePut(b)); err != nil {
+		t.Fatalf("put failed: %v", err)
+	}
+
+	// Stored under the json names, not the Go field names.
+	raw, err := db.GetItem(ctx, BookmarkIndex.Get("u1", "example.com"))
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	if !isString(raw["title"], "Example") || !isString(raw["url"], "example.com") {
+		t.Fatalf("stored item %v, want the attributes title and url", raw)
+	}
+	if _, ok := raw["Title"]; ok {
+		t.Fatalf("stored item %v has the Go field name Title", raw)
+	}
+
+	got, err := db.Get(ctx, BookmarkIndex.Get("u1", "example.com"))
+	if err != nil || got == nil || *got != *b {
+		t.Fatalf("Get: got %+v, %v, want %+v", got, err, b)
+	}
+
+	res, err := db.NewQuery(BookmarkIndex.Partition("u1")).QueryAll(ctx)
+	if err != nil || len(res.Items) != 1 || res.Items[0] != *b {
+		t.Fatalf("query: got %+v, %v, want the bookmark", res, err)
+	}
+}
+
 func TestEntityWithABinaryConstantSortKey(t *testing.T) {
 	ctx := context.Background()
 	db := ddbtest.NewMemoryClient(SingleTable)

@@ -127,6 +127,11 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	secondaryField := rv.FieldByName("Secondary")
 	discriminator, _ := rv.FieldByName("Discriminator").Interface().(*index.Discriminator)
 	allowAmbiguousKeys := rv.FieldByName("AllowAmbiguousKeys").Bool()
+	tagKey := rv.FieldByName("TagKey").String()
+	fieldTag := tagKey
+	if fieldTag == "" {
+		fieldTag = index.DefaultTagKey
+	}
 
 	tbl, ok := tableField.Interface().(table.TableDefinition)
 	if !ok {
@@ -163,12 +168,13 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	// Extract entity struct fields with dynamodbav tags.
+	// Extract entity struct fields with their tags (dynamodbav, or the
+	// index's TagKey).
 	var fields []fieldInfo
 	if entityType.Kind() == reflect.Struct {
 		for i := 0; i < entityType.NumField(); i++ {
 			f := entityType.Field(i)
-			tag := f.Tag.Get("dynamodbav")
+			tag := f.Tag.Get(fieldTag)
 			if tag == "" || tag == "-" {
 				continue
 			}
@@ -183,7 +189,7 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	if err := checkDiscriminatorField(discriminator, entityType); err != nil {
+	if err := checkDiscriminatorField(discriminator, entityType, fieldTag); err != nil {
 		return indexInfo{}, err
 	}
 
@@ -208,6 +214,8 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 
 		Discriminator:      discriminator,
 		AllowAmbiguousKeys: allowAmbiguousKeys,
+		TagKey:             tagKey,
+		FieldTag:           fieldTag,
 	}, nil
 }
 
@@ -215,13 +223,13 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 // discriminator attribute, and that the field can hold its value. A nested
 // attribute such as "meta.type" is followed through struct fields; a map on
 // the way can hold any name.
-func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) error {
+func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type, fieldTag string) error {
 	if d == nil {
 		return nil
 	}
 	t := entityType
 	for i, name := range d.Path() {
-		next, ok := attributeType(t, name)
+		next, ok := attributeType(t, name, fieldTag)
 		if !ok {
 			example := ""
 			if len(d.Path()) == 1 {
@@ -229,7 +237,7 @@ func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) er
 				if d.IsNumber() {
 					goType = "int"
 				}
-				example = fmt.Sprintf(", such as\n  Type %s `dynamodbav:\"%s\"`\n", goType, name)
+				example = fmt.Sprintf(", such as\n  Type %s `%s:\"%s\"`\n", goType, fieldTag, name)
 			}
 			return fmt.Errorf("%s has no field stored in %q, the attribute of its discriminator: add one%s"+
 				"The SDK fills the field in on put, so the entity always carries the value it is stored with",
@@ -252,9 +260,9 @@ func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) er
 
 // attributeType returns the type of the value t stores in the attribute
 // name, the way the AWS SDK's attributevalue package names fields: by the
-// dynamodbav tag, else by the field name, with untagged embedded structs
-// flattened into their parent.
-func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
+// struct tag fieldTag, else by the field name, with untagged embedded
+// structs flattened into their parent.
+func attributeType(t reflect.Type, name, fieldTag string) (reflect.Type, bool) {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -272,7 +280,7 @@ func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
 	}
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		tag := f.Tag.Get("dynamodbav")
+		tag := f.Tag.Get(fieldTag)
 		if commaIdx := strings.IndexByte(tag, ','); commaIdx != -1 {
 			tag = tag[:commaIdx]
 		}
@@ -284,7 +292,7 @@ func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
 			ft = ft.Elem()
 		}
 		if f.Anonymous && tag == "" && ft.Kind() == reflect.Struct {
-			if at, ok := attributeType(ft, name); ok {
+			if at, ok := attributeType(ft, name, fieldTag); ok {
 				return at, true
 			}
 			continue

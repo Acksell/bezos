@@ -42,6 +42,10 @@ type GetDef[T any] struct {
 	Key        table.PrimaryKey
 	Projection []string // Optional: limits which attributes are returned
 
+	// TagKey is the struct tag T is decoded with, such as "json". Empty
+	// means "dynamodbav". Generated code sets it from the index definition.
+	TagKey string
+
 	fixed []fixedAttribute
 }
 
@@ -65,6 +69,13 @@ func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
 // Generated code calls it for an index with a discriminator.
 func (d GetDef[T]) WithFixedAttribute(path string, value any) GetDef[T] {
 	d.fixed = append(d.fixed[:len(d.fixed):len(d.fixed)], fixedAttribute{path: path, value: value})
+	return d
+}
+
+// WithTagKey decodes the item with the struct tag tagKey, such as "json",
+// instead of "dynamodbav". Returns a new GetDef.
+func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
+	d.TagKey = tagKey
 	return d
 }
 
@@ -95,7 +106,7 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 	if err := checkFixed(item, def.fixed); err != nil {
 		return nil, err
 	}
-	v, err := decodeItem[T](item)
+	v, err := decodeItem[T](item, def.TagKey)
 	if err != nil {
 		return nil, err
 	}

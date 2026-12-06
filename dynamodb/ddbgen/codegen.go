@@ -3,6 +3,7 @@ package ddbgen
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"go/format"
 	"os"
@@ -161,6 +162,10 @@ func sortKeyWarning(p val.SpecPart, fieldType string, entityType string) string 
 	return ""
 }
 
+// errNoField is returned when a key pattern names a field the entity has no
+// tag for.
+var errNoField = errors.New("no struct field found with tag")
+
 // =============================================================================
 // Index data building
 // =============================================================================
@@ -177,6 +182,7 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 	}
 
 	data := indexData{
+		HasTagKey:    idx.TagKey != "",
 		Name:         idx.EntityType,
 		IndexVarName: idx.VarName,
 		EntityType:   idx.EntityType,
@@ -273,7 +279,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 	if vd.FromField != "" {
 		field, ok := tagMap[vd.FromField]
 		if !ok {
-			return keyData{}, fmt.Errorf("no struct field found with tag %q", vd.FromField)
+			return keyData{}, fmt.Errorf("%w %q", errNoField, vd.FromField)
 		}
 		pName := vd.FromField
 		pType := goParamType(field.Type)
@@ -334,7 +340,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		}
 		field, ok := tagMap[part.Value]
 		if !ok {
-			return keyData{}, fmt.Errorf("no struct field found with tag %q", part.Value)
+			return keyData{}, fmt.Errorf("%w %q", errNoField, part.Value)
 		}
 		pName := part.ParamName()
 		pType := goParamType(field.Type)
@@ -665,6 +671,10 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 
 	for _, idx := range indexes {
 		data, err := buildIndexData(idx)
+		if errors.Is(err, errNoField) {
+			return nil, fmt.Errorf("building data for %s: %w (fields are matched by their %q tag; set TagKey on the index to use another)",
+				idx.VarName, err, idx.FieldTag)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("building data for %s: %w", idx.VarName, err)
 		}

@@ -48,6 +48,7 @@ type Put struct {
 	ttlExpiry *time.Time
 	gsiKeys   []table.PrimaryKey
 	fixed     []fixedAttribute
+	tagKey    string
 
 	c expression2.ConditionBuilder
 }

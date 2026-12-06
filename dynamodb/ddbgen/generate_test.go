@@ -85,7 +85,7 @@ func TestCheckDiscriminatorField(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkDiscriminatorField(tt.d, reflect.TypeOf(tt.entity))
+			err := checkDiscriminatorField(tt.d, reflect.TypeOf(tt.entity), "dynamodbav")
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -101,7 +101,7 @@ func TestCheckDiscriminatorField(t *testing.T) {
 	type wrongType struct {
 		Type int `dynamodbav:"type"`
 	}
-	err := checkDiscriminatorField(typ, reflect.TypeOf(wrongType{}))
+	err := checkDiscriminatorField(typ, reflect.TypeOf(wrongType{}), "dynamodbav")
 	if err == nil || !strings.Contains(err.Error(), "cannot be stored") {
 		t.Fatalf("string value in an int field: got %v", err)
 	}

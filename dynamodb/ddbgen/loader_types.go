@@ -25,6 +25,10 @@ type indexInfo struct {
 
 	Discriminator      *index.Discriminator
 	AllowAmbiguousKeys bool
+	// TagKey is the index's TagKey as written, empty for the default.
+	TagKey string
+	// FieldTag is the struct tag the fields were read with.
+	FieldTag string
 }
 
 // gsiInfo holds GSI data extracted from a SecondaryIndex.
@@ -62,6 +66,10 @@ type indexData struct {
 	// Discriminator is the discriminator the index declares, or nil. The
 	// generated reads and writes fix its attribute to its value.
 	Discriminator *index.Discriminator
+
+	// HasTagKey is true when the index sets a TagKey, which the generated
+	// reads and writes then pass to the SDK.
+	HasTagKey bool
 }
 
 // HasDiscriminator is true when the index declares a discriminator.
