@@ -84,6 +84,9 @@ func (pi *PrimaryIndex[E]) isKeyAttribute(name string) bool {
 	for _, gsi := range pi.Table.GSIs {
 		defs = append(defs, gsi.KeyDefinitions)
 	}
+	for _, si := range pi.Secondary {
+		defs = append(defs, si.GSI.KeyDefinitions)
+	}
 	for _, d := range defs {
 		if d.PartitionKey.Name == name || (d.SortKey.Name != "" && d.SortKey.Name == name) {
 			return true

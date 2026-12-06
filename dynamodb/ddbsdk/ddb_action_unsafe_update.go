@@ -47,8 +47,8 @@ func (u *UnsafeUpdate) RefreshTTL(expiry time.Time) *UnsafeUpdate {
 }
 
 // WithAllowItemCreation lets the update create the item when it does not
-// exist. Without it, an update of a missing item fails with
-// [ErrItemNotFound].
+// exist. Without it, an update of a missing item fails: [Client.UpdateItem]
+// returns [ErrItemNotFound], and a transaction is canceled.
 func (u *UnsafeUpdate) WithAllowItemCreation() *UnsafeUpdate {
 	u.allowCreation = true
 	return u
