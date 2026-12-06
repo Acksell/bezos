@@ -80,9 +80,9 @@ func (idx *{{$idx.Name}}IndexUtil) UnsafePut(e *{{$idx.EntityType}}) *ddbsdk.Put
 	{{setDiscriminator . "e"}}
 	{{- end}}
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- else}}
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- end}}
 }
 {{if $idx.IsVersioned}}
@@ -97,9 +97,9 @@ func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx
 	{{setDiscriminator . "new"}}
 	{{- end}}
 	{{- if $idx.GSIs}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...)
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new).WithGSIKeys(idx.GSIKeysFrom(new)...){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- else}}
-	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new)
+	return ddbsdk.NewSafePut(idx.Definition().Table, idx.PrimaryKeyFrom(new), old, new){{if $idx.HasTagKey}}.WithTagKey(idx.Definition().TagKey){{end}}
 	{{- end}}
 }
 {{end}}
@@ -107,7 +107,8 @@ func (idx *{{$idx.Name}}IndexUtil) SafePut(old *{{$idx.EntityType}}, new *{{$idx
 // Get describes the lookup of one {{resultType $idx}} by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *{{$idx.Name}}IndexUtil) Get({{allParams $idx}}) ddbsdk.GetDef[{{resultType $idx}}] {
-	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}}))
+	return ddbsdk.NewGet[{{resultType $idx}}](idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}})){{if $idx.HasTagKey}}.
+		WithTagKey(idx.Definition().TagKey){{end}}
 }
 
 // Delete creates a Delete operation.
@@ -185,7 +186,8 @@ func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$
 		idx: idx,
 		qd:  ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.Definition().Table, {{$idx.PartitionKey.FormatExpr}}){{with entityCondition $idx.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
-			WithFilter({{discriminatorFilter .}}){{end}},
+			WithFilter({{discriminatorFilter .}}){{end}}{{if $idx.HasTagKey}}.
+			WithTagKey(idx.Definition().TagKey){{end}},
 	}
 }
 {{if and $idx.HasSortKey (not $idx.SortKey.IsConstant)}}
@@ -273,7 +275,8 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 		qd: ddbsdk.QueryPartitionOf[{{resultType $idx}}](idx.primary.Definition().Table, {{$gsi.PartitionKey.FormatExpr}}).
 			OnIndex("{{$gsi.Name}}"){{with entityCondition $gsi.SortKey}}.
 			WithSKCondition({{.}}){{end}}{{with $idx.Discriminator}}.
-			WithFilter({{discriminatorFilter .}}){{end}},
+			WithFilter({{discriminatorFilter .}}){{end}}{{if $idx.HasTagKey}}.
+			WithTagKey(idx.primary.Definition().TagKey){{end}},
 	}
 }
 {{if and $gsi.HasSortKey (not $gsi.SortKey.IsConstant)}}

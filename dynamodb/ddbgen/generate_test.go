@@ -171,7 +171,7 @@ func TestDiscriminatorSetter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			code, err := discriminatorSetter(tt.d, reflect.TypeOf(tt.entity))
+			code, err := discriminatorSetter(tt.d, reflect.TypeOf(tt.entity), "dynamodbav")
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("got %q, %v, want an error containing %q", code, err, tt.wantErr)

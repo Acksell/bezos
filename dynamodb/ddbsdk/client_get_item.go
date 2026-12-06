@@ -41,6 +41,10 @@ type GetDef[T any] struct {
 	Table      table.TableDefinition
 	Key        table.PrimaryKey
 	Projection []string // Optional: limits which attributes are returned
+
+	// TagKey is the struct tag T is decoded with, such as "json". Empty
+	// means "dynamodbav". Generated code sets it from the index definition.
+	TagKey string
 }
 
 // NewGet describes the lookup of the item with the given key, decoded into T.
@@ -52,6 +56,13 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 // retrieved keep their zero value. Returns a new GetDef.
 func (d GetDef[T]) Project(attrs ...string) GetDef[T] {
 	d.Projection = attrs
+	return d
+}
+
+// WithTagKey decodes the item with the struct tag tagKey, such as "json",
+// instead of "dynamodbav". Returns a new GetDef.
+func (d GetDef[T]) WithTagKey(tagKey string) GetDef[T] {
+	d.TagKey = tagKey
 	return d
 }
 
@@ -73,7 +84,7 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 	if err != nil || item == nil {
 		return nil, err
 	}
-	v, err := decodeItem[T](item)
+	v, err := decodeItem[T](item, def.TagKey)
 	if err != nil {
 		return nil, err
 	}

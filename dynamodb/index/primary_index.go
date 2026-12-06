@@ -46,6 +46,24 @@ type PrimaryIndex[E any] struct {
 	// It does not cover two entities with the same discriminator: the code
 	// generator fails on those whenever their keys meet.
 	AllowAmbiguousKeys bool
+
+	// TagKey is the struct tag that names the attributes of the entity's
+	// fields, such as "json". The default is "dynamodbav". The code
+	// generator reads it to find the fields of key patterns, and the SDK
+	// encodes and decodes the entity with it.
+	TagKey string
+}
+
+// DefaultTagKey is the struct tag used when an index sets no TagKey: the
+// one the AWS SDK reads by default.
+const DefaultTagKey = "dynamodbav"
+
+// EffectiveTagKey returns TagKey, or [DefaultTagKey] when it is empty.
+func (pi *PrimaryIndex[E]) EffectiveTagKey() string {
+	if pi.TagKey == "" {
+		return DefaultTagKey
+	}
+	return pi.TagKey
 }
 
 // TableName returns the table name.

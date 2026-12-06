@@ -129,6 +129,11 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	secondaryField := rv.FieldByName("Secondary")
 	discriminator, _ := rv.FieldByName("Discriminator").Interface().(*index.Discriminator)
 	allowAmbiguousKeys := rv.FieldByName("AllowAmbiguousKeys").Bool()
+	tagKey := rv.FieldByName("TagKey").String()
+	fieldTag := tagKey
+	if fieldTag == "" {
+		fieldTag = index.DefaultTagKey
+	}
 
 	tbl, ok := tableField.Interface().(table.TableDefinition)
 	if !ok {
@@ -165,12 +170,13 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	// Extract entity struct fields with dynamodbav tags.
+	// Extract entity struct fields with their tags (dynamodbav, or the
+	// index's TagKey).
 	var fields []fieldInfo
 	if entityType.Kind() == reflect.Struct {
 		for i := 0; i < entityType.NumField(); i++ {
 			f := entityType.Field(i)
-			tag := f.Tag.Get("dynamodbav")
+			tag := f.Tag.Get(fieldTag)
 			if tag == "" || tag == "-" {
 				continue
 			}
@@ -185,7 +191,7 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	discriminatorSet, err := discriminatorSetter(discriminator, entityType)
+	discriminatorSet, err := discriminatorSetter(discriminator, entityType, fieldTag)
 	if err != nil {
 		return indexInfo{}, err
 	}
@@ -212,6 +218,8 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		Discriminator:      discriminator,
 		DiscriminatorSet:   discriminatorSet,
 		AllowAmbiguousKeys: allowAmbiguousKeys,
+		TagKey:             tagKey,
+		FieldTag:           fieldTag,
 	}, nil
 }
 
@@ -225,7 +233,7 @@ const discriminatorRoot = "${entity}"
 // field. A nested attribute such as "meta.type" is followed through struct
 // fields, pointers to structs and, last, a map; nil ones on the way are
 // allocated by helpers in the generated file.
-func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (string, error) {
+func discriminatorSetter(d *index.Discriminator, entityType reflect.Type, fieldTag string) (string, error) {
 	if d == nil {
 		return "", nil
 	}
@@ -247,7 +255,7 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (strin
 			return "", fmt.Errorf("discriminator %q: %s holds %q in a field of type %s, which the generated code cannot set a nested attribute in",
 				d.Attribute, entityType.Name(), strings.Join(d.Path()[:i], "."), t)
 		}
-		next, ok := lookupAttribute(t, name)
+		next, ok := lookupAttribute(t, name, fieldTag)
 		if !ok {
 			example := ". "
 			if len(d.Path()) == 1 {
@@ -255,7 +263,7 @@ func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (strin
 				if d.IsNumber() {
 					goType = "int"
 				}
-				example = fmt.Sprintf(", such as\n  Type %s `dynamodbav:\"%s\"`\n", goType, name)
+				example = fmt.Sprintf(", such as\n  Type %s `%s:\"%s\"`\n", goType, fieldTag, name)
 			}
 			return "", fmt.Errorf("%s has no field stored in %q, the attribute of its discriminator: add one%s"+
 				"The generated puts set it, so the entity always carries the value it is stored with",
@@ -369,14 +377,14 @@ type attributeHop struct {
 
 // lookupAttribute returns the steps from a value of type t to the attribute
 // name stored in it, the way the AWS SDK's attributevalue package names
-// fields: by the dynamodbav tag, else by the field name, with untagged
+// fields: by the struct tag fieldTag, else by the field name, with untagged
 // embedded structs flattened into their parent. A field of the struct itself
 // wins over one of an embedded struct, as it does for the encoder.
-func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
-	return lookupAttributeIn(t, name, map[reflect.Type]bool{})
+func lookupAttribute(t reflect.Type, name, fieldTag string) ([]attributeHop, bool) {
+	return lookupAttributeIn(t, name, fieldTag, map[reflect.Type]bool{})
 }
 
-func lookupAttributeIn(t reflect.Type, name string, visited map[reflect.Type]bool) ([]attributeHop, bool) {
+func lookupAttributeIn(t reflect.Type, name, fieldTag string, visited map[reflect.Type]bool) ([]attributeHop, bool) {
 	switch t.Kind() {
 	case reflect.Map:
 		if t.Key().Kind() == reflect.String {
@@ -394,7 +402,7 @@ func lookupAttributeIn(t reflect.Type, name string, visited map[reflect.Type]boo
 	var embedded []reflect.StructField
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		tag, opts, _ := strings.Cut(f.Tag.Get("dynamodbav"), ",")
+		tag, opts, _ := strings.Cut(f.Tag.Get(fieldTag), ",")
 		if tag == "-" {
 			continue
 		}
@@ -427,7 +435,7 @@ func lookupAttributeIn(t reflect.Type, name string, visited map[reflect.Type]boo
 		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
-		if rest, ok := lookupAttributeIn(ft, name, visited); ok {
+		if rest, ok := lookupAttributeIn(ft, name, fieldTag, visited); ok {
 			return append([]attributeHop{{name: f.Name, typ: f.Type}}, rest...), true
 		}
 	}

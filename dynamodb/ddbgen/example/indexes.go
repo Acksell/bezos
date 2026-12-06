@@ -203,6 +203,24 @@ var _ = indices.Add(index.PrimaryIndex[Comment]{
 	Discriminator: &index.Discriminator{Attribute: "type", Equals: "comment"},
 })
 
+// BookmarkTable demonstrates an entity whose struct uses json tags instead
+// of dynamodbav: the index sets TagKey, and both the generator and the SDK
+// read json tags for it.
+var BookmarkTable = table.TableDefinition{
+	Name: "bookmarks",
+	KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	},
+}
+
+var _ = indices.Add(index.PrimaryIndex[Bookmark]{
+	Table:        BookmarkTable,
+	PartitionKey: val.Fmt("USER#{userID}"),
+	SortKey:      val.Fmt("URL#{url}").Ptr(),
+	TagKey:       "json",
+})
+
 // NotesTable holds entities whose discriminator is a nested attribute, in a
 // struct behind a pointer and in a map.
 var NotesTable = table.TableDefinition{
