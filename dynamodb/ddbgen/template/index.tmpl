@@ -207,16 +207,20 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{sk
 // {{$idx.Name}}Index{{$gsi.Name}} - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// {{$idx.Name}}Index{{$gsi.Name}}Util is the {{$gsi.Name}} GSI of {{resultType $idx}}.
-//
-// DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with
-// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
+// {{$idx.Name}}Index{{$gsi.Name}}Util is the type of [{{$idx.Name}}Index{{$gsi.Name}}].
 type {{$idx.Name}}Index{{$gsi.Name}}Util struct {
 	primary *{{$idx.Name}}IndexUtil
 }
 
-// {{$idx.Name}}Index{{$gsi.Name}} is the query-only wrapper for the {{$gsi.Name}} GSI.
+// {{$idx.Name}}Index{{$gsi.Name}} queries the {{$gsi.Name}} GSI of {{resultType $idx}}.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery({{$idx.Name}}Index{{$gsi.Name}}.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var {{$idx.Name}}Index{{$gsi.Name}} = {{$idx.Name}}Index{{$gsi.Name}}Util{primary: &{{$idx.Name}}Index}
 
 // {{$idx.Name}}{{$gsi.Name}}Query is a query builder for the {{$gsi.Name}} GSI.
@@ -226,8 +230,9 @@ type {{$idx.Name}}{{$gsi.Name}}Query struct {
 }
 
 // BuildEventuallyConsistent returns the underlying QueryDef, implementing
-// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
-// read with strong consistency.
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
 func (q {{$idx.Name}}{{$gsi.Name}}Query) BuildEventuallyConsistent() ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.BuildEventuallyConsistent()
 }

@@ -561,16 +561,20 @@ func (idx *RandomEntityIndexUtil) Partition() RandomEntityPrimaryQuery {
 // RandomEntityIndexGSI1 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// RandomEntityIndexGSI1Util is the GSI1 GSI of RandomEntity.
-//
-// DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with
-// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
+// RandomEntityIndexGSI1Util is the type of [RandomEntityIndexGSI1].
 type RandomEntityIndexGSI1Util struct {
 	primary *RandomEntityIndexUtil
 }
 
-// RandomEntityIndexGSI1 is the query-only wrapper for the GSI1 GSI.
+// RandomEntityIndexGSI1 queries the GSI1 GSI of RandomEntity.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(RandomEntityIndexGSI1.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var RandomEntityIndexGSI1 = RandomEntityIndexGSI1Util{primary: &RandomEntityIndex}
 
 // RandomEntityGSI1Query is a query builder for the GSI1 GSI.
@@ -580,8 +584,9 @@ type RandomEntityGSI1Query struct {
 }
 
 // BuildEventuallyConsistent returns the underlying QueryDef, implementing
-// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
-// read with strong consistency.
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
 func (q RandomEntityGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[RandomEntity] {
 	return q.qd.BuildEventuallyConsistent()
 }
@@ -767,16 +772,20 @@ func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 // PostIndexByAuthor - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// PostIndexByAuthorUtil is the ByAuthor GSI of Post.
-//
-// DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with
-// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
+// PostIndexByAuthorUtil is the type of [PostIndexByAuthor].
 type PostIndexByAuthorUtil struct {
 	primary *PostIndexUtil
 }
 
-// PostIndexByAuthor is the query-only wrapper for the ByAuthor GSI.
+// PostIndexByAuthor queries the ByAuthor GSI of Post.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(PostIndexByAuthor.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var PostIndexByAuthor = PostIndexByAuthorUtil{primary: &PostIndex}
 
 // PostByAuthorQuery is a query builder for the ByAuthor GSI.
@@ -786,8 +795,9 @@ type PostByAuthorQuery struct {
 }
 
 // BuildEventuallyConsistent returns the underlying QueryDef, implementing
-// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
-// read with strong consistency.
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
 func (q PostByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Post] {
 	return q.qd.BuildEventuallyConsistent()
 }
@@ -973,16 +983,20 @@ func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 // CommentIndexByAuthor - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// CommentIndexByAuthorUtil is the ByAuthor GSI of Comment.
-//
-// DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with
-// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
+// CommentIndexByAuthorUtil is the type of [CommentIndexByAuthor].
 type CommentIndexByAuthorUtil struct {
 	primary *CommentIndexUtil
 }
 
-// CommentIndexByAuthor is the query-only wrapper for the ByAuthor GSI.
+// CommentIndexByAuthor queries the ByAuthor GSI of Comment.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(CommentIndexByAuthor.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var CommentIndexByAuthor = CommentIndexByAuthorUtil{primary: &CommentIndex}
 
 // CommentByAuthorQuery is a query builder for the ByAuthor GSI.
@@ -992,8 +1006,9 @@ type CommentByAuthorQuery struct {
 }
 
 // BuildEventuallyConsistent returns the underlying QueryDef, implementing
-// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
-// read with strong consistency.
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
 func (q CommentByAuthorQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Comment] {
 	return q.qd.BuildEventuallyConsistent()
 }
@@ -1204,16 +1219,20 @@ func (idx *UserIndexUtil) Partition(id string) UserPrimaryQuery {
 // UserIndexGSI1 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// UserIndexGSI1Util is the GSI1 GSI of User.
-//
-// DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with
-// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
+// UserIndexGSI1Util is the type of [UserIndexGSI1].
 type UserIndexGSI1Util struct {
 	primary *UserIndexUtil
 }
 
-// UserIndexGSI1 is the query-only wrapper for the GSI1 GSI.
+// UserIndexGSI1 queries the GSI1 GSI of User.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(UserIndexGSI1.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var UserIndexGSI1 = UserIndexGSI1Util{primary: &UserIndex}
 
 // UserGSI1Query is a query builder for the GSI1 GSI.
@@ -1223,8 +1242,9 @@ type UserGSI1Query struct {
 }
 
 // BuildEventuallyConsistent returns the underlying QueryDef, implementing
-// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
-// read with strong consistency.
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
 func (q UserGSI1Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
 	return q.qd.BuildEventuallyConsistent()
 }
@@ -1284,16 +1304,20 @@ func (q UserGSI1Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 // UserIndexGSI2 - Query-only GSI Wrapper
 // -------------------------------------------------------------------------
 
-// UserIndexGSI2Util is the GSI2 GSI of User.
-//
-// DynamoDB can only read a GSI with eventual consistency: a query may miss a
-// write made just before it. So its queries are run with
-// db.EventuallyConsistent().NewQuery, and db.NewQuery does not take them.
+// UserIndexGSI2Util is the type of [UserIndexGSI2].
 type UserIndexGSI2Util struct {
 	primary *UserIndexUtil
 }
 
-// UserIndexGSI2 is the query-only wrapper for the GSI2 GSI.
+// UserIndexGSI2 queries the GSI2 GSI of User.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(UserIndexGSI2.Partition(...))
+//
+// client.NewQuery does not compile with them.
 var UserIndexGSI2 = UserIndexGSI2Util{primary: &UserIndex}
 
 // UserGSI2Query is a query builder for the GSI2 GSI.
@@ -1303,8 +1327,9 @@ type UserGSI2Query struct {
 }
 
 // BuildEventuallyConsistent returns the underlying QueryDef, implementing
-// ddbsdk.EventuallyConsistentQueryBuilder. There is no Build: a GSI cannot be
-// read with strong consistency.
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
 func (q UserGSI2Query) BuildEventuallyConsistent() ddbsdk.QueryDef[User] {
 	return q.qd.BuildEventuallyConsistent()
 }
