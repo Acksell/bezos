@@ -18,7 +18,6 @@ type discTagged struct {
 }
 
 type discUntagged struct {
-	ID   string `dynamodbav:"id"`
 	Type string
 }
 
@@ -28,15 +27,32 @@ type discBase struct {
 
 type discEmbedded struct {
 	discBase
-	ID string `dynamodbav:"id"`
+}
+
+type discEmbeddedPointer struct {
+	*discBase
 }
 
 type discSkipped struct {
 	Type string `dynamodbav:"-"`
 }
 
+type kind string
+
+type discNamed struct {
+	Type kind `dynamodbav:"type"`
+}
+
+type discPointer struct {
+	Type *kind `dynamodbav:"type"`
+}
+
+type discAny struct {
+	Type any `dynamodbav:"type"`
+}
+
 type discNumber struct {
-	Kind int `dynamodbav:"kind"`
+	Kind uint8 `dynamodbav:"kind"`
 }
 
 type discMeta struct {
@@ -44,11 +60,23 @@ type discMeta struct {
 }
 
 type discNested struct {
+	Meta discMeta `dynamodbav:"meta"`
+}
+
+type discNestedPointer struct {
 	Meta *discMeta `dynamodbav:"meta"`
 }
 
 type discNestedMap struct {
 	Meta map[string]string `dynamodbav:"meta"`
+}
+
+type discNestedMapOfMaps struct {
+	Meta map[string]map[string]string `dynamodbav:"meta"`
+}
+
+type discNestedAny struct {
+	Meta any `dynamodbav:"meta"`
 }
 
 type discNestedWithout struct {
@@ -57,52 +85,55 @@ type discNestedWithout struct {
 	} `dynamodbav:"meta"`
 }
 
-func TestCheckDiscriminatorField(t *testing.T) {
+func TestDiscriminatorSetter(t *testing.T) {
 	typ := &index.Discriminator{Attribute: "type", Equals: "order"}
 	metaType := &index.Discriminator{Attribute: "meta.type", Equals: "order"}
-	kind := &index.Discriminator{Attribute: "kind", Equals: 3}
+	num := &index.Discriminator{Attribute: "kind", Equals: 3}
 
 	tests := []struct {
 		name    string
 		d       *index.Discriminator
 		entity  any
+		want    string // the statement, with e for the entity
 		wantErr string
 	}{
-		{name: "no discriminator", d: nil, entity: discNone{}},
-		{name: "no field", d: typ, entity: discNone{}, wantErr: "discNone has no field stored in \"type\""},
-		{name: "tagged field", d: typ, entity: discTagged{}},
+		{name: "no discriminator", d: nil, entity: discNone{}, want: ""},
+		{name: "tagged field", d: typ, entity: discTagged{}, want: `e.Kind = "order"`},
 		// attributevalue stores an untagged field under its Go name.
-		{name: "untagged field", d: &index.Discriminator{Attribute: "Type", Equals: "order"}, entity: discUntagged{}},
-		{name: "untagged field, other case", d: typ, entity: discUntagged{}, wantErr: "no field stored in \"type\""},
-		{name: "embedded field", d: typ, entity: discEmbedded{}},
-		{name: "skipped field", d: typ, entity: discSkipped{}, wantErr: "no field stored in \"type\""},
-		{name: "number field", d: kind, entity: discNumber{}},
-		{name: "number value in a string field", d: kind, entity: discTagged{}, wantErr: "no field stored in \"kind\""},
-		{name: "nested field", d: metaType, entity: discNested{}},
-		{name: "nested map", d: metaType, entity: discNestedMap{}},
-		{name: "nested, no field", d: metaType, entity: discNestedWithout{}, wantErr: "no field stored in \"meta.type\""},
-		{name: "nested, no parent", d: metaType, entity: discTagged{}, wantErr: "no field stored in \"meta\""},
+		{name: "untagged field", d: &index.Discriminator{Attribute: "Type", Equals: "order"}, entity: discUntagged{}, want: `e.Type = "order"`},
+		{name: "untagged field, other case", d: typ, entity: discUntagged{}, wantErr: `no field stored in "type"`},
+		{name: "embedded field", d: typ, entity: discEmbedded{}, want: `e.discBase.Type = "order"`},
+		{name: "embedded pointer", d: typ, entity: discEmbeddedPointer{}, want: `ddbgenAlloc(&e.discBase).Type = "order"`},
+		{name: "skipped field", d: typ, entity: discSkipped{}, wantErr: `no field stored in "type"`},
+		{name: "named string type", d: typ, entity: discNamed{}, want: `e.Type = "order"`},
+		{name: "pointer field", d: typ, entity: discPointer{}, want: `ddbgenSet(&e.Type, "order")`},
+		{name: "any field", d: typ, entity: discAny{}, want: `e.Type = "order"`},
+		{name: "number field", d: num, entity: discNumber{}, want: `e.Kind = 3`},
+		{name: "number value in a string field", d: &index.Discriminator{Attribute: "type", Equals: 3}, entity: discTagged{}, wantErr: "cannot be stored"},
+		{name: "string value in a number field", d: &index.Discriminator{Attribute: "kind", Equals: "x"}, entity: discNumber{}, wantErr: "cannot be stored"},
+		{name: "nested struct", d: metaType, entity: discNested{}, want: `e.Meta.Type = "order"`},
+		{name: "nested pointer", d: metaType, entity: discNestedPointer{}, want: `ddbgenAlloc(&e.Meta).Type = "order"`},
+		{name: "nested map", d: metaType, entity: discNestedMap{}, want: `ddbgenMap(&e.Meta)["type"] = "order"`},
+		{name: "map of maps", d: &index.Discriminator{Attribute: "meta.a.type", Equals: "order"}, entity: discNestedMapOfMaps{}, wantErr: "can only hold the attribute itself"},
+		{name: "nested any", d: metaType, entity: discNestedAny{}, wantErr: "cannot set a nested attribute"},
+		{name: "nested, no field", d: metaType, entity: discNestedWithout{}, wantErr: `no field stored in "meta.type"`},
+		{name: "nested, no parent", d: metaType, entity: discTagged{}, wantErr: `no field stored in "meta"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkDiscriminatorField(tt.d, reflect.TypeOf(tt.entity))
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
+			code, err := discriminatorSetter(tt.d, reflect.TypeOf(tt.entity))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("got %q, %v, want an error containing %q", code, err, tt.wantErr)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("got %v, want an error containing %q", err, tt.wantErr)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := strings.ReplaceAll(code, discriminatorRoot, "e"); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
-	}
-
-	type wrongType struct {
-		Type int `dynamodbav:"type"`
-	}
-	err := checkDiscriminatorField(typ, reflect.TypeOf(wrongType{}))
-	if err == nil || !strings.Contains(err.Error(), "cannot be stored") {
-		t.Fatalf("string value in an int field: got %v", err)
 	}
 }

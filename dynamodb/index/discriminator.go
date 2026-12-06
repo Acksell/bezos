@@ -21,12 +21,12 @@ import (
 //
 //	{"pk": "TENANT#t1", "sk": "o1", "type": "order", ...}
 //
-// The entity must have a field stored in the attribute; the code generator
-// fails otherwise. A put fills that field in when it is empty and fails when
-// it holds another value. An update fails on an item that holds another
-// value, and writes the value when it creates the item. Typed queries return
-// only the items that hold the value, with a filter, and a typed lookup of
-// an item that holds another value, or none, fails.
+// The entity must have a field stored in the attribute, which may be nested
+// in structs or end in a map; the code generator fails otherwise. The
+// generated puts set that field to the value, and the generated queries
+// return only the items that hold it, with a filter. Lookups and updates use
+// the whole key and do not look at it. An update that creates an item writes
+// only what it sets: add the generated SetDiscriminator op to it.
 //
 // A discriminator is only needed where the typed reads of an entity can come
 // across the items of another: their keys can coincide, or a query of a

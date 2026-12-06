@@ -44,18 +44,6 @@ func (p *Put) WithGSIKeys(keys ...table.PrimaryKey) *Put {
 	return p
 }
 
-// WithFixedAttribute writes value at path into the item. The put fills in
-// the attribute when the entity leaves it missing, NULL or an empty string,
-// and fails with [ErrAttributeMismatch] when the entity holds another value.
-// Path names a top-level attribute, or a nested one with dots, such as
-// "meta.type"; missing parent maps are created.
-//
-// Generated code calls it for an index with a discriminator.
-func (p *Put) WithFixedAttribute(path string, value any) *Put {
-	p.fixed = append(p.fixed, fixedAttribute{path: path, value: value})
-	return p
-}
-
 // WithCondition adds a condition expression and returns a PutWithCondition.
 // PutWithCondition cannot be used with BatchWriteItem.
 func (p *Put) WithCondition(c expression2.ConditionBuilder) *PutWithCondition {
@@ -79,9 +67,6 @@ func (p *Put) Build() (expression2.Expression, map[string]types.AttributeValue, 
 			}
 		}
 		entity[k] = v
-	}
-	if err := fillFixed(entity, p.fixed); err != nil {
-		return expression2.Expression{}, nil, err
 	}
 	if p.ttlExpiry != nil {
 		entity[p.Table.TimeToLiveKey] = ttlDDB(*p.ttlExpiry)
@@ -220,12 +205,6 @@ func (p *PutWithCondition) WithTTL(expiry time.Time) *PutWithCondition {
 // then you don't need this method which just adds them as extra fields.
 func (p *PutWithCondition) WithGSIKeys(keys ...table.PrimaryKey) *PutWithCondition {
 	p.put.WithGSIKeys(keys...)
-	return p
-}
-
-// WithFixedAttribute is [Put.WithFixedAttribute].
-func (p *PutWithCondition) WithFixedAttribute(path string, value any) *PutWithCondition {
-	p.put.WithFixedAttribute(path, value)
 	return p
 }
 
