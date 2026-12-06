@@ -527,9 +527,9 @@ var tmplFuncs = template.FuncMap{
 		case kd == nil:
 			return ""
 		case kd.IsConstant:
-			text = fmt.Sprintf("The query reads only the sort key %q, which every %s item has, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+			text = fmt.Sprintf("The query reads only the constant sort key of %s, so items of other entities stored in the same partition are not returned.", entity)
 		case kd.LiteralPrefix != "":
-			text = fmt.Sprintf("The query reads only sort keys that begin with %q, as every %s item's does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
+			text = fmt.Sprintf("The query reads only sort keys that begin with %q, which every %s sort key does, so items of other entities stored in the same partition are not returned.", kd.LiteralPrefix, entity)
 		default:
 			text = fmt.Sprintf("The query returns every item of the partition: the sort key of %s does not begin with fixed text that would tell its items apart from other entities stored there.", entity)
 		}

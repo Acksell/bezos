@@ -2,6 +2,7 @@ package example
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
@@ -82,12 +83,25 @@ func TestQueryReturnsEntities(t *testing.T) {
 		t.Fatalf("got %+v, want the two orders of 2026", orders)
 	}
 
-	page, err := db.NewQuery(OrderIndex.Partition("t1")).Descending().PageSize(1).Next(ctx)
-	if err != nil {
-		t.Fatalf("paged query failed: %v", err)
+	q := db.NewQuery(OrderIndex.Partition("t1")).Descending().PageSize(1)
+	var ids []string
+	for {
+		page, err := q.Next(ctx)
+		if err != nil {
+			t.Fatalf("paged query failed: %v", err)
+		}
+		if len(page.Items) > 1 {
+			t.Fatalf("got %d items on a page of size 1", len(page.Items))
+		}
+		for _, o := range page.Items {
+			ids = append(ids, o.OrderID)
+		}
+		if page.IsDone {
+			break
+		}
 	}
-	if len(page.Items) != 1 || page.Items[0].OrderID != "2026-01-02" || page.IsDone {
-		t.Fatalf("got %+v (done=%v), want the latest order and more to come", page.Items, page.IsDone)
+	if !slices.Equal(ids, []string{"2026-01-02", "2026-01-01", "2025-12-31"}) {
+		t.Fatalf("got %v over the pages, want the three orders of t1, latest first", ids)
 	}
 }
 
@@ -145,5 +159,21 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	}
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
+	}
+}
+
+func TestEntityWithABinaryConstantSortKey(t *testing.T) {
+	ctx := context.Background()
+	db := ddbtest.NewMemoryClient(SingleTable)
+
+	if err := db.PutItem(ctx, RandomEntityIndex.UnsafePut(&RandomEntity{ID: "r1"})); err != nil {
+		t.Fatalf("put failed: %v", err)
+	}
+	res, err := db.NewQuery(RandomEntityIndex.Partition()).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("query failed: %v", err)
+	}
+	if len(res.Items) != 1 || res.Items[0].ID != "r1" {
+		t.Fatalf("got %+v, want the one entity", res.Items)
 	}
 }
