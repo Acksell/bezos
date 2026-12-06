@@ -23,7 +23,10 @@ type indexInfo struct {
 	IsVersioned  bool
 	Fields       []fieldInfo
 
-	Discriminator      *index.Discriminator
+	Discriminator *index.Discriminator
+	// DiscriminatorSet is the Go statement that sets the entity's field for
+	// the discriminator; see discriminatorSetter.
+	DiscriminatorSet   string
 	AllowAmbiguousKeys bool
 }
 
@@ -60,8 +63,11 @@ type indexData struct {
 	IsVersioned  bool
 
 	// Discriminator is the discriminator the index declares, or nil. The
-	// generated reads and writes fix its attribute to its value.
+	// generated puts set it and the generated queries filter on it.
 	Discriminator *index.Discriminator
+	// DiscriminatorSet is the Go statement that sets it on the entity, with
+	// discriminatorRoot for the entity variable.
+	DiscriminatorSet string
 }
 
 // HasDiscriminator is true when the index declares a discriminator.

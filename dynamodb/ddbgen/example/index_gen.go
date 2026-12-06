@@ -666,15 +666,16 @@ func (idx *PostIndexUtil) GSIKeysFrom(e *Post) []table.PrimaryKey {
 }
 
 // UnsafePut creates a Put operation without optimistic locking.
+// It first sets the discriminator type = "post" on e.
 func (idx *PostIndexUtil) UnsafePut(e *Post) *ddbsdk.Put {
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithFixedAttribute("type", "post")
+	e.Type = "post"
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
 }
 
 // Get describes the lookup of one Post by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *PostIndexUtil) Get(id string) ddbsdk.GetDef[Post] {
-	return ddbsdk.NewGet[Post](idx.Definition().Table, idx.PrimaryKey(id)).
-		WithFixedAttribute("type", "post")
+	return ddbsdk.NewGet[Post](idx.Definition().Table, idx.PrimaryKey(id))
 }
 
 // Delete creates a Delete operation.
@@ -684,8 +685,15 @@ func (idx *PostIndexUtil) Delete(id string) *ddbsdk.Delete {
 
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *PostIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
-	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
-		WithFixedAttribute("type", "post")
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id))
+}
+
+// SetDiscriminator sets type to "post", the discriminator of
+// Post. Add it to an update that may create the item, with
+// [ddbsdk.UnsafeUpdate.WithAllowItemCreation], so that typed queries find
+// the item; puts set the discriminator themselves.
+func (idx *PostIndexUtil) SetDiscriminator() ddbsdk.UpdateOp {
+	return ddbsdk.SetFieldOp("type", "post")
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -732,7 +740,7 @@ func (idx *PostIndexUtil) Partition(id string) PostPrimaryQuery {
 	return PostPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Post](idx.Definition().Table, id).
-			WithFixedAttribute("type", "post"),
+			WithFilter(expression.Name("type").Equal(expression.Value("post"))),
 	}
 }
 
@@ -768,7 +776,7 @@ func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	return PostByAuthorQuery{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[Post](idx.primary.Definition().Table, "AUTHOR#"+author).OnIndex("ByAuthor").
-			WithFixedAttribute("type", "post"),
+			WithFilter(expression.Name("type").Equal(expression.Value("post"))),
 	}
 }
 
@@ -860,15 +868,16 @@ func (idx *CommentIndexUtil) GSIKeysFrom(e *Comment) []table.PrimaryKey {
 }
 
 // UnsafePut creates a Put operation without optimistic locking.
+// It first sets the discriminator type = "comment" on e.
 func (idx *CommentIndexUtil) UnsafePut(e *Comment) *ddbsdk.Put {
-	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...).WithFixedAttribute("type", "comment")
+	e.Type = "comment"
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
 }
 
 // Get describes the lookup of one Comment by its key. Pass it to
 // [ddbsdk.Client.Get].
 func (idx *CommentIndexUtil) Get(id string) ddbsdk.GetDef[Comment] {
-	return ddbsdk.NewGet[Comment](idx.Definition().Table, idx.PrimaryKey(id)).
-		WithFixedAttribute("type", "comment")
+	return ddbsdk.NewGet[Comment](idx.Definition().Table, idx.PrimaryKey(id))
 }
 
 // Delete creates a Delete operation.
@@ -878,8 +887,15 @@ func (idx *CommentIndexUtil) Delete(id string) *ddbsdk.Delete {
 
 // UnsafeUpdate creates an Update operation without optimistic locking.
 func (idx *CommentIndexUtil) UnsafeUpdate(id string) *ddbsdk.UnsafeUpdate {
-	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id)).
-		WithFixedAttribute("type", "comment")
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(id))
+}
+
+// SetDiscriminator sets type to "comment", the discriminator of
+// Comment. Add it to an update that may create the item, with
+// [ddbsdk.UnsafeUpdate.WithAllowItemCreation], so that typed queries find
+// the item; puts set the discriminator themselves.
+func (idx *CommentIndexUtil) SetDiscriminator() ddbsdk.UpdateOp {
+	return ddbsdk.SetFieldOp("type", "comment")
 }
 
 // EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
@@ -926,7 +942,7 @@ func (idx *CommentIndexUtil) Partition(id string) CommentPrimaryQuery {
 	return CommentPrimaryQuery{
 		idx: idx,
 		qd: ddbsdk.QueryPartitionOf[Comment](idx.Definition().Table, id).
-			WithFixedAttribute("type", "comment"),
+			WithFilter(expression.Name("type").Equal(expression.Value("comment"))),
 	}
 }
 
@@ -962,7 +978,7 @@ func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuer
 	return CommentByAuthorQuery{
 		idx: &idx,
 		qd: ddbsdk.QueryPartitionOf[Comment](idx.primary.Definition().Table, "AUTHOR#"+author).OnIndex("ByAuthor").
-			WithFixedAttribute("type", "comment"),
+			WithFilter(expression.Name("type").Equal(expression.Value("comment"))),
 	}
 }
 
@@ -999,6 +1015,302 @@ func (q CommentByAuthorQuery) IdLessThan(id string) ddbsdk.QueryDef[Comment] {
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
 func (q CommentByAuthorQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(id))
+}
+
+// =============================================================================
+// Archived Index Wrapper
+// =============================================================================
+
+// ArchivedIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type ArchivedIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Archived]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *ArchivedIndexUtil) Definition() *index.PrimaryIndex[Archived] {
+	idx.o.Do(func() { idx.pi = indices.Get[Archived]() })
+	return idx.pi
+}
+
+// ArchivedIndex is the typed wrapper for Archived operations.
+var ArchivedIndex ArchivedIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *ArchivedIndexUtil) PrimaryKey(owner string, id string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: owner,
+			SortKey:      "ARCHIVED#" + id,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Archived entity.
+func (idx *ArchivedIndexUtil) PrimaryKeyFrom(e *Archived) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: e.Owner,
+			SortKey:      "ARCHIVED#" + e.ID,
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+// It first sets the discriminator meta.kind = "archived" on e.
+func (idx *ArchivedIndexUtil) UnsafePut(e *Archived) *ddbsdk.Put {
+	ddbgenAlloc(&e.Meta).Kind = "archived"
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
+}
+
+// Get describes the lookup of one Archived by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *ArchivedIndexUtil) Get(owner string, id string) ddbsdk.GetDef[Archived] {
+	return ddbsdk.NewGet[Archived](idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// Delete creates a Delete operation.
+func (idx *ArchivedIndexUtil) Delete(owner string, id string) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *ArchivedIndexUtil) UnsafeUpdate(owner string, id string) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// SetDiscriminator sets meta.kind to "archived", the discriminator of
+// Archived. Add it to an update that may create the item, with
+// [ddbsdk.UnsafeUpdate.WithAllowItemCreation], so that typed queries find
+// the item; puts set the discriminator themselves.
+//
+// DynamoDB refuses it on an item that has no meta map yet.
+func (idx *ArchivedIndexUtil) SetDiscriminator() ddbsdk.UpdateOp {
+	return ddbsdk.SetFieldOp("meta.kind", "archived")
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *ArchivedIndexUtil) EnsureExists(owner string, id string) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(owner, id),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// ArchivedPrimaryQuery is a query builder for the primary index.
+type ArchivedPrimaryQuery struct {
+	idx *ArchivedIndexUtil
+	qd  ddbsdk.QueryDef[Archived]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q ArchivedPrimaryQuery) Build() ddbsdk.QueryDef[Archived] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Archived] = ArchivedPrimaryQuery{}
+
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only sort keys that begin with "ARCHIVED#", which every
+// Archived sort key does, so items of other entities stored in the same
+// partition are not returned.
+func (idx *ArchivedIndexUtil) Partition(owner string) ArchivedPrimaryQuery {
+	return ArchivedPrimaryQuery{
+		idx: idx,
+		qd: ddbsdk.QueryPartitionOf[Archived](idx.Definition().Table, owner).
+			WithSKCondition(ddbsdk.BeginsWith("ARCHIVED#")).
+			WithFilter(expression.Name("meta.kind").Equal(expression.Value("archived"))),
+	}
+}
+
+// IdEquals adds a sort key equals condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdEquals(id string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.Equals("ARCHIVED#" + id))
+}
+
+// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdBeginsWith(prefix string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith("ARCHIVED#" + prefix))
+}
+
+// IdBetween adds a sort key between condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.Between("ARCHIVED#"+idStart, "ARCHIVED#"+idEnd))
+}
+
+// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan("ARCHIVED#" + id))
+}
+
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("ARCHIVED#" + id))
+}
+
+// IdLessThan adds a sort key < condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdLessThan(id string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan("ARCHIVED#" + id))
+}
+
+// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+func (q ArchivedPrimaryQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Archived] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("ARCHIVED#" + id))
+}
+
+// =============================================================================
+// Tagged Index Wrapper
+// =============================================================================
+
+// TaggedIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type TaggedIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Tagged]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *TaggedIndexUtil) Definition() *index.PrimaryIndex[Tagged] {
+	idx.o.Do(func() { idx.pi = indices.Get[Tagged]() })
+	return idx.pi
+}
+
+// TaggedIndex is the typed wrapper for Tagged operations.
+var TaggedIndex TaggedIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *TaggedIndexUtil) PrimaryKey(owner string, id string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: owner,
+			SortKey:      "TAGGED#" + id,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Tagged entity.
+func (idx *TaggedIndexUtil) PrimaryKeyFrom(e *Tagged) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: e.Owner,
+			SortKey:      "TAGGED#" + e.ID,
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+// It first sets the discriminator labels.kind = "tagged" on e.
+func (idx *TaggedIndexUtil) UnsafePut(e *Tagged) *ddbsdk.Put {
+	ddbgenMap(&e.Labels)["kind"] = "tagged"
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e)
+}
+
+// Get describes the lookup of one Tagged by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *TaggedIndexUtil) Get(owner string, id string) ddbsdk.GetDef[Tagged] {
+	return ddbsdk.NewGet[Tagged](idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// Delete creates a Delete operation.
+func (idx *TaggedIndexUtil) Delete(owner string, id string) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *TaggedIndexUtil) UnsafeUpdate(owner string, id string) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// SetDiscriminator sets labels.kind to "tagged", the discriminator of
+// Tagged. Add it to an update that may create the item, with
+// [ddbsdk.UnsafeUpdate.WithAllowItemCreation], so that typed queries find
+// the item; puts set the discriminator themselves.
+//
+// DynamoDB refuses it on an item that has no labels map yet.
+func (idx *TaggedIndexUtil) SetDiscriminator() ddbsdk.UpdateOp {
+	return ddbsdk.SetFieldOp("labels.kind", "tagged")
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *TaggedIndexUtil) EnsureExists(owner string, id string) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(owner, id),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// TaggedPrimaryQuery is a query builder for the primary index.
+type TaggedPrimaryQuery struct {
+	idx *TaggedIndexUtil
+	qd  ddbsdk.QueryDef[Tagged]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q TaggedPrimaryQuery) Build() ddbsdk.QueryDef[Tagged] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Tagged] = TaggedPrimaryQuery{}
+
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only sort keys that begin with "TAGGED#", which every Tagged
+// sort key does, so items of other entities stored in the same partition are
+// not returned.
+func (idx *TaggedIndexUtil) Partition(owner string) TaggedPrimaryQuery {
+	return TaggedPrimaryQuery{
+		idx: idx,
+		qd: ddbsdk.QueryPartitionOf[Tagged](idx.Definition().Table, owner).
+			WithSKCondition(ddbsdk.BeginsWith("TAGGED#")).
+			WithFilter(expression.Name("labels.kind").Equal(expression.Value("tagged"))),
+	}
+}
+
+// IdEquals adds a sort key equals condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdEquals(id string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.Equals("TAGGED#" + id))
+}
+
+// IdBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdBeginsWith(prefix string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith("TAGGED#" + prefix))
+}
+
+// IdBetween adds a sort key between condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdBetween(idStart string, idEnd string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.Between("TAGGED#"+idStart, "TAGGED#"+idEnd))
+}
+
+// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan("TAGGED#" + id))
+}
+
+// IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual("TAGGED#" + id))
+}
+
+// IdLessThan adds a sort key < condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdLessThan(id string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan("TAGGED#" + id))
+}
+
+// IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+func (q TaggedPrimaryQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Tagged] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("TAGGED#" + id))
 }
 
 // =============================================================================
@@ -1289,4 +1601,25 @@ func (q UserGSI2Query) IdLessThan(id string) ddbsdk.QueryDef[User] {
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
 func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.QueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("USER#" + id))
+}
+
+// ddbgenAlloc returns *p, allocating it first when it is nil.
+func ddbgenAlloc[T any](p **T) *T {
+	if *p == nil {
+		*p = new(T)
+	}
+	return *p
+}
+
+// ddbgenMap returns *m, making it first when it is nil.
+func ddbgenMap[M ~map[K]V, K comparable, V any](m *M) M {
+	if *m == nil {
+		*m = make(M)
+	}
+	return *m
+}
+
+// ddbgenSet points *p at a copy of v.
+func ddbgenSet[T any](p **T, v T) {
+	*p = &v
 }

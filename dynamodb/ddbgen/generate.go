@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
@@ -183,7 +184,8 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		}
 	}
 
-	if err := checkDiscriminatorField(discriminator, entityType); err != nil {
+	discriminatorSet, err := discriminatorSetter(discriminator, entityType)
+	if err != nil {
 		return indexInfo{}, err
 	}
 
@@ -207,21 +209,44 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		Fields:       fields,
 
 		Discriminator:      discriminator,
+		DiscriminatorSet:   discriminatorSet,
 		AllowAmbiguousKeys: allowAmbiguousKeys,
 	}, nil
 }
 
-// checkDiscriminatorField checks that the entity has a field stored in the
-// discriminator attribute, and that the field can hold its value. A nested
-// attribute such as "meta.type" is followed through struct fields; a map on
-// the way can hold any name.
-func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) error {
+// discriminatorRoot stands for the entity variable in the code that
+// discriminatorSetter returns.
+const discriminatorRoot = "${entity}"
+
+// discriminatorSetter returns the Go statement that sets the field of the
+// entity stored in the discriminator attribute to its value, with
+// discriminatorRoot for the entity variable. The entity must have that
+// field. A nested attribute such as "meta.type" is followed through struct
+// fields, pointers to structs and, last, a map; nil ones on the way are
+// allocated by helpers in the generated file.
+func discriminatorSetter(d *index.Discriminator, entityType reflect.Type) (string, error) {
 	if d == nil {
-		return nil
+		return "", nil
 	}
+	var hops []attributeHop
 	t := entityType
 	for i, name := range d.Path() {
-		next, ok := attributeType(t, name)
+		if i > 0 {
+			last := hops[len(hops)-1]
+			if last.mapKey {
+				return "", fmt.Errorf("discriminator %q: %s holds a map in %q, which can only hold the attribute itself, not a nested one",
+					d.Attribute, entityType.Name(), strings.Join(d.Path()[:i], "."))
+			}
+			t = last.typ
+			if t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+		}
+		if t.Kind() == reflect.Interface {
+			return "", fmt.Errorf("discriminator %q: %s holds %q in a field of type %s, which the generated code cannot set a nested attribute in",
+				d.Attribute, entityType.Name(), strings.Join(d.Path()[:i], "."), t)
+		}
+		next, ok := lookupAttribute(t, name)
 		if !ok {
 			example := ""
 			if len(d.Path()) == 1 {
@@ -231,41 +256,85 @@ func checkDiscriminatorField(d *index.Discriminator, entityType reflect.Type) er
 				}
 				example = fmt.Sprintf(", such as\n  Type %s `dynamodbav:\"%s\"`\n", goType, name)
 			}
-			return fmt.Errorf("%s has no field stored in %q, the attribute of its discriminator: add one%s"+
-				"The SDK fills the field in on put, so the entity always carries the value it is stored with",
+			return "", fmt.Errorf("%s has no field stored in %q, the attribute of its discriminator: add one%s"+
+				"The generated puts set it, so the entity always carries the value it is stored with",
 				entityType.Name(), strings.Join(d.Path()[:i+1], "."), example)
 		}
-		t = next
+		hops = append(hops, next...)
 	}
-	for t.Kind() == reflect.Pointer {
+
+	value := strconv.Quote(d.Text())
+	if d.IsNumber() {
+		value = d.Text()
+	}
+	expr := discriminatorRoot
+	for i, h := range hops {
+		if i == len(hops)-1 {
+			break
+		}
+		if h.mapKey {
+			continue // only the last hop can be a map key
+		}
+		sel := expr + "." + h.name
+		switch {
+		case h.typ.Kind() == reflect.Pointer && h.typ.Elem().Kind() == reflect.Struct:
+			expr = "ddbgenAlloc(&" + sel + ")"
+		case h.typ.Kind() == reflect.Map:
+			expr = "ddbgenMap(&" + sel + ")"
+		case h.typ.Kind() == reflect.Struct:
+			expr = sel
+		default:
+			return "", fmt.Errorf("discriminator %q: the field %s of %s is of type %s, which the generated code cannot set a nested attribute in",
+				d.Attribute, h.name, entityType.Name(), h.typ)
+		}
+	}
+
+	last := hops[len(hops)-1]
+	target := expr + "." + last.name
+	if last.mapKey {
+		target = expr + "[" + strconv.Quote(last.name) + "]"
+	}
+	t = last.typ
+	isPointer := t.Kind() == reflect.Pointer
+	if isPointer {
 		t = t.Elem()
 	}
 	k := t.Kind()
 	isString := k == reflect.String
 	isInt := k >= reflect.Int && k <= reflect.Uint64
 	if k != reflect.Interface && (d.IsNumber() && !isInt || !d.IsNumber() && !isString) {
-		return fmt.Errorf("discriminator %q = %v cannot be stored in the field of %s, of type %s",
-			d.Attribute, d.Equals, entityType.Name(), t)
+		return "", fmt.Errorf("discriminator %q = %v cannot be stored in the field of %s, of type %s",
+			d.Attribute, d.Equals, entityType.Name(), last.typ)
 	}
-	return nil
+	if isPointer {
+		if last.mapKey {
+			return "", fmt.Errorf("discriminator %q: %s holds it in a map of pointers, which the generated code does not set",
+				d.Attribute, entityType.Name())
+		}
+		return "ddbgenSet(&" + target + ", " + value + ")", nil
+	}
+	return target + " = " + value, nil
 }
 
-// attributeType returns the type of the value t stores in the attribute
-// name, the way the AWS SDK's attributevalue package names fields: by the
-// dynamodbav tag, else by the field name, with untagged embedded structs
-// flattened into their parent.
-func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
+// An attributeHop is one step from a Go value to an attribute stored in it:
+// a struct field, or the key of a map.
+type attributeHop struct {
+	name   string // the Go field name, or the map key
+	mapKey bool
+	typ    reflect.Type // the type of the field, or of the map's values
+}
+
+// lookupAttribute returns the steps from a value of type t to the attribute
+// name stored in it, the way the AWS SDK's attributevalue package names
+// fields: by the dynamodbav tag, else by the field name, with untagged
+// embedded structs flattened into their parent.
+func lookupAttribute(t reflect.Type, name string) ([]attributeHop, bool) {
 	switch t.Kind() {
 	case reflect.Map:
 		if t.Key().Kind() == reflect.String {
-			return t.Elem(), true
+			return []attributeHop{{name: name, mapKey: true, typ: t.Elem()}}, true
 		}
 		return nil, false
-	case reflect.Interface:
-		return t, true
 	case reflect.Struct:
 	default:
 		return nil, false
@@ -280,12 +349,12 @@ func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
 			continue
 		}
 		ft := f.Type
-		for ft.Kind() == reflect.Pointer {
+		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
 		if f.Anonymous && tag == "" && ft.Kind() == reflect.Struct {
-			if at, ok := attributeType(ft, name); ok {
-				return at, true
+			if rest, ok := lookupAttribute(ft, name); ok {
+				return append([]attributeHop{{name: f.Name, typ: f.Type}}, rest...), true
 			}
 			continue
 		}
@@ -297,7 +366,7 @@ func attributeType(t reflect.Type, name string) (reflect.Type, bool) {
 			fieldName = f.Name
 		}
 		if fieldName == name {
-			return f.Type, true
+			return []attributeHop{{name: f.Name, typ: f.Type}}, true
 		}
 	}
 	return nil, false
