@@ -98,11 +98,6 @@ type QueryDef[T any] struct {
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
 
-	// Attributes limits the attributes read; empty reads whole items. A
-	// query made with [QueryDef.Projection] reads the attributes of the
-	// struct projected onto instead.
-	Attributes []string
-
 	project projector
 	err     error
 }
@@ -214,7 +209,7 @@ func (qd QueryDef[T]) attributes() ([]string, error) {
 		return nil, qd.err
 	}
 	if qd.project == nil {
-		return qd.Attributes, nil
+		return nil, nil
 	}
 	attrs, err := qd.project(qd.TagKey)
 	if err != nil {
