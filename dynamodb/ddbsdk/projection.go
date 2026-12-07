@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/acksell/bezos/dynamodb/table"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // ErrNotAProjection is returned for a read projected onto a struct that is
@@ -106,8 +107,9 @@ type projectionAnswer struct {
 var projections sync.Map // projectionKey -> projectionAnswer
 
 // projectionAttributes returns the attributes P holds, after checking that
-// each of them is an attribute of E with the same type. When E is [map[string]types.AttributeValue],
-// there is nothing to check against. Do not change the slice it returns.
+// each of them is an attribute of E with the same type. When E is the raw item
+// type map[string]types.AttributeValue, there is nothing to check against.
+// Do not change the slice it returns.
 func projectionAttributes[E, P any](tagKey string) ([]string, error) {
 	key := projectionKey{reflect.TypeFor[E](), reflect.TypeFor[P](), tagKey}
 	if a, ok := projections.Load(key); ok {
