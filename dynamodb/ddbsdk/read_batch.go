@@ -2,11 +2,9 @@ package ddbsdk
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
@@ -41,9 +39,7 @@ const batchGetLimit = 100
 //	res, err := db.GetItemsBatch(ctx, lookups...)
 //	res2, err := db.GetItemsBatch(ctx, res.Unprocessed...)
 //
-// The items of res2 are in the order of res.Unprocessed. [Client.NewReadBatch]
-// does that loop, for any number of lookups, and keeps the items in the
-// order of all of them.
+// The items of res2 are in the order of res.Unprocessed.
 //
 // Each item is read on its own, not as of one moment: use
 // [Client.GetItemsTx] when the items must be consistent with each other.
@@ -152,134 +148,4 @@ func itemKey(tableName string, def table.PrimaryKeyDefinition, item Item) string
 		}
 	}
 	return b.String()
-}
-
-// ReadBatch reads any number of lookups with BatchGetItem, 100 at a time,
-// sending again what DynamoDB leaves unprocessed. Create one with
-// [Client.NewReadBatch], or with EventuallyConsistent().NewReadBatch for
-// eventually consistent reads.
-//
-//	user := UserIndex.Get("a")
-//	order := OrderIndex.Get("t1", "o1")
-//	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(5))
-//	batch.Add(user, order)
-//	res, err := batch.ExecAll(ctx)
-//	u, err := user.Decode(res.Items[0])  // *User, nil if it does not exist
-//	o, err := order.Decode(res.Items[1]) // *Order
-//
-// Its result holds one item per lookup, in the order they were added. Each
-// item is read on its own, not as of one moment: use [Client.GetItemsTx]
-// when the items must be consistent with each other.
-type ReadBatch struct {
-	awsddb     ddbiface.ReadWriteClient
-	opts       batchOpts
-	consistent bool
-
-	lookups []Lookup
-	pending []int // indices into lookups not read yet
-	result  GetItemsBatchResult
-	retries int
-	retried bool // the last request left lookups unprocessed
-}
-
-func newReadBatch(ddb ddbiface.ReadWriteClient, consistent bool, opts []BatchOption) *ReadBatch {
-	b := &ReadBatch{awsddb: ddb, consistent: consistent}
-	for _, opt := range opts {
-		opt(&b.opts)
-	}
-	if b.opts.backoff == nil {
-		b.opts.backoff = DefaultBackoff
-	}
-	return b
-}
-
-// NewReadBatch starts a batch of lookups, read with strong consistency.
-// See [ReadBatch].
-func (c *Client) NewReadBatch(opts ...BatchOption) *ReadBatch {
-	return newReadBatch(c.awsddb, true, opts)
-}
-
-// Add adds lookups to the batch.
-func (b *ReadBatch) Add(lookups ...Lookup) {
-	for _, l := range lookups {
-		b.pending = append(b.pending, len(b.lookups))
-		b.lookups = append(b.lookups, l)
-		b.result.Items = append(b.result.Items, nil)
-	}
-}
-
-// ExecChunk sends one request, for up to 100 lookups not read yet. The
-// result holds every lookup added so far, with in Unprocessed those left
-// for the next chunk. Most callers should use [ReadBatch.ExecAll] instead.
-func (b *ReadBatch) ExecChunk(ctx context.Context) (GetItemsBatchResult, error) {
-	if len(b.pending) == 0 {
-		return b.res(), nil
-	}
-	chunk := b.pending[:min(len(b.pending), batchGetLimit)]
-	lookups := make([]Lookup, len(chunk))
-	for j, i := range chunk {
-		lookups[j] = b.lookups[i]
-	}
-	items, missing, unprocessed, err := readBatch(ctx, b.awsddb, lookups, b.consistent)
-	if err != nil {
-		return b.res(), err
-	}
-	for j, item := range items {
-		b.result.Items[chunk[j]] = item
-	}
-	for _, j := range missing {
-		b.result.Missing = append(b.result.Missing, chunk[j])
-	}
-	next := make([]int, 0, len(unprocessed)+len(b.pending)-len(chunk))
-	for _, j := range unprocessed {
-		next = append(next, chunk[j])
-	}
-	b.retried = len(unprocessed) > 0
-	if b.retried {
-		b.retries++
-	}
-	b.pending = append(next, b.pending[len(chunk):]...)
-	return b.res(), nil
-}
-
-// res returns what the batch has read so far.
-func (b *ReadBatch) res() GetItemsBatchResult {
-	r := b.result
-	r.Unprocessed = nil
-	for _, i := range b.pending {
-		r.Unprocessed = append(r.Unprocessed, b.lookups[i])
-	}
-	return r
-}
-
-// ExecAll reads every lookup, a chunk at a time, and sends again the keys
-// DynamoDB sends back unprocessed, after a backoff (by default 50ms, 100ms,
-// 200ms, ...; see [WithCustomBackoff]). At least one of [WithMaxRetries] or
-// [WithTimeout] must be set.
-func (b *ReadBatch) ExecAll(ctx context.Context) (GetItemsBatchResult, error) {
-	if b.opts.maxRetries == 0 && b.opts.timeout == 0 {
-		return b.res(), errors.New("ExecAll requires WithMaxRetries or WithTimeout to be configured")
-	}
-	if b.opts.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, b.opts.timeout)
-		defer cancel()
-	}
-	for {
-		res, err := b.ExecChunk(ctx)
-		if err != nil || res.Done() {
-			return res, err
-		}
-		if !b.retried {
-			continue
-		}
-		if b.opts.maxRetries > 0 && b.retries >= b.opts.maxRetries {
-			return res, fmt.Errorf("max retries (%d) exceeded: %d lookups unread", b.opts.maxRetries, len(res.Unprocessed))
-		}
-		select {
-		case <-ctx.Done():
-			return res, ctx.Err()
-		case <-time.After(b.opts.backoff(b.retries)):
-		}
-	}
 }

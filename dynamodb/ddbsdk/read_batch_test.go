@@ -73,113 +73,14 @@ func putUsers(t *testing.T, db *Client, n int) []GetDef[testEntity] {
 	return lookups
 }
 
-func TestReadBatch_ReadsMoreThan100InChunks(t *testing.T) {
-	rec := &throttlingClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb}
-	db := NewClient(rec)
-	lookups := putUsers(t, db, 250)
-
-	batch := db.NewReadBatch(WithMaxRetries(1))
-	for _, l := range lookups {
-		batch.Add(l)
-	}
-	res, err := batch.ExecAll(context.Background())
-	if err != nil {
-		t.Fatalf("ExecAll: %v", err)
-	}
-	if fmt.Sprint(rec.sizes) != "[100 100 50]" {
-		t.Errorf("request sizes: got %v, want [100 100 50]", rec.sizes)
-	}
-	if !res.Done() || len(res.Items) != 250 || len(res.Missing) != 0 {
-		t.Errorf("got Unprocessed %d, items %d, missing %d; want 0, 250, 0", len(res.Unprocessed), len(res.Items), len(res.Missing))
-	}
-	for i, l := range lookups {
-		u, err := l.Decode(res.Items[i])
-		if err != nil || u == nil || u.Name != fmt.Sprintf("name %d", i) {
-			t.Fatalf("lookup %d: got %+v, %v", i, u, err)
-		}
-	}
-}
-
-func TestReadBatch_RetriesUnprocessedKeys(t *testing.T) {
-	rec := &throttlingClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb, throttle: 3, rounds: 2}
-	db := NewClient(rec)
-	lookups := putUsers(t, db, 5)
-
-	batch := db.NewReadBatch(WithMaxRetries(5), noBackoff)
-	for _, l := range lookups {
-		batch.Add(l)
-	}
-	res, err := batch.ExecAll(context.Background())
-	if err != nil {
-		t.Fatalf("ExecAll: %v", err)
-	}
-	if fmt.Sprint(rec.sizes) != "[5 3 3]" {
-		t.Errorf("got request sizes %v, want [5 3 3]", rec.sizes)
-	}
-	for i, l := range lookups {
-		if u, err := l.Decode(res.Items[i]); err != nil || u == nil || u.Name != fmt.Sprintf("name %d", i) {
-			t.Fatalf("lookup %d: got %+v, %v", i, u, err)
-		}
-	}
-}
-
-func TestReadBatch_ExecChunkLeavesUnprocessedKeys(t *testing.T) {
-	rec := &throttlingClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb, throttle: 2, rounds: 1}
-	db := NewClient(rec)
-	lookups := putUsers(t, db, 3)
-
-	batch := db.NewReadBatch()
-	for _, l := range lookups {
-		batch.Add(l)
-	}
-	res, err := batch.ExecChunk(context.Background())
-	if err != nil {
-		t.Fatalf("ExecChunk: %v", err)
-	}
-	if res.Done() || len(res.Unprocessed) != 2 || len(flat(res)) != 1 || len(res.Missing) != 0 {
-		t.Fatalf("got %d unprocessed, %d items, %d missing; want 2, 1, 0", len(res.Unprocessed), len(flat(res)), len(res.Missing))
-	}
-	res, err = batch.ExecChunk(context.Background())
-	if err != nil || !res.Done() || len(flat(res)) != 3 {
-		t.Fatalf("second chunk: got %d items, done %v, %v; want all 3", len(flat(res)), res.Done(), err)
-	}
-}
-
-func TestReadBatch_MaxRetriesExceeded(t *testing.T) {
-	rec := &throttlingClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb, throttle: 100, rounds: 100}
-	db := NewClient(rec)
-	lookups := putUsers(t, db, 2)
-
-	batch := db.NewReadBatch(WithMaxRetries(3), noBackoff)
-	batch.Add(lookups[0], lookups[1])
-	res, err := batch.ExecAll(context.Background())
-	if err == nil {
-		t.Fatal("expected an error after 3 retries")
-	}
-	if len(res.Unprocessed) != 2 || len(rec.sizes) != 3 {
-		t.Errorf("got %d unprocessed after %d requests, want 2 after 3", len(res.Unprocessed), len(rec.sizes))
-	}
-}
-
-func TestReadBatch_NeedsALimit(t *testing.T) {
-	db := NewMemoryClient(getterTestTable)
-	batch := db.NewReadBatch()
-	batch.Add(NewGet[testEntity](getterTestTable, getterTestKey("a", "b")))
-	if _, err := batch.ExecAll(context.Background()); err == nil {
-		t.Fatal("expected an error without WithMaxRetries or WithTimeout")
-	}
-}
-
-func TestReadBatch_Missing(t *testing.T) {
+func TestGetItemsBatch_Missing(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	lookups := putUsers(t, db, 1)
 	missing := NewGet[testEntity](getterTestTable, getterTestKey("user#404", "profile"))
 
-	batch := db.NewReadBatch(WithMaxRetries(1))
-	batch.Add(lookups[0], missing)
-	res, err := batch.ExecAll(context.Background())
+	res, err := db.GetItemsBatch(context.Background(), lookups[0], missing)
 	if err != nil {
-		t.Fatalf("ExecAll: %v", err)
+		t.Fatalf("GetItemsBatch: %v", err)
 	}
 	if !res.Done() || len(flat(res)) != 1 || fmt.Sprint(res.Missing) != "[1]" {
 		t.Fatalf("got %d items, missing %v, done %v; want 1, [1], done", len(flat(res)), res.Missing, res.Done())
@@ -194,7 +95,7 @@ var otherTable = table.TableDefinition{
 	KeyDefinitions: getterTestTable.KeyDefinitions,
 }
 
-func TestReadBatch_TellsTablesApart(t *testing.T) {
+func TestGetItemsBatch_TellsTablesApart(t *testing.T) {
 	db := NewMemoryClient(getterTestTable, otherTable)
 	ctx := context.Background()
 	key := table.PrimaryKey{Definition: getterTestTable.KeyDefinitions, Values: table.PrimaryKeyValues{PartitionKey: "user#1", SortKey: "profile"}}
@@ -209,11 +110,9 @@ func TestReadBatch_TellsTablesApart(t *testing.T) {
 
 	a := NewGet[testEntity](getterTestTable, key)
 	b := NewGet[testEntity](otherTable, key)
-	batch := db.NewReadBatch(WithMaxRetries(1))
-	batch.Add(a, b)
-	res, err := batch.ExecAll(ctx)
+	res, err := db.GetItemsBatch(ctx, a, b)
 	if err != nil {
-		t.Fatalf("ExecAll: %v", err)
+		t.Fatalf("GetItemsBatch: %v", err)
 	}
 	if got, err := a.Decode(res.Items[0]); err != nil || got == nil || got.Name != "in getter table" {
 		t.Errorf("a: got %+v, %v", got, err)
