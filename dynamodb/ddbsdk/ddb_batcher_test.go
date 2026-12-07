@@ -285,7 +285,7 @@ func TestBatcher_GetItemsBatch(t *testing.T) {
 		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.GetItemsBatch, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestBatcher_GetItemsBatch_SomeNotFound(t *testing.T) {
 		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")}, // doesn't exist
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.GetItemsBatch, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -374,7 +374,7 @@ func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.GetItemsBatch, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}

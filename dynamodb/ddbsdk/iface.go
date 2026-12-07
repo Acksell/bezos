@@ -38,22 +38,25 @@ type Writer interface {
 type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
 	GetItem(context.Context, Lookup) (Item, error)
-	// GetItemsTx retrieves several items in one transaction, so they are
-	// read as of one moment (serializable isolation). A transaction is
-	// always strongly consistent.
+	// GetItemsTx retrieves several items in one transaction. The items are
+	// a point-in-time snapshot (serializable isolation). At most 100
+	// lookups (DynamoDB limit), each with its own projection.
 	//
-	// Maximum 100 items per transaction (DynamoDB limit).
-	// Each item can have its own projection since items may have different schemas.
-	GetItemsTx(context.Context, ...Lookup) ([]Item, error)
-	// GetItemsBatch retrieves several items using BatchGetItem.
+	// It returns the items that exist, in the order of their lookups. An
+	// item that does not exist is left out, so use [GetDef.Find] to get
+	// the item of a lookup.
+	GetItemsTx(context.Context, ...Lookup) ([]TableItem, error)
+	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
-	// The batch as a whole is not isolated: each item is read on its own.
-	// If a transaction is writing some of the items at the same time, the
-	// result can hold the new state of some and the old state of others.
-	// Use GetItemsTx when the items must be consistent with each other.
+	// The batch as a whole is not a point-in-time snapshot: if a
+	// transaction writes to two of the items while the batch runs, the
+	// result can hold one item from before that write and the other from
+	// after it. Use GetItemsTx to read the items in isolation from other
+	// transactions.
 	//
-	// Maximum 100 items per batch (DynamoDB limit).
-	GetItemsBatch(context.Context, ...Lookup) ([]Item, error)
+	// It sends one request and does not retry. The lookups that DynamoDB
+	// skipped come back in the result's Unprocessed. Send them again.
+	GetItemsBatch(context.Context, ...Lookup) (GetItemsBatchResult, error)
 
 	// EventuallyConsistent returns the reads with eventual consistency;
 	// see [Client.EventuallyConsistent].

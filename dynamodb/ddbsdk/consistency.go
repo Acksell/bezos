@@ -63,8 +63,8 @@ func (r EventuallyConsistentReader) GetItem(ctx context.Context, l Lookup) (Item
 }
 
 // GetItemsBatch is [Client.GetItemsBatch] with eventually consistent reads.
-func (r EventuallyConsistentReader) GetItemsBatch(ctx context.Context, lookups ...Lookup) ([]Item, error) {
-	return r.c.getItemsBatch(ctx, lookups, false)
+func (r EventuallyConsistentReader) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {
+	return getItemsBatch(ctx, r.c.awsddb, lookups, false)
 }
 
 // NewQuery is [Client.NewQuery] with eventually consistent reads. It takes

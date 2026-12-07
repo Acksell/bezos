@@ -221,11 +221,11 @@ func TestGetter_Consistency(t *testing.T) {
 			return e != nil, err
 		}, false},
 		{"GetItemsBatch is strongly consistent", func(db *Client) (bool, error) {
-			items, err := db.GetItemsBatch(ctx, req)
+			items, err := readAll(ctx, db.GetItemsBatch, req)
 			return len(items) == 1, err
 		}, true},
 		{"EventuallyConsistent().GetItemsBatch", func(db *Client) (bool, error) {
-			items, err := db.EventuallyConsistent().GetItemsBatch(ctx, def)
+			items, err := readAll(ctx, db.EventuallyConsistent().GetItemsBatch, def)
 			return len(items) == 1, err
 		}, false},
 		{"NewQuery is strongly consistent", func(db *Client) (bool, error) {
@@ -284,11 +284,17 @@ func TestGetter_LookupsOfDifferentTypesInOneCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
-	if len(items) != 3 || items[0] == nil || items[1] == nil || items[2] != nil {
-		t.Fatalf("got %v, want user#1, user#2 and nil for the missing user#3", items)
+	if len(items) != 2 {
+		t.Fatalf("got %d items, want user#1 and user#2", len(items))
+	}
+	if u, err := typed.Find(items); err != nil || u == nil || u.Name != "Alice" {
+		t.Errorf("typed: got %+v, %v; want Alice", u, err)
+	}
+	if item, err := other.Find(items); err != nil || item == nil {
+		t.Errorf("other: got %v, %v; want user#2", item, err)
 	}
 
-	batch, err := db.GetItemsBatch(ctx, typed, other, raw)
+	batch, err := readAll(ctx, db.GetItemsBatch, typed, other, raw)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -323,7 +329,7 @@ func TestGetter_GetItemsBatch_AllFound(t *testing.T) {
 		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.GetItemsBatch, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -374,7 +380,7 @@ func TestGetter_GetItemsBatch_PartiallyFound(t *testing.T) {
 		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.GetItemsBatch, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -389,7 +395,7 @@ func TestGetter_GetItemsBatch_Empty(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
 
-	results, err := db.GetItemsBatch(ctx)
+	results, err := readAll(ctx, db.GetItemsBatch)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -425,7 +431,7 @@ func TestGetter_GetItemsTx_AllFound(t *testing.T) {
 		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests...)
+	results, err := txItems(ctx, db, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -435,7 +441,7 @@ func TestGetter_GetItemsTx_AllFound(t *testing.T) {
 	}
 }
 
-func TestGetter_GetItemsTx_MissingItemIsNil(t *testing.T) {
+func TestGetter_GetItemsTx_MissingItem(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
 
@@ -445,21 +451,56 @@ func TestGetter_GetItemsTx_MissingItemIsNil(t *testing.T) {
 		t.Fatalf("PutItem failed: %v", err)
 	}
 
-	results, err := db.GetItemsTx(ctx, []Lookup{
-		GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#404", "profile")},
-		GetItemRequest{Table: getterTestTable, Key: pk},
-	}...)
+	missing := NewGet[testEntity](getterTestTable, getterTestKey("user#404", "profile"))
+	found := NewGet[testEntity](getterTestTable, pk)
+	items, err := db.GetItemsTx(ctx, missing, found)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
-	if len(results) != 2 {
-		t.Fatalf("expected one entry per request, got %d", len(results))
+	if len(items) != 1 || items[0].Table != getterTestTable.Name {
+		t.Fatalf("got %+v, want only the item found, of %s", items, getterTestTable.Name)
 	}
-	if results[0] != nil {
-		t.Errorf("expected nil for the missing item, got %v", results[0])
+	if e, err := missing.Find(items); err != nil || e != nil {
+		t.Errorf("missing: got %v, %v; want nil", e, err)
 	}
-	if results[1] == nil {
-		t.Errorf("expected the existing item in second place")
+	if e, err := found.Find(items); err != nil || e == nil || e.Name != "Alice" {
+		t.Errorf("found: got %v, %v; want Alice", e, err)
+	}
+}
+
+func TestGetter_GetItemsTx_TellsTablesApart(t *testing.T) {
+	db := NewMemoryClient(getterTestTable, otherTable)
+	ctx := context.Background()
+	key := getterTestKey("user#1", "profile")
+	onlyHere := getterTestKey("user#2", "profile")
+	for _, put := range []*Put{
+		NewUnsafePut(getterTestTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "in getter table"}),
+		NewUnsafePut(otherTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "in other table"}),
+		NewUnsafePut(getterTestTable, onlyHere, &testEntity{PK: "user#2", SK: "profile", Name: "only in getter table"}),
+	} {
+		if err := db.PutItem(ctx, put); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := NewGet[testEntity](getterTestTable, key)
+	b := NewGet[testEntity](otherTable, key)
+	c := NewGet[testEntity](getterTestTable, onlyHere)
+	d := NewGet[testEntity](otherTable, onlyHere)
+	items, err := db.GetItemsTx(ctx, b, d, a, c)
+	if err != nil {
+		t.Fatalf("GetItemsTx failed: %v", err)
+	}
+	if got, err := a.Find(items); err != nil || got == nil || got.Name != "in getter table" {
+		t.Errorf("a: got %+v, %v", got, err)
+	}
+	if got, err := b.Find(items); err != nil || got == nil || got.Name != "in other table" {
+		t.Errorf("b: got %+v, %v", got, err)
+	}
+	if got, err := c.Find(items); err != nil || got == nil || got.Name != "only in getter table" {
+		t.Errorf("c: got %+v, %v", got, err)
+	}
+	if got, err := d.Find(items); err != nil || got != nil {
+		t.Errorf("d: got %+v, %v; want nil", got, err)
 	}
 }
 
@@ -467,7 +508,7 @@ func TestGetter_GetItemsTx_Empty(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
 
-	results, err := db.GetItemsTx(ctx)
+	results, err := txItems(ctx, db)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -490,7 +531,7 @@ func TestGetter_GetItemsTx_ExceedsLimit(t *testing.T) {
 		}
 	}
 
-	_, err := db.GetItemsTx(ctx, requests...)
+	_, err := txItems(ctx, db, requests...)
 	if err == nil {
 		t.Fatal("expected error when exceeding 100 items limit")
 	}
@@ -528,7 +569,7 @@ func TestGetter_GetItemsBatch_WithDifferentProjections(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.GetItemsBatch, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
@@ -572,7 +613,7 @@ func TestGetter_GetItemsTx_WithDifferentProjections(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsTx(ctx, requests...)
+	results, err := txItems(ctx, db, requests...)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
@@ -599,13 +640,33 @@ func TestGetter_NilLookup(t *testing.T) {
 	if _, err := db.EventuallyConsistent().GetItem(ctx, nil); err == nil {
 		t.Error("EventuallyConsistent().GetItem: expected an error for a nil lookup")
 	}
-	if _, err := db.GetItemsTx(ctx, nil); err == nil {
+	if _, err := txItems(ctx, db, nil); err == nil {
 		t.Error("GetItemsTx: expected an error for a nil lookup")
 	}
-	if _, err := db.GetItemsBatch(ctx, nil); err == nil {
+	if _, err := readAll(ctx, db.GetItemsBatch, nil); err == nil {
 		t.Error("GetItemsBatch: expected an error for a nil lookup")
 	}
-	if _, err := db.EventuallyConsistent().GetItemsBatch(ctx, nil); err == nil {
-		t.Error("EventuallyConsistent().GetItemsBatch: expected an error for a nil lookup")
+	if _, err := readAll(ctx, db.EventuallyConsistent().GetItemsBatch, nil); err == nil {
+		t.Error("EventuallyConsistent GetItemsBatch: expected an error for a nil lookup")
 	}
+}
+
+// readAll reads the lookups with get, one of the GetItemsBatch methods, and
+// returns the items found.
+func readAll(ctx context.Context, get func(context.Context, ...Lookup) (GetItemsBatchResult, error), lookups ...Lookup) ([]Item, error) {
+	res, err := get(ctx, lookups...)
+	return rawItems(res.Items), err
+}
+
+func txItems(ctx context.Context, db *Client, lookups ...Lookup) ([]Item, error) {
+	items, err := db.GetItemsTx(ctx, lookups...)
+	return rawItems(items), err
+}
+
+func rawItems(items []TableItem) []Item {
+	var raw []Item
+	for _, it := range items {
+		raw = append(raw, it.Item)
+	}
+	return raw
 }

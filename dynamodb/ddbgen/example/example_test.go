@@ -153,15 +153,17 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	items, err := db.GetItemsBatch(ctx,
-		UserIndex.Get("Ninja123"),
-		OrderIndex.Get("t2", "2026-01-03"),
-	)
+	user := UserIndex.Get("Ninja123")
+	order := OrderIndex.Get("t2", "2026-01-03")
+	res, err := db.GetItemsBatch(ctx, user, order)
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("got %d items, want 2", len(items))
+	if u, err := user.Find(res.Items); err != nil || u == nil {
+		t.Fatalf("user: got %+v, %v", u, err)
+	}
+	if o, err := order.Find(res.Items); err != nil || o == nil {
+		t.Fatalf("order: got %+v, %v", o, err)
 	}
 }
 
@@ -178,9 +180,8 @@ func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
 	if err != nil || len(res.Items) != 3 {
 		t.Fatalf("got %d orders, %v, want 3", len(res.Items), err)
 	}
-	items, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
-	if err != nil || len(items) != 2 {
-		t.Fatalf("got %d items, %v, want 2", len(items), err)
+	if res, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123")); err != nil || len(res.Items) != 2 || !res.Done() {
+		t.Fatalf("got %+v, %v, want both items", res, err)
 	}
 }
 
@@ -421,7 +422,7 @@ func TestProjectedQuery(t *testing.T) {
 	}
 }
 
-func TestFromPicksEachItemOfABatch(t *testing.T) {
+func TestFindEachItemOfABatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
@@ -430,32 +431,78 @@ func TestFromPicksEachItemOfABatch(t *testing.T) {
 	user := UserIndex.Get("Ninja123")
 	missing := UserIndex.Get("Nobody")
 
-	for name, read := range map[string]func(...ddbsdk.Lookup) ([]ddbsdk.Item, error){
-		"batch":       func(l ...ddbsdk.Lookup) ([]ddbsdk.Item, error) { return db.GetItemsBatch(ctx, l...) },
-		"transaction": func(l ...ddbsdk.Lookup) ([]ddbsdk.Item, error) { return db.GetItemsTx(ctx, l...) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			items, err := read(amount, whole, user, missing)
-			if err != nil {
-				t.Fatalf("read failed: %v", err)
-			}
-			a, err := amount.From(items)
-			if err != nil || a == nil || a.Amount != 10 {
-				t.Fatalf("amount: got %+v, %v", a, err)
-			}
-			o, err := whole.From(items)
-			if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
-				t.Fatalf("whole order: got %+v, %v", o, err)
-			}
-			u, err := user.From(items)
-			if err != nil || u == nil || u.Name != "Ninja" {
-				t.Fatalf("user: got %+v, %v", u, err)
-			}
-			m, err := missing.From(items)
-			if err != nil || m != nil {
-				t.Fatalf("missing user: got %+v, %v, want nil", m, err)
-			}
-		})
+	res, err := db.GetItemsBatch(ctx, amount, whole, user, missing)
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	a, err := amount.Find(res.Items)
+	if err != nil || a == nil || a.Amount != 10 {
+		t.Fatalf("amount: got %+v, %v", a, err)
+	}
+	o, err := whole.Find(res.Items)
+	if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
+		t.Fatalf("whole order: got %+v, %v", o, err)
+	}
+	u, err := user.Find(res.Items)
+	if err != nil || u == nil || u.Name != "Ninja" {
+		t.Fatalf("user: got %+v, %v", u, err)
+	}
+	m, err := missing.Find(res.Items)
+	if err != nil || m != nil {
+		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
+	}
+}
+
+func TestDecodeManyOfOneEntityFromABatch(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	days := []string{"2026-01-01", "2026-01-02", "2099-01-01"}
+	lookups := make([]ddbsdk.Lookup, len(days))
+	for i, day := range days {
+		lookups[i] = OrderIndex.Get("t1", day)
+	}
+
+	res, err := db.GetItemsBatch(ctx, lookups...)
+	if err != nil || !res.Done() {
+		t.Fatalf("read failed: %v, done %v", err, res.Done())
+	}
+	orders, err := OrderIndex.DecodeMany(res.Items)
+	if err != nil || len(orders) != 2 {
+		t.Fatalf("got %+v, %v, want the two orders that exist", orders, err)
+	}
+	total := 0
+	for _, o := range orders {
+		total += o.Amount
+	}
+	if total != 30 {
+		t.Fatalf("got a total of %d, want 30", total)
+	}
+}
+
+func TestFindEachItemOfATransaction(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	amount := OrderIndex.Get("t1", "2026-01-01").Projection[OrderAmount]()
+	user := UserIndex.Get("Ninja123")
+	missing := UserIndex.Get("Nobody")
+
+	items, err := db.GetItemsTx(ctx, amount, user, missing)
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	a, err := amount.Find(items)
+	if err != nil || a == nil || a.Amount != 10 {
+		t.Fatalf("amount: got %+v, %v", a, err)
+	}
+	u, err := user.Find(items)
+	if err != nil || u == nil || u.Name != "Ninja" {
+		t.Fatalf("user: got %+v, %v", u, err)
+	}
+	m, err := missing.Find(items)
+	if err != nil || m != nil {
+		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}
 }
 
@@ -533,5 +580,32 @@ func TestEntityWithABinaryConstantSortKey(t *testing.T) {
 	}
 	if len(res.Items) != 1 || res.Items[0].ID != "r1" {
 		t.Fatalf("got %+v, want the one entity", res.Items)
+	}
+}
+
+func TestIndexDecodesWithItsTagKey(t *testing.T) {
+	db := ddbtest.NewMemoryClient(BookmarkTable)
+	ctx := context.Background()
+	for _, b := range []*Bookmark{
+		{UserID: "u1", URL: "a.com", Title: "A"},
+		{UserID: "u1", URL: "b.com", Title: "B"},
+	} {
+		if err := db.PutItem(ctx, BookmarkIndex.UnsafePut(b)); err != nil {
+			t.Fatalf("put failed: %v", err)
+		}
+	}
+
+	// Bookmark has json tags only, which the index knows of.
+	items, err := db.GetItemsTx(ctx, BookmarkIndex.Get("u1", "a.com"), BookmarkIndex.Get("u1", "b.com"))
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	many, err := BookmarkIndex.DecodeMany(items)
+	if err != nil || len(many) != 2 || many[0].Title != "A" || many[1].Title != "B" {
+		t.Fatalf("DecodeMany: got %+v, %v, want the bookmarks A and B", many, err)
+	}
+	one, err := BookmarkIndex.Decode(items[1].Item)
+	if err != nil || one != (Bookmark{UserID: "u1", URL: "b.com", Title: "B"}) {
+		t.Fatalf("Decode: got %+v, %v, want the bookmark B", one, err)
 	}
 }
