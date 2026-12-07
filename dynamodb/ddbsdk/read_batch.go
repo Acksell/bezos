@@ -169,9 +169,8 @@ func comparableKeyValueOf(av types.AttributeValue) (comparableKeyValue, error) {
 	case *types.AttributeValueMemberB:
 		return comparableKeyValue{s: string(v.Value)}, nil
 	case *types.AttributeValueMemberN:
-		// Performance tradeoff: math/big alone would be enough and would
-		// need no int64 field. But most number keys are plain integers, and
-		// ParseInt reads those many times faster and without allocating.
+		// Fast path for plain integers: ParseInt is many times faster than
+		// math/big and does not allocate.
 		if i, err := strconv.ParseInt(v.Value, 10, 64); err == nil {
 			return comparableKeyValue{i: i}, nil
 		}
