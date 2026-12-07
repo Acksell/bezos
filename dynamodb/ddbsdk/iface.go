@@ -38,9 +38,9 @@ type Writer interface {
 type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
 	GetItem(context.Context, Lookup) (map[string]types.AttributeValue, error)
-	// GetItemsTx retrieves several items in one transaction. All of them
-	// are read at the same point in time. At most 100 lookups (DynamoDB
-	// limit), each with its own projection.
+	// GetItemsTx retrieves several items in one transaction, with strongly
+	// consistent reads. At most 100 lookups (DynamoDB limit), each with
+	// its own projection.
 	//
 	// It returns the items that exist, in the order of their lookups. An
 	// item that does not exist is left out, so use [GetDef.Find] to get
