@@ -52,7 +52,8 @@ type Reader interface {
 	GetItemsTx(context.Context, ...Lookup) ([]TableItem, error)
 	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
-	// The batch as a whole is not isolated: each item is read on its own.
+	// The batch as a whole has read-committed isolation. Each item is read
+	// on its own.
 	// If a transaction is writing some of the items at the same time, the
 	// result can hold the new state of some and the old state of others.
 	// Use GetItemsTx when the items must be consistent with each other.
