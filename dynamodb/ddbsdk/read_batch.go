@@ -56,10 +56,10 @@ const batchGetLimit = 100
 // When the lookups are of different entities, use [GetDef.Find] to get
 // the item of each lookup.
 //
-// The items are not all read at the same point in time. If something
-// writes to two of them while the batch runs, the result can hold the new
-// version of one and the old version of the other. Use [Client.GetItemsTx]
-// when the items must be consistent with each other.
+// Each item is read with strong consistency, but the batch is not a
+// transaction. If a transaction writes to two of the items while the batch
+// runs, the result can hold one item from before that write and the other
+// from after it. Use [Client.GetItemsTx] when the items must fit together.
 //
 // DynamoDB rejects a batch that looks up the same item twice.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {
