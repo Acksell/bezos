@@ -38,17 +38,13 @@ type Writer interface {
 type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
 	GetItem(context.Context, Lookup) (Item, error)
-	// GetItemsTx retrieves several items in one transaction, so they are
-	// all read at the same point in time (serializable isolation). A
-	// transaction is always strongly consistent.
-	//
-	// Maximum 100 items per transaction (DynamoDB limit).
-	// Each item can have its own projection since items may have different schemas.
+	// GetItemsTx retrieves several items in one transaction. All of them
+	// are read at the same point in time. At most 100 lookups (DynamoDB
+	// limit), each with its own projection.
 	//
 	// It returns the items that exist, in the order of their lookups. An
-	// item that does not exist is left out, so the second item of the
-	// result is not always the item of the second lookup. Use
-	// [GetDef.Find] to get the item of a lookup.
+	// item that does not exist is left out, so use [GetDef.Find] to get
+	// the item of a lookup.
 	GetItemsTx(context.Context, ...Lookup) ([]TableItem, error)
 	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
