@@ -39,16 +39,16 @@ func applyCodecOptions(opts []CodecOption) codecOpts {
 	return o
 }
 
-// Decode turns a raw item into a T, an entity or a projection of one. Use
-// it for items that come without a lookup to decode them, such as those of
-// a raw query:
+// Decode turns a raw item into a T, where T is an entity or a projection of
+// one. Use it when you have an item but no lookup for it, such as an item
+// of a raw query:
 //
 //	user, err := ddbsdk.Decode[User](item)
 //	name, err := ddbsdk.Decode[UserName](item)
 //
-// Nothing checks that the item is a T: it decodes whatever attributes the
-// item and T have in common. For the items of a batch or a transaction, use
-// [GetDef.Find], which finds the item of each lookup by its table and key.
+// Decode does not check that the item is a T. It fills in the attributes
+// that the item and T have in common. To get the item of a lookup from a
+// batch or a transaction, use [GetDef.Find].
 func Decode[T any](item Item, opts ...CodecOption) (T, error) {
 	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
 }

@@ -39,15 +39,16 @@ type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
 	GetItem(context.Context, Lookup) (Item, error)
 	// GetItemsTx retrieves several items in one transaction, so they are
-	// read as of one moment (serializable isolation). A transaction is
-	// always strongly consistent.
+	// all read at the same point in time (serializable isolation). A
+	// transaction is always strongly consistent.
 	//
 	// Maximum 100 items per transaction (DynamoDB limit).
 	// Each item can have its own projection since items may have different schemas.
 	//
-	// It returns the items found, in the order of their lookups. An item
-	// that does not exist has no entry, so a position in the result is not
-	// the position of a lookup: use [GetDef.Find] to get the item of one.
+	// It returns the items that exist, in the order of their lookups. An
+	// item that does not exist is left out, so the second item of the
+	// result is not always the item of the second lookup. Use
+	// [GetDef.Find] to get the item of a lookup.
 	GetItemsTx(context.Context, ...Lookup) ([]TableItem, error)
 	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
@@ -56,8 +57,8 @@ type Reader interface {
 	// result can hold the new state of some and the old state of others.
 	// Use GetItemsTx when the items must be consistent with each other.
 	//
-	// It sends one request and does not retry: the lookups DynamoDB leaves
-	// unprocessed come back in the result's Unprocessed, to be sent again.
+	// It sends one request and does not retry. The lookups that DynamoDB
+	// skipped come back in the result's Unprocessed. Send them again.
 	GetItemsBatch(context.Context, ...Lookup) (GetItemsBatchResult, error)
 
 	// EventuallyConsistent returns the reads with eventual consistency;

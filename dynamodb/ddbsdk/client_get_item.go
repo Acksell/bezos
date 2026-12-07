@@ -68,9 +68,10 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 //
 // Every attribute of P must be an attribute of T with the same type;
 // otherwise the read fails with [ErrNotAProjection]. Use
-// [MustBeProjectionOf] to check that at start-up. The key attributes are
-// always read too, so that [GetDef.Find] can find the item among those a
-// batch or a transaction read.
+// [MustBeProjectionOf] to check that at start-up.
+//
+// The key attributes are always read too, even if P does not have them.
+// [GetDef.Find] needs them to recognize the item.
 func (d GetDef[T]) Projection[P any]() GetDef[P] {
 	return GetDef[P]{
 		Table:   d.Table,
@@ -142,8 +143,8 @@ type TableItem struct {
 	Item  Item
 }
 
-// Find returns the item of this lookup among items, decoded into T. It
-// returns nil if the item is not among them:
+// Find searches items for the item that this lookup asked for, and returns
+// it decoded into T. It returns nil if the item is not there:
 //
 //	user := UserIndex.Get("a")
 //	order := OrderIndex.Get("t1", "o1")
@@ -151,8 +152,7 @@ type TableItem struct {
 //	u, err := user.Find(res.Items)  // *User
 //	o, err := order.Find(res.Items) // *Order
 //
-// An item is the item of a lookup when it was read from the table of the
-// lookup and has its key.
+// Find recognizes the item by its table and its key.
 func (d GetDef[T]) Find(items []TableItem) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
@@ -240,10 +240,13 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 	return res.Item, nil
 }
 
-// GetItemsTx reads several items in one transaction, as of one moment:
-// either all reads succeed or all fail. At most 100 lookups (DynamoDB
-// limit), each with its own projection. It returns the items found, in the
-// order of their lookups:
+// GetItemsTx reads several items in one transaction. All of them are read
+// at the same point in time, and either all reads succeed or all fail. At
+// most 100 lookups (DynamoDB limit), each with its own projection.
+//
+// It returns the items that exist, in the order of their lookups. An item
+// that does not exist is left out, so use [GetDef.Find] to get the item of
+// a lookup:
 //
 //	items, err := db.GetItemsTx(ctx, user, order)
 //	u, err := user.Find(items) // *User, nil if it does not exist

@@ -13,13 +13,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// GetItemsBatchResult holds what a batch read.
+// GetItemsBatchResult is the result of [Client.GetItemsBatch].
 type GetItemsBatchResult struct {
 	// Items holds the items found, in no particular order. Use
 	// [DecodeMany] when they are all of one entity, and [GetDef.Find] to
 	// get the item of a lookup.
 	Items []TableItem
-	// Unprocessed holds the lookups DynamoDB did not read, to send again.
+	// Unprocessed holds the lookups DynamoDB skipped. Send them again.
 	Unprocessed []Lookup
 }
 
@@ -33,8 +33,9 @@ const batchGetLimit = 100
 // GetItemsBatch reads several items in one BatchGetItem request, with
 // strongly consistent reads. At most 100 lookups (DynamoDB limit).
 //
-// The lookups DynamoDB did not read come back in Unprocessed; send them
-// again, preferably after a backoff, and collect the items read:
+// DynamoDB can skip some of the lookups, for example when the table is
+// throttled. The skipped lookups come back in Unprocessed. Send them again
+// after a short wait, and collect the items of every round:
 //
 //	lookups := make([]ddbsdk.Lookup, len(ids))
 //	for i, id := range ids {
@@ -49,15 +50,19 @@ const batchGetLimit = 100
 //	}
 //	users, err := ddbsdk.DecodeMany[User](items) // the users that exist
 //
-// When the lookups are of different entities, get the item of each with
-// [GetDef.Find] instead.
+// When the lookups are of different entities, use [GetDef.Find] to get
+// the item of each lookup.
 //
-// Each item is read on its own, not as of one moment: use
-// [Client.GetItemsTx] when the items must be consistent with each other.
-// An item looked up twice is rejected by DynamoDB.
+// The items are not all read at the same point in time. If something
+// writes to two of them while the batch runs, the result can hold the new
+// version of one and the old version of the other. Use [Client.GetItemsTx]
+// when the items must be consistent with each other.
 //
-// BatchGetItem takes one projection for each table, so lookups of one table
-// with different projections all read the attributes any of them asks for.
+// DynamoDB rejects a batch that looks up the same item twice.
+//
+// A batch reads the same attributes for every item of a table. If two
+// lookups of one table have different projections, both items come back
+// with the attributes of both projections.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {
 	return getItemsBatch(ctx, c.awsddb, lookups, true)
 }
