@@ -170,8 +170,8 @@ func comparableKeyValueOf(av types.AttributeValue) (comparableKeyValue, error) {
 		return comparableKeyValue{s: string(v.Value)}, nil
 	case *types.AttributeValueMemberN:
 		// Fast path for plain integers: ParseInt is about 17x faster than
-		// math/big, which saves about 4 ms when finding 100 lookups among
-		// 100 items.
+		// math/big, which saves about 2 ms when finding each of 100 lookups
+		// among 100 items.
 		if i, err := strconv.ParseInt(v.Value, 10, 64); err == nil {
 			return comparableKeyValue{i: i}, nil
 		}
