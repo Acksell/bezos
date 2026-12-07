@@ -53,10 +53,9 @@ type Reader interface {
 	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
 	// The batch as a whole has read-committed isolation. Each item is read
-	// on its own.
-	// If a transaction is writing some of the items at the same time, the
-	// result can hold the new state of some and the old state of others.
-	// Use GetItemsTx when the items must be consistent with each other.
+	// on its own. If a transaction is writing some of the items at the same
+	// time, the result can hold the new state of some and the old state of
+	// others. Use GetItemsTx for serializable isolation.
 	//
 	// It sends one request and does not retry. The lookups that DynamoDB
 	// skipped come back in the result's Unprocessed. Send them again.
