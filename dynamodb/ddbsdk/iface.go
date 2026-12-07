@@ -44,16 +44,14 @@ type Reader interface {
 	//
 	// Maximum 100 items per transaction (DynamoDB limit).
 	// Each item can have its own projection since items may have different schemas.
-	GetItemsTx(context.Context, ...Lookup) ([]Item, error)
-	// GetItemsBatch retrieves several items using BatchGetItem.
+	GetItemsTx(context.Context, ...Lookup) (ReadResult, error)
+	// NewReadBatch starts a batch of lookups, read with BatchGetItem.
 	//
 	// The batch as a whole is not isolated: each item is read on its own.
 	// If a transaction is writing some of the items at the same time, the
 	// result can hold the new state of some and the old state of others.
 	// Use GetItemsTx when the items must be consistent with each other.
-	//
-	// Maximum 100 items per batch (DynamoDB limit).
-	GetItemsBatch(context.Context, ...Lookup) ([]Item, error)
+	NewReadBatch(...BatchOption) *ReadBatch
 
 	// EventuallyConsistent returns the reads with eventual consistency;
 	// see [Client.EventuallyConsistent].

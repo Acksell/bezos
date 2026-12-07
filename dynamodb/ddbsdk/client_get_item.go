@@ -16,7 +16,7 @@ import (
 // [GetDef] of any type, or a raw [GetItemRequest]. The raw reads take it, so
 // lookups of different entities go in one call:
 //
-//	items, err := db.GetItemsBatch(ctx, UserIndex.Get("Ninja123"), OrderIndex.Get("t1", "o1"))
+//	res, err := db.GetItemsTx(ctx, UserIndex.Get("Ninja123"), OrderIndex.Get("t1", "o1"))
 //
 // Request fails for a lookup that cannot be made, such as one projected
 // onto a struct that is not a projection of its entity.
@@ -119,40 +119,34 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
 }
 
-// From finds the item of this lookup among the results of
-// [Client.GetItemsBatch] or [Client.GetItemsTx], by its key, and decodes it
-// into T. It returns nil if the item is not among them. The lookups can be
-// of different entities:
+// From finds the item of this lookup in the result of a [ReadBatch] or of
+// [Client.GetItemsTx], and decodes it into T. It returns nil if the item
+// does not exist. The lookups can be of different entities:
 //
 //	user := UserIndex.Get("a")
 //	order := OrderIndex.Get("t1", "o1")
-//	items, err := db.GetItemsTx(ctx, user, order)
-//	u, err := user.From(items)  // *User
-//	o, err := order.From(items) // *Order
+//	res, err := db.GetItemsTx(ctx, user, order)
+//	u, err := user.From(res)  // *User
+//	o, err := order.From(res) // *Order
 //
 // and of projections, decoded into the projection:
 //
 //	name := UserIndex.Get("a").Projection[UserName]()
-//	items, err := db.GetItemsBatch(ctx, name, order)
-//	n, err := name.From(items) // *UserName
-//
-// It matches by key alone, so it cannot tell apart items of two tables
-// that have the same key attributes and values; read those in separate
-// calls.
-func (d GetDef[T]) From(items []Item) (*T, error) {
-	attrs, err := d.attributes()
+//	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(5))
+//	batch.Add(name, order)
+//	res, err := batch.ExecAll(ctx)
+//	n, err := name.From(res) // *UserName
+func (d GetDef[T]) From(res ReadResult) (*T, error) {
+	req, err := d.Request()
 	if err != nil {
 		return nil, err
 	}
-	// TODO(ai-review): items of two tables with the same key match alike;
-	// results that keep the table of each item (the agreed read batch,
-	// keyed by ItemKey) would fix that.
-	key := d.Key.DDB()
-	for _, item := range items {
-		if item == nil || !hasKey(item, key) {
+	key := req.Key.DDB()
+	for _, item := range res.Items[req.Table.Name] {
+		if !hasKey(item, key) {
 			continue
 		}
-		v, err := decodeItem[T](trimItem(item, attrs, d.Table), d.TagKey)
+		v, err := decodeItem[T](trimItem(item, req.Projection, d.Table), d.TagKey)
 		if err != nil {
 			return nil, err
 		}
@@ -241,105 +235,62 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 }
 
 // GetItemsTx reads several items in one transaction, as of one moment:
-// either all reads succeed or all fail. The
-// result has one entry per lookup, in the same order; the entry of an item
-// that does not exist is nil.
-// Maximum 100 items per transaction (DynamoDB limit).
-// Each item can have its own projection since items may have different schemas.
+// either all reads succeed or all fail. Use [GetDef.From] to get the item
+// of each lookup from the result. At most 100 lookups (DynamoDB limit),
+// each with its own projection.
 //
 // A transaction is always strongly consistent, so it has no eventual
 // variant.
-func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, error) {
+func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) (ReadResult, error) {
+	res := ReadResult{Items: map[string][]Item{}}
 	if len(lookups) == 0 {
-		return nil, nil
+		return res, nil
 	}
 
 	if len(lookups) > 100 {
-		return nil, fmt.Errorf("transact get items limited to 100 items, got %d", len(lookups))
+		return res, fmt.Errorf("transact get items limited to 100 items, got %d", len(lookups))
 	}
 
 	if err := checkLookups(lookups); err != nil {
-		return nil, err
+		return res, err
 	}
+	reqs := make([]GetItemRequest, 0, len(lookups))
 	transactItems := make([]types.TransactGetItem, 0, len(lookups))
 	for _, l := range lookups {
 		item, err := l.Request()
 		if err != nil {
-			return nil, err
+			return res, err
 		}
+		reqs = append(reqs, item)
 		get := &types.Get{
 			TableName: &item.Table.Name,
 			Key:       item.Key.DDB(),
 		}
 
 		if err := applyProjectionToGet(get, item.Projection); err != nil {
-			return nil, fmt.Errorf("failed to apply projection: %w", err)
+			return res, fmt.Errorf("failed to apply projection: %w", err)
 		}
 
 		transactItems = append(transactItems, types.TransactGetItem{Get: get})
 	}
 
-	res, err := c.awsddb.TransactGetItems(ctx, &dynamodbv2.TransactGetItemsInput{
+	out, err := c.awsddb.TransactGetItems(ctx, &dynamodbv2.TransactGetItemsInput{
 		TransactItems: transactItems,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("transact get items failed: %w", err)
+		return res, fmt.Errorf("transact get items failed: %w", err)
 	}
 
-	return extractItemsFromResponses(res.Responses), nil
-}
-
-// GetItemsBatch reads several items at once, with strongly consistent reads.
-// Items that do not exist are left out of the result, and the result is not
-// in the order of the lookups. At most 100 lookups (DynamoDB limit).
-//
-// Each item is read on its own, not as of one moment: use
-// [Client.GetItemsTx] when the items must be consistent with each other.
-//
-// Mixing strongly and eventually consistent lookups in one batch is
-// deliberately not supported: make another call with
-// EventuallyConsistent().GetItemsBatch for those.
-//
-// Lookups of one table with different projections are sent as the union of
-// them; use [GetDef.From] to get each item as its lookup asked for it.
-//
-// TODO: improve the retrying API.
-func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) ([]Item, error) {
-	return c.getItemsBatch(ctx, lookups, true)
-}
-
-func (c *Client) getItemsBatch(ctx context.Context, lookups []Lookup, consistent bool) ([]Item, error) {
-	if len(lookups) == 0 {
-		return nil, nil
-	}
-
-	if len(lookups) > 100 {
-		return nil, fmt.Errorf("batch get items limited to 100 items, got %d", len(lookups))
-	}
-
-	requestItems, err := buildBatchRequestItems(lookups, consistent)
-	if err != nil {
-		return nil, err
-	}
-
-	var allItems []Item
-
-	for len(requestItems) > 0 {
-		res, err := c.awsddb.BatchGetItem(ctx, &dynamodbv2.BatchGetItemInput{
-			RequestItems: requestItems,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("batch get item failed: %w", err)
+	// The responses are in the order of the lookups.
+	for i, resp := range out.Responses {
+		if resp.Item == nil {
+			res.Missing = append(res.Missing, reqs[i])
+			continue
 		}
-
-		for _, tableItems := range res.Responses {
-			allItems = append(allItems, tableItems...)
-		}
-
-		requestItems = res.UnprocessedKeys
+		table := reqs[i].Table.Name
+		res.Items[table] = append(res.Items[table], resp.Item)
 	}
-
-	return allItems, nil
+	return res, nil
 }
 
 // checkLookups returns an error for a nil lookup.
@@ -357,10 +308,7 @@ func checkLookups(lookups []Lookup) error {
 // are sent the union of them, and a lookup without a projection makes the
 // whole items of its table be read. [GetDef.From] trims each item back to
 // its own projection.
-func buildBatchRequestItems(lookups []Lookup, consistent bool) (map[string]types.KeysAndAttributes, error) {
-	if err := checkLookups(lookups); err != nil {
-		return nil, err
-	}
+func buildBatchRequestItems(reqs []GetItemRequest, consistent bool) (map[string]types.KeysAndAttributes, error) {
 	type tableLookups struct {
 		keys  []map[string]types.AttributeValue
 		attrs []string
@@ -368,11 +316,7 @@ func buildBatchRequestItems(lookups []Lookup, consistent bool) (map[string]types
 	}
 	byTable := map[string]*tableLookups{}
 	var order []string
-	for _, l := range lookups {
-		item, err := l.Request()
-		if err != nil {
-			return nil, err
-		}
+	for _, item := range reqs {
 		tl, ok := byTable[item.Table.Name]
 		if !ok {
 			tl = &tableLookups{}
@@ -465,12 +409,4 @@ func buildProjectionExpression(attributes []string) (expression2.Expression, err
 	}
 
 	return expression2.NewBuilder().WithProjection(proj).Build()
-}
-
-func extractItemsFromResponses(responses []types.ItemResponse) []Item {
-	items := make([]Item, 0, len(responses))
-	for _, resp := range responses {
-		items = append(items, resp.Item)
-	}
-	return items
 }

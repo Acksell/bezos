@@ -259,7 +259,7 @@ func TestBatcher_EmptyBatch(t *testing.T) {
 	}
 }
 
-func TestBatcher_GetItemsBatch(t *testing.T) {
+func TestReadBatch_Items(t *testing.T) {
 	db := NewMemoryClient(batchTestTable)
 	ctx := context.Background()
 
@@ -285,9 +285,9 @@ func TestBatcher_GetItemsBatch(t *testing.T) {
 		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.NewReadBatch(WithMaxRetries(3)), requests...)
 	if err != nil {
-		t.Fatalf("GetItemsBatch failed: %v", err)
+		t.Fatalf("read batch failed: %v", err)
 	}
 
 	if len(results) != 3 {
@@ -312,7 +312,7 @@ func TestBatcher_GetItemsBatch(t *testing.T) {
 	}
 }
 
-func TestBatcher_GetItemsBatch_SomeNotFound(t *testing.T) {
+func TestReadBatch_Items_SomeNotFound(t *testing.T) {
 	db := NewMemoryClient(batchTestTable)
 	ctx := context.Background()
 
@@ -331,9 +331,9 @@ func TestBatcher_GetItemsBatch_SomeNotFound(t *testing.T) {
 		GetItemRequest{Table: batchTestTable, Key: batchTestKey("user#3", "profile#1")}, // doesn't exist
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.NewReadBatch(WithMaxRetries(3)), requests...)
 	if err != nil {
-		t.Fatalf("GetItemsBatch failed: %v", err)
+		t.Fatalf("read batch failed: %v", err)
 	}
 
 	// Should only return existing items
@@ -342,7 +342,7 @@ func TestBatcher_GetItemsBatch_SomeNotFound(t *testing.T) {
 	}
 }
 
-func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
+func TestReadBatch_Items_WithProjection(t *testing.T) {
 	db := NewMemoryClient(batchTestTable)
 	ctx := context.Background()
 
@@ -374,9 +374,9 @@ func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
 		},
 	}
 
-	results, err := db.GetItemsBatch(ctx, requests...)
+	results, err := readAll(ctx, db.NewReadBatch(WithMaxRetries(3)), requests...)
 	if err != nil {
-		t.Fatalf("GetItemsBatch failed: %v", err)
+		t.Fatalf("read batch failed: %v", err)
 	}
 
 	// Verify only projected fields are present

@@ -6,7 +6,7 @@ import (
 )
 
 // The reads of [Client] are strongly consistent: [Client.Get],
-// [Client.GetItem], [Client.GetItemsBatch], [Client.GetItemsTx] and
+// [Client.GetItem], [Client.NewReadBatch], [Client.GetItemsTx] and
 // [Client.NewQuery] see every write that succeeded before them. The same
 // reads with eventual consistency come from [Client.EventuallyConsistent],
 // so the code says where a read may miss a recent write.
@@ -62,9 +62,9 @@ func (r EventuallyConsistentReader) GetItem(ctx context.Context, l Lookup) (Item
 	return r.c.getItem(ctx, req, false)
 }
 
-// GetItemsBatch is [Client.GetItemsBatch] with eventually consistent reads.
-func (r EventuallyConsistentReader) GetItemsBatch(ctx context.Context, lookups ...Lookup) ([]Item, error) {
-	return r.c.getItemsBatch(ctx, lookups, false)
+// NewReadBatch is [Client.NewReadBatch] with eventually consistent reads.
+func (r EventuallyConsistentReader) NewReadBatch(opts ...BatchOption) *ReadBatch {
+	return newReadBatch(r.c.awsddb, false, opts)
 }
 
 // NewQuery is [Client.NewQuery] with eventually consistent reads. It takes

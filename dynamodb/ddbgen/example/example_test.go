@@ -153,15 +153,19 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	items, err := db.GetItemsBatch(ctx,
-		UserIndex.Get("Ninja123"),
-		OrderIndex.Get("t2", "2026-01-03"),
-	)
+	user := UserIndex.Get("Ninja123")
+	order := OrderIndex.Get("t2", "2026-01-03")
+	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
+	batch.Add(user, order)
+	res, err := batch.ExecAll(ctx)
 	if err != nil {
-		t.Fatalf("GetItemsBatch failed: %v", err)
+		t.Fatalf("read batch failed: %v", err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("got %d items, want 2", len(items))
+	if u, err := user.From(res); err != nil || u == nil {
+		t.Fatalf("user: got %+v, %v", u, err)
+	}
+	if o, err := order.From(res); err != nil || o == nil {
+		t.Fatalf("order: got %+v, %v", o, err)
 	}
 }
 
@@ -178,9 +182,10 @@ func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
 	if err != nil || len(res.Items) != 3 {
 		t.Fatalf("got %d orders, %v, want 3", len(res.Items), err)
 	}
-	items, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
-	if err != nil || len(items) != 2 {
-		t.Fatalf("got %d items, %v, want 2", len(items), err)
+	batch := db.EventuallyConsistent().NewReadBatch(ddbsdk.WithMaxRetries(3))
+	batch.Add(OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
+	if res, err := batch.ExecAll(ctx); err != nil || len(res.Missing) != 0 || !res.Done() {
+		t.Fatalf("got %+v, %v, want both items", res, err)
 	}
 }
 
@@ -430,9 +435,13 @@ func TestFromPicksEachItemOfABatch(t *testing.T) {
 	user := UserIndex.Get("Ninja123")
 	missing := UserIndex.Get("Nobody")
 
-	for name, read := range map[string]func(...ddbsdk.Lookup) ([]ddbsdk.Item, error){
-		"batch":       func(l ...ddbsdk.Lookup) ([]ddbsdk.Item, error) { return db.GetItemsBatch(ctx, l...) },
-		"transaction": func(l ...ddbsdk.Lookup) ([]ddbsdk.Item, error) { return db.GetItemsTx(ctx, l...) },
+	for name, read := range map[string]func(...ddbsdk.Lookup) (ddbsdk.ReadResult, error){
+		"batch": func(l ...ddbsdk.Lookup) (ddbsdk.ReadResult, error) {
+			batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
+			batch.Add(l...)
+			return batch.ExecAll(ctx)
+		},
+		"transaction": func(l ...ddbsdk.Lookup) (ddbsdk.ReadResult, error) { return db.GetItemsTx(ctx, l...) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			items, err := read(amount, whole, user, missing)
@@ -482,7 +491,9 @@ func TestProjectionMustBeASubsetOfTheEntity(t *testing.T) {
 	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
 		t.Fatalf("got %v, want ErrNotAProjection", err)
 	}
-	_, err = db.GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01").Projection[WrongType]())
+	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
+	batch.Add(OrderIndex.Get("t1", "2026-01-01").Projection[WrongType]())
+	_, err = batch.ExecAll(ctx)
 	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
 		t.Fatalf("got %v, want ErrNotAProjection", err)
 	}

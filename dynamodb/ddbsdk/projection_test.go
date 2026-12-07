@@ -145,7 +145,7 @@ func TestEmptyProjectionReadsOnlyTheKey(t *testing.T) {
 	}
 }
 
-func TestBatchRejectsAKeyAskedForTwice(t *testing.T) {
+func TestReadBatchRejectsAKeyAskedForTwice(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
 
@@ -153,7 +153,7 @@ func TestBatchRejectsAKeyAskedForTwice(t *testing.T) {
 		Email string `dynamodbav:"email"`
 	}
 	whole := NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile"))
-	if _, err := db.GetItemsBatch(ctx, whole.Projection[entityName](), whole.Projection[entityEmail]()); err == nil {
-		t.Fatal("expected DynamoDB to reject a key asked for twice")
+	if _, err := readAll(ctx, db.NewReadBatch(WithMaxRetries(3)), whole.Projection[entityName](), whole.Projection[entityEmail]()); err == nil {
+		t.Fatal("expected an error for a key asked for twice")
 	}
 }
