@@ -94,10 +94,14 @@ type keyData struct {
 	EntityFormatExpr string
 	IsConstant       bool
 	LiteralPrefix    string
-	FieldRefNames    []string
-	UsesFmt          bool
-	UsesStrconv      bool
-	UsesTime         bool
+	// Literals holds the literal text around the params of a formatted key:
+	// Literals[i] comes before Params[i], and the last one after the last
+	// param. It is nil for a key that is one field or a constant.
+	Literals      []string
+	FieldRefNames []string
+	UsesFmt       bool
+	UsesStrconv   bool
+	UsesTime      bool
 }
 
 // paramData is one parameter in a key function signature.

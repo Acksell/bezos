@@ -333,12 +333,15 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 	usesStrconv, usesTime, usesFmt := false, false, false
 	literalPrefix := spec.LiteralPrefix()
 
+	literals := []string{""}
 	for _, part := range spec.Parts {
 		if part.IsLiteral {
 			formatParts = append(formatParts, fmt.Sprintf("%q", part.Value))
 			entityFormatParts = append(entityFormatParts, fmt.Sprintf("%q", part.Value))
+			literals[len(literals)-1] += part.Value
 			continue
 		}
+		literals = append(literals, "")
 		field, ok := tagMap[part.Value]
 		if !ok {
 			return keyData{}, fmt.Errorf("%w %q", errNoField, part.Value)
@@ -382,6 +385,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		FormatExpr:       joinExprParts(formatParts),
 		EntityFormatExpr: joinExprParts(entityFormatParts),
 		LiteralPrefix:    literalPrefix,
+		Literals:         literals,
 		FieldRefNames:    fieldRefNames,
 		UsesFmt:          usesFmt,
 		UsesStrconv:      usesStrconv,
@@ -410,37 +414,54 @@ func formatByteLiteral(data []byte) string {
 	return "[]byte{" + strings.Join(parts, ", ") + "}"
 }
 
+// otherEntitiesDoc ends a sentence about a query that reads only the sort
+// keys of its entity: what that means for the items of other entities.
+func otherEntitiesDoc(discriminated, ambiguous bool) string {
+	switch {
+	case discriminated:
+		return "and its discriminator filters out the items of other entities among them."
+	case ambiguous:
+		return "and returns the items of other entities among them too, as AllowAmbiguousKeys accepts."
+	}
+	return "so items of other entities stored in the same partition are not returned."
+}
+
+// lastRune is the last character there is. DynamoDB orders strings by their
+// UTF-8 bytes, so prefix+lastRune sorts after every string that begins with
+// prefix and goes on with any other character.
+const lastRune = "\U0010FFFF"
+
+// HasRangePrefix reports whether every sort key built from kd begins with
+// the same literal text, and the rest varies. Range conditions on such a
+// key are kept inside that text.
+func (kd keyData) HasRangePrefix() bool {
+	return !kd.IsConstant && kd.LiteralPrefix != ""
+}
+
+// buildSKBoundExpr is the Go expression of a sort key built from the params
+// of kd, each named with suffix: the bound of a range condition.
 func buildSKBoundExpr(kd keyData, suffix string) string {
 	if len(kd.Params) == 0 {
 		return kd.FormatExpr
 	}
-	if len(kd.Params) == 1 {
-		p := kd.Params[0]
-		paramName := p.Name + suffix
-		sp := val.SpecPart{Value: p.Name, Formats: p.Formats, PrintfSpec: p.PrintfSpec}
-		result, err := generateConversionExpr(sp, paramName, p.FieldType)
-		if err != nil {
-			return fmt.Sprintf("fmt.Sprintf(\"%%v\", %s)", paramName)
-		}
-		if kd.LiteralPrefix != "" {
-			return fmt.Sprintf("%q + %s", kd.LiteralPrefix, result.Expr)
-		}
-		return result.Expr
-	}
 	var parts []string
-	if kd.LiteralPrefix != "" {
-		parts = append(parts, fmt.Sprintf("%q", kd.LiteralPrefix))
+	literal := func(i int) {
+		if i < len(kd.Literals) && kd.Literals[i] != "" {
+			parts = append(parts, fmt.Sprintf("%q", kd.Literals[i]))
+		}
 	}
-	for _, p := range kd.Params {
+	for i, p := range kd.Params {
+		literal(i)
 		paramName := p.Name + suffix
 		sp := val.SpecPart{Value: p.Name, Formats: p.Formats, PrintfSpec: p.PrintfSpec}
 		result, err := generateConversionExpr(sp, paramName, p.FieldType)
 		if err != nil {
 			parts = append(parts, fmt.Sprintf("fmt.Sprintf(\"%%v\", %s)", paramName))
-		} else {
-			parts = append(parts, result.Expr)
+			continue
 		}
+		parts = append(parts, result.Expr)
 	}
+	literal(len(kd.Params))
 	return strings.Join(parts, " + ")
 }
 
@@ -545,13 +566,7 @@ var tmplFuncs = template.FuncMap{
 	// entityConditionDoc explains, as comment lines, which items a query of a
 	// whole partition returns; see entityCondition.
 	"entityConditionDoc": func(kd *keyData, entity string, discriminated, ambiguous bool) string {
-		others := "so items of other entities stored in the same partition are not returned."
-		switch {
-		case discriminated:
-			others = "and its discriminator filters out the items of other entities among them."
-		case ambiguous:
-			others = "and returns the items of other entities among them too, as AllowAmbiguousKeys accepts."
-		}
+		others := otherEntitiesDoc(discriminated, ambiguous)
 		var text string
 		switch {
 		case kd == nil && !discriminated:
@@ -651,6 +666,34 @@ var tmplFuncs = template.FuncMap{
 	"skBetweenStartExpr": func(kd keyData) string { return buildSKBoundExpr(kd, "Start") },
 	"skBetweenEndExpr":   func(kd keyData) string { return buildSKBoundExpr(kd, "End") },
 	"skBoundExpr":        func(kd keyData) string { return buildSKBoundExpr(kd, "") },
+	// skFromCondition is the sort key condition of GreaterThanOrEqual. When
+	// every sort key of the entity begins with literal text, it ends at the
+	// last sort key that begins with that text, so the query does not read
+	// the items of other entities that sort after them.
+	"skFromCondition": func(kd keyData) string {
+		if !kd.HasRangePrefix() {
+			return fmt.Sprintf("ddbsdk.GreaterThanOrEqual(%s)", buildSKBoundExpr(kd, ""))
+		}
+		return fmt.Sprintf("ddbsdk.Between(%s, %q)", buildSKBoundExpr(kd, ""), kd.LiteralPrefix+lastRune)
+	},
+	// skUpToCondition is the sort key condition of LessThanOrEqual. When
+	// every sort key of the entity begins with literal text, it starts at
+	// that text, so the query does not read the items of other entities
+	// that sort before them.
+	"skUpToCondition": func(kd keyData) string {
+		if !kd.HasRangePrefix() {
+			return fmt.Sprintf("ddbsdk.LessThanOrEqual(%s)", buildSKBoundExpr(kd, ""))
+		}
+		return fmt.Sprintf("ddbsdk.Between(%q, %s)", kd.LiteralPrefix, buildSKBoundExpr(kd, ""))
+	},
+	// rangeDoc explains, as comment lines, that a range condition stays
+	// inside the sort keys of the entity. It is empty when it does not.
+	"rangeDoc": func(kd keyData, discriminated, ambiguous bool) string {
+		if !kd.HasRangePrefix() {
+			return ""
+		}
+		return commentLines(fmt.Sprintf("The query still reads only sort keys that begin with %q, %s", kd.LiteralPrefix, otherEntitiesDoc(discriminated, ambiguous)))
+	},
 	"skBeginsWithParams": func(kd keyData) string { return "prefix string" },
 	"skEqualsParams": func(kd keyData) string {
 		var parts []string

@@ -238,8 +238,12 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThan({{skSing
 }
 
 // {{skPrefix $idx.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+{{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
+//
+{{.}}
+{{- end}}
 func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual({{skBoundExpr $idx.SortKey}}))
+	return q.qd.WithSKCondition({{skFromCondition $idx.SortKey}})
 }
 
 // {{skPrefix $idx.SortKey}}LessThan adds a sort key < condition and returns the final QueryDef.
@@ -248,8 +252,12 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThan({{skSingleV
 }
 
 // {{skPrefix $idx.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+{{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
+//
+{{.}}
+{{- end}}
 func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual({{skBoundExpr $idx.SortKey}}))
+	return q.qd.WithSKCondition({{skUpToCondition $idx.SortKey}})
 }
 {{end}}
 {{range $gsi := $idx.GSIs}}
@@ -333,8 +341,12 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{
 }
 
 // {{skPrefix $gsi.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final query.
+{{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
+//
+{{.}}
+{{- end}}
 func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual({{skBoundExpr $gsi.SortKey}}))
+	return q.qd.WithSKCondition({{skFromCondition $gsi.SortKey}})
 }
 
 // {{skPrefix $gsi.SortKey}}LessThan adds a sort key < condition and returns the final query.
@@ -343,8 +355,12 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThan({{skS
 }
 
 // {{skPrefix $gsi.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final query.
+{{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
+//
+{{.}}
+{{- end}}
 func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual({{skBoundExpr $gsi.SortKey}}))
+	return q.qd.WithSKCondition({{skUpToCondition $gsi.SortKey}})
 }
 {{end}}
 {{end}}
