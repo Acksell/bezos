@@ -155,11 +155,9 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 
 	user := UserIndex.Get("Ninja123")
 	order := OrderIndex.Get("t2", "2026-01-03")
-	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
-	batch.Add(user, order)
-	res, err := batch.ExecAll(ctx)
+	res, err := db.GetItemsBatch(ctx, user, order)
 	if err != nil {
-		t.Fatalf("read batch failed: %v", err)
+		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
 	if u, err := user.Decode(res.Items[0]); err != nil || u == nil {
 		t.Fatalf("user: got %+v, %v", u, err)
@@ -182,9 +180,7 @@ func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
 	if err != nil || len(res.Items) != 3 {
 		t.Fatalf("got %d orders, %v, want 3", len(res.Items), err)
 	}
-	batch := db.EventuallyConsistent().NewReadBatch(ddbsdk.WithMaxRetries(3))
-	batch.Add(OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
-	if res, err := batch.ExecAll(ctx); err != nil || len(res.Missing) != 0 || !res.Done() {
+	if res, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123")); err != nil || len(res.Missing) != 0 || !res.Done() {
 		t.Fatalf("got %+v, %v, want both items", res, err)
 	}
 }
@@ -435,9 +431,7 @@ func TestDecodeEachItemOfABatch(t *testing.T) {
 	user := UserIndex.Get("Ninja123")
 	missing := UserIndex.Get("Nobody")
 
-	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
-	batch.Add(amount, whole, user, missing)
-	res, err := batch.ExecAll(ctx)
+	res, err := db.GetItemsBatch(ctx, amount, whole, user, missing)
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
@@ -509,9 +503,7 @@ func TestProjectionMustBeASubsetOfTheEntity(t *testing.T) {
 	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
 		t.Fatalf("got %v, want ErrNotAProjection", err)
 	}
-	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
-	batch.Add(OrderIndex.Get("t1", "2026-01-01").Projection[WrongType]())
-	_, err = batch.ExecAll(ctx)
+	_, err = db.GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01").Projection[WrongType]())
 	if !errors.Is(err, ddbsdk.ErrNotAProjection) {
 		t.Fatalf("got %v, want ErrNotAProjection", err)
 	}

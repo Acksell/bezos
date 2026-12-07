@@ -52,9 +52,6 @@ type Reader interface {
 	// result can hold the new state of some and the old state of others.
 	// Use GetItemsTx when the items must be consistent with each other.
 	GetItemsBatch(context.Context, ...Lookup) (GetItemsBatchResult, error)
-	// NewReadBatch starts a batch of any number of lookups, read with
-	// GetItemsBatch until every one is read.
-	NewReadBatch(...BatchOption) *ReadBatch
 
 	// EventuallyConsistent returns the reads with eventual consistency;
 	// see [Client.EventuallyConsistent].
