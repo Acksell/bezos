@@ -59,10 +59,6 @@ const batchGetLimit = 100
 // when the items must be consistent with each other.
 //
 // DynamoDB rejects a batch that looks up the same item twice.
-//
-// A batch reads the same attributes for every item of a table. If two
-// lookups of one table have different projections, both items come back
-// with the attributes of both projections.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {
 	return getItemsBatch(ctx, c.awsddb, lookups, true)
 }
