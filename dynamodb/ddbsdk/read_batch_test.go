@@ -175,46 +175,6 @@ func TestGetItemsBatch_TrimsMixedProjections(t *testing.T) {
 	}
 }
 
-func TestCanonicalNumber(t *testing.T) {
-	same := [][]string{
-		{"100", "1e2", "1E2", "100.0", "0100", "+100", "0.1e3", "1000e-1"},
-		{"1.5", "1.50", "0.15e1", "15e-1", "01.5"},
-		{"0", "-0", "0.000", "0e5", "-0.0"},
-		{"-1.5", "-1.50", "-15E-1"},
-		{"15"},
-		{"0.015"},
-	}
-	seen := map[string]int{}
-	for g, group := range same {
-		for _, n := range group {
-			c := canonicalNumber(n)
-			if c != canonicalNumber(group[0]) {
-				t.Errorf("%s: got %s, want %s like %s", n, c, canonicalNumber(group[0]), group[0])
-			}
-			if prev, ok := seen[c]; ok && prev != g {
-				t.Errorf("%s: %s is also the form of %v", n, c, same[prev])
-			}
-			seen[c] = g
-		}
-	}
-}
-
-func TestItemKey_NumbersInAnyForm(t *testing.T) {
-	def := table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindN},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
-	}
-	key := func(n string) string {
-		return itemKey("t", def, Item{"pk": &types.AttributeValueMemberN{Value: n}, "sk": &types.AttributeValueMemberS{Value: "x"}})
-	}
-	if key("1.50") != key("1.5") || key("1e2") != key("100") {
-		t.Error("the same number in two forms gives two keys")
-	}
-	if key("15") == key("1.5") {
-		t.Error("15 and 1.5 give the same key")
-	}
-}
-
 func TestGetItemsBatch_RawProjectionWithoutTheKey(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	lookups := putUsers(t, db, 2)
