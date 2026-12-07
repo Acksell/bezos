@@ -280,9 +280,13 @@ func TestGetter_LookupsOfDifferentTypesInOneCall(t *testing.T) {
 	other := NewGet[Item](getterTestTable, getterTestKey("user#2", "profile"))
 	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")}
 
-	items, err := db.GetItemsTx(ctx, typed, other, raw)
+	res, err := db.GetItemsTx(ctx, typed, other, raw)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
+	}
+	items := res.Items
+	if len(res.Missing) != 1 || res.Missing[0] != 2 {
+		t.Fatalf("Missing: got %v, want [2]", res.Missing)
 	}
 	if len(items) != 3 || items[0] == nil || items[1] == nil || items[2] != nil {
 		t.Fatalf("got %v, want user#1, user#2 and nil for the missing user#3", items)
@@ -447,10 +451,11 @@ func TestGetter_GetItemsTx_MissingItem(t *testing.T) {
 
 	missing := NewGet[testEntity](getterTestTable, getterTestKey("user#404", "profile"))
 	found := NewGet[testEntity](getterTestTable, pk)
-	items, err := db.GetItemsTx(ctx, missing, found)
+	res, err := db.GetItemsTx(ctx, missing, found)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
+	items := res.Items
 	if len(items) != 2 || items[0] != nil {
 		t.Fatalf("got %v, want nil for the missing item first", items)
 	}
@@ -617,13 +622,17 @@ func readAll(ctx context.Context, b *ReadBatch, lookups ...Lookup) ([]Item, erro
 }
 
 func txItems(ctx context.Context, db *Client, lookups ...Lookup) ([]Item, error) {
-	return db.GetItemsTx(ctx, lookups...)
+	res, err := db.GetItemsTx(ctx, lookups...)
+	return res.Items, err
 }
 
-func flat(res ReadResult) []Item {
+// flat returns the items found.
+func flat(res GetItemsBatchResult) []Item {
 	var items []Item
-	for _, table := range res.Items {
-		items = append(items, table...)
+	for _, item := range res.Items {
+		if item != nil {
+			items = append(items, item)
+		}
 	}
 	return items
 }

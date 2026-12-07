@@ -161,10 +161,10 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read batch failed: %v", err)
 	}
-	if u, err := user.From(res); err != nil || u == nil {
+	if u, err := user.Decode(res.Items[0]); err != nil || u == nil {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	if o, err := order.From(res); err != nil || o == nil {
+	if o, err := order.Decode(res.Items[1]); err != nil || o == nil {
 		t.Fatalf("order: got %+v, %v", o, err)
 	}
 }
@@ -184,7 +184,7 @@ func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
 	}
 	batch := db.EventuallyConsistent().NewReadBatch(ddbsdk.WithMaxRetries(3))
 	batch.Add(OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
-	if res, err := batch.ExecAll(ctx); err != nil || len(res.Items) != 2 || !res.Done() {
+	if res, err := batch.ExecAll(ctx); err != nil || len(res.Missing) != 0 || !res.Done() {
 		t.Fatalf("got %+v, %v, want both items", res, err)
 	}
 }
@@ -426,7 +426,7 @@ func TestProjectedQuery(t *testing.T) {
 	}
 }
 
-func TestFromPicksEachItemOfABatch(t *testing.T) {
+func TestDecodeEachItemOfABatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
@@ -441,19 +441,19 @@ func TestFromPicksEachItemOfABatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
-	a, err := amount.From(res)
+	a, err := amount.Decode(res.Items[0])
 	if err != nil || a == nil || a.Amount != 10 {
 		t.Fatalf("amount: got %+v, %v", a, err)
 	}
-	o, err := whole.From(res)
+	o, err := whole.Decode(res.Items[1])
 	if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
 		t.Fatalf("whole order: got %+v, %v", o, err)
 	}
-	u, err := user.From(res)
+	u, err := user.Decode(res.Items[2])
 	if err != nil || u == nil || u.Name != "Ninja" {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	m, err := missing.From(res)
+	m, err := missing.Decode(res.Items[3])
 	if err != nil || m != nil {
 		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}
@@ -467,10 +467,11 @@ func TestDecodeEachItemOfATransaction(t *testing.T) {
 	user := UserIndex.Get("Ninja123")
 	missing := UserIndex.Get("Nobody")
 
-	items, err := db.GetItemsTx(ctx, amount, user, missing)
+	res, err := db.GetItemsTx(ctx, amount, user, missing)
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
+	items := res.Items
 	a, err := amount.Decode(items[0])
 	if err != nil || a == nil || a.Amount != 10 {
 		t.Fatalf("amount: got %+v, %v", a, err)
