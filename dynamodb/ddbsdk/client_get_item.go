@@ -115,27 +115,6 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
 }
 
-// Decode decodes an item read with this lookup into T. It returns nil for
-// a nil item, which is how [Client.GetItem] returns an item that does not
-// exist:
-//
-//	user := UserIndex.Get("a")
-//	item, err := db.GetItem(ctx, user)
-//	u, err := user.Decode(item) // *User
-func (d GetDef[T]) Decode(item Item) (*T, error) {
-	if d.err != nil {
-		return nil, d.err
-	}
-	if item == nil {
-		return nil, nil
-	}
-	v, err := decodeItem[T](item, d.TagKey)
-	if err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
-
 // TableItem is an item read by [Client.GetItemsBatch] or
 // [Client.GetItemsTx], with the name of the table it was read from.
 type TableItem struct {
@@ -167,7 +146,11 @@ func (d GetDef[T]) Find(items []TableItem) (*T, error) {
 			continue
 		}
 		if sk == "" || isKeyValue(it.Item[sk], want.sk) {
-			return d.Decode(it.Item)
+			v, err := decodeItem[T](it.Item, d.TagKey)
+			if err != nil {
+				return nil, err
+			}
+			return &v, nil
 		}
 	}
 	return nil, nil
