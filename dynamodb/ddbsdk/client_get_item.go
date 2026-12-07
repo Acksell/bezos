@@ -157,7 +157,7 @@ func (d GetDef[T]) Find(items []TableItem) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
-	want, err := itemKeyOf(d.Table.Name, d.Table.KeyDefinitions, d.Key.DDB())
+	want, err := comparableItemKeyOf(d.Table.Name, d.Table.KeyDefinitions, d.Key.DDB())
 	if err != nil {
 		return nil, err
 	}

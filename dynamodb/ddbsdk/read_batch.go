@@ -105,10 +105,10 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 		return res, nil
 	}
 	// DynamoDB names an unprocessed lookup by its table and key.
-	byKey := make(map[itemKey]int, len(reqs))
+	byKey := make(map[comparableItemKey]int, len(reqs))
 	defs := make(map[string]table.PrimaryKeyDefinition, len(requestItems))
 	for i, req := range reqs {
-		key, err := itemKeyOf(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())
+		key, err := comparableItemKeyOf(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())
 		if err != nil {
 			return GetItemsBatchResult{}, fmt.Errorf("lookup %d: %w", i, err)
 		}
@@ -117,7 +117,7 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 	}
 	for name, ka := range out.UnprocessedKeys {
 		for _, attrs := range ka.Keys {
-			key, err := itemKeyOf(name, defs[name], attrs)
+			key, err := comparableItemKeyOf(name, defs[name], attrs)
 			if err != nil {
 				return GetItemsBatchResult{}, fmt.Errorf("batch get: table %s: %w", name, err)
 			}
@@ -131,33 +131,29 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 	return res, nil
 }
 
-// itemKey identifies an item by its table and the values of its key
-// attributes. It is comparable, and two of them are equal exactly when
-// DynamoDB holds them to be the same item.
-type itemKey struct {
+type comparableItemKey struct {
 	table  string
 	pk, sk keyValue
 }
 
-// keyValue is the value of a key attribute. A table fixes the type of each
-// of its key attributes, so a string and a binary value never meet.
+// keyValue is the value of a key attribute.
 type keyValue struct {
 	s string // a string, or the bytes of a binary value
 	i int64  // a whole number
 	n string // any other number, as its exact value
 }
 
-func itemKeyOf(tableName string, def table.PrimaryKeyDefinition, attrs map[string]types.AttributeValue) (itemKey, error) {
-	key := itemKey{table: tableName}
+func comparableItemKeyOf(tableName string, def table.PrimaryKeyDefinition, attrs map[string]types.AttributeValue) (comparableItemKey, error) {
+	key := comparableItemKey{table: tableName}
 	var err error
 	if key.pk, err = keyValueOf(attrs[def.PartitionKey.Name]); err != nil {
-		return itemKey{}, fmt.Errorf("key attribute %s: %w", def.PartitionKey.Name, err)
+		return comparableItemKey{}, fmt.Errorf("key attribute %s: %w", def.PartitionKey.Name, err)
 	}
 	if def.SortKey.Name == "" {
 		return key, nil
 	}
 	if key.sk, err = keyValueOf(attrs[def.SortKey.Name]); err != nil {
-		return itemKey{}, fmt.Errorf("key attribute %s: %w", def.SortKey.Name, err)
+		return comparableItemKey{}, fmt.Errorf("key attribute %s: %w", def.SortKey.Name, err)
 	}
 	return key, nil
 }
