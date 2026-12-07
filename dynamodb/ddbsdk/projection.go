@@ -48,7 +48,8 @@ func applyCodecOptions(opts []CodecOption) codecOpts {
 //
 // Nothing checks that the item is a T: it decodes whatever attributes the
 // item and T have in common. For the items of a batch or a transaction, use
-// [GetDef.From], which finds the item of each lookup by its key.
+// [GetItemsBatchResult.Get] or [GetItemsTxResult.Get], which find the item
+// of each lookup by its key.
 func Decode[T any](item Item, opts ...CodecOption) (T, error) {
 	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
 }

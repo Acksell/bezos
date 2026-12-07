@@ -211,6 +211,9 @@ func TestGetItemsBatch_AtMost100(t *testing.T) {
 	for i := range lookups {
 		lookups[i] = NewGet[testEntity](getterTestTable, getterTestKey(fmt.Sprint(i), "x"))
 	}
+	if _, err := db.GetItemsBatch(context.Background(), lookups[:100]...); err != nil {
+		t.Fatalf("100 lookups: %v", err)
+	}
 	if _, err := db.GetItemsBatch(context.Background(), lookups...); err == nil {
 		t.Fatal("expected an error for 101 lookups")
 	}
@@ -296,6 +299,11 @@ func TestGetItemsBatch_RawProjectionWithoutTheKey(t *testing.T) {
 		}
 		if _, ok := item["email"]; ok {
 			t.Error("expected email to be left out")
+		}
+		for _, name := range []string{"pk", "sk", "name"} {
+			if _, ok := item[name]; !ok {
+				t.Errorf("the item lacks %s: %v", name, item)
+			}
 		}
 	}
 }

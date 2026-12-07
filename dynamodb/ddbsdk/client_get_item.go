@@ -71,7 +71,8 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 // Every attribute of P must be an attribute of T with the same type;
 // otherwise the read fails with [ErrNotAProjection]. Use
 // [MustBeProjectionOf] to check that at start-up. The key attributes are
-// always read too, so that [GetDef.From] can find the item.
+// always read too, so that the result of a batch
+// ([GetItemsBatchResult.Get]) can tell which lookup an item answers.
 func (d GetDef[T]) Projection[P any]() GetDef[P] {
 	return GetDef[P]{
 		Table:   d.Table,
