@@ -2,7 +2,6 @@ package ddbsdk
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
@@ -99,12 +98,13 @@ type QueryDef[T any] struct {
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
 
-	// Attributes limits the attributes read; empty reads whole items.
-	// [QueryDef.Projection] sets it from the struct projected onto.
+	// Attributes limits the attributes read; empty reads whole items. A
+	// query made with [QueryDef.Projection] reads the attributes of the
+	// struct projected onto instead.
 	Attributes []string
 
-	projected bool
-	err       error
+	project projector
+	err     error
 }
 
 // Build returns itself, implementing [QueryBuilder].
@@ -185,12 +185,8 @@ func (g GSIQueryDef[T]) WithFilter(c expression2.ConditionBuilder) GSIQueryDef[T
 }
 
 // WithTagKey decodes the items with the struct tag tagKey, such as "json",
-// instead of "dynamodbav". Returns a new QueryDef. Call it before
-// [QueryDef.Projection]: after it, another tag key makes the query fail.
+// instead of "dynamodbav". Returns a new QueryDef.
 func (qd QueryDef[T]) WithTagKey(tagKey string) QueryDef[T] {
-	if qd.projected && tagKey != qd.TagKey {
-		qd.err = errors.Join(qd.err, errTagKeyAfterProjection)
-	}
 	qd.TagKey = tagKey
 	return qd
 }
@@ -200,18 +196,31 @@ func (qd QueryDef[T]) WithTagKey(tagKey string) QueryDef[T] {
 // [GetDef.Projection]. The key attributes of the table are always read
 // too. Returns a new QueryDef.
 func (qd QueryDef[T]) Projection[P any]() QueryDef[P] {
-	attrs, err := projectionAttributes[T, P](qd.TagKey)
 	return QueryDef[P]{
-		Table:      qd.Table,
-		IndexName:  qd.IndexName,
-		Partition:  qd.Partition,
-		SortKey:    qd.SortKey,
-		Filter:     qd.Filter,
-		TagKey:     qd.TagKey,
-		Attributes: withKeyAttributes(attrs, qd.Table),
-		projected:  true,
-		err:        errors.Join(qd.err, err),
+		Table:     qd.Table,
+		IndexName: qd.IndexName,
+		Partition: qd.Partition,
+		SortKey:   qd.SortKey,
+		Filter:    qd.Filter,
+		TagKey:    qd.TagKey,
+		project:   projectOnto[T, P](qd.project),
+		err:       qd.err,
 	}
+}
+
+// attributes returns the attributes the query reads; nil reads whole items.
+func (qd QueryDef[T]) attributes() ([]string, error) {
+	if qd.err != nil {
+		return nil, qd.err
+	}
+	if qd.project == nil {
+		return qd.Attributes, nil
+	}
+	attrs, err := qd.project(qd.TagKey)
+	if err != nil {
+		return nil, err
+	}
+	return withKeyAttributes(attrs, qd.Table), nil
 }
 
 // Projection is [QueryDef.Projection]. Returns a new GSIQueryDef.
@@ -295,8 +304,9 @@ type QueryResult[T any] struct {
 
 // Next fetches the next page of the query.
 func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
-	if q.queryDef.err != nil {
-		return nil, q.queryDef.err
+	attrs, err := q.queryDef.attributes()
+	if err != nil {
+		return nil, err
 	}
 	if q.queryDef.IndexName != nil && q.consistent {
 		// Only reachable with a QueryDef literal that sets IndexName:
@@ -332,9 +342,9 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		b = b.WithFilter(filter)
 	}
 
-	if len(q.queryDef.Attributes) > 0 {
+	if len(attrs) > 0 {
 		var proj expression2.ProjectionBuilder
-		for i, attr := range q.queryDef.Attributes {
+		for i, attr := range attrs {
 			if i == 0 {
 				proj = expression2.NamesList(expression2.Name(attr))
 			} else {
