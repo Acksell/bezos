@@ -3,6 +3,8 @@ package ddbsdk
 import (
 	"context"
 	"errors"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // The reads of [Client] are strongly consistent: [Client.Get],
@@ -52,7 +54,7 @@ func (r EventuallyConsistentReader) Get[T any](ctx context.Context, def GetDef[T
 }
 
 // GetItem is [Client.GetItem] with an eventually consistent read.
-func (r EventuallyConsistentReader) GetItem(ctx context.Context, l Lookup) (Item, error) {
+func (r EventuallyConsistentReader) GetItem(ctx context.Context, l Lookup) (map[string]types.AttributeValue, error) {
 	if err := checkLookups([]Lookup{l}); err != nil {
 		return nil, err
 	}

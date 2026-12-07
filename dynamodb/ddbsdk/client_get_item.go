@@ -129,7 +129,7 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 //	res, err := db.GetItemsTx(ctx, user, order)
 //	u, err := user.Decode(res.Items[0])  // *User
 //	o, err := order.Decode(res.Items[1]) // *Order
-func (d GetDef[T]) Decode(item Item) (*T, error) {
+func (d GetDef[T]) Decode(item map[string]types.AttributeValue) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -146,7 +146,7 @@ func (d GetDef[T]) Decode(item Item) (*T, error) {
 // trimItem leaves out of item the attributes a projection did not ask for:
 // in a batch, an item can hold more, asked for by another lookup of the same
 // table.
-func trimItem(item Item, attrs []string, t table.TableDefinition) Item {
+func trimItem(item map[string]types.AttributeValue, attrs []string, t table.TableDefinition) map[string]types.AttributeValue {
 	if len(attrs) == 0 {
 		return item
 	}
@@ -155,7 +155,7 @@ func trimItem(item Item, attrs []string, t table.TableDefinition) Item {
 		top, _, _ := strings.Cut(a, ".")
 		keep[top] = true
 	}
-	out := make(Item, len(keep))
+	out := make(map[string]types.AttributeValue, len(keep))
 	for name, v := range item {
 		if keep[name] {
 			out[name] = v
@@ -188,7 +188,7 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 
 // GetItem retrieves a single raw item with a strongly consistent read. It
 // returns nil if the item does not exist.
-func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
+func (c *Client) GetItem(ctx context.Context, l Lookup) (map[string]types.AttributeValue, error) {
 	if err := checkLookups([]Lookup{l}); err != nil {
 		return nil, err
 	}
@@ -199,7 +199,7 @@ func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
 	return c.getItem(ctx, req, true)
 }
 
-func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (Item, error) {
+func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (map[string]types.AttributeValue, error) {
 	input := &dynamodbv2.GetItemInput{
 		TableName:      &item.Table.Name,
 		Key:            item.Key.DDB(),
@@ -227,7 +227,7 @@ type GetItemsTxResult struct {
 	// Items has one item per lookup, in the order of the lookups; the item
 	// of a lookup that finds nothing is nil. Use [GetDef.Decode] to decode
 	// one.
-	Items []Item
+	Items []map[string]types.AttributeValue
 	// Missing holds the indices of the lookups that found nothing.
 	Missing []int
 }
@@ -275,7 +275,7 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) (GetItemsTxR
 		return GetItemsTxResult{}, fmt.Errorf("transact get items failed: %w", err)
 	}
 
-	res := GetItemsTxResult{Items: make([]Item, len(out.Responses))}
+	res := GetItemsTxResult{Items: make([]map[string]types.AttributeValue, len(out.Responses))}
 	for i, resp := range out.Responses {
 		res.Items[i] = resp.Item
 		if resp.Item == nil {

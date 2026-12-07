@@ -21,7 +21,7 @@ type DynamoKeyValue interface {
 // QueryDef itself is a QueryBuilder, so you can:
 // #1 Pass a QueryDef{} struct literal directly.
 //
-//	db.NewQuery(ddbsdk.QueryDef[ddbsdk.Item]{
+//	db.NewQuery(ddbsdk.QueryDef[map[string]types.AttributeValue]{
 //	   Table:    usersTable,
 //	   Partition: "USER#Ninja123",
 //	   SortKey:  ddbsdk.BeginsWith("PROFILE#"),
@@ -47,8 +47,8 @@ type DynamoKeyValue interface {
 //
 // The type parameter T is what each item of the result is decoded into.
 // Generated code sets it to the entity of the index, so the query above
-// returns users. A query built by hand with [PartitionQuery] has T = [Item]
-// and returns the raw items.
+// returns users. A query built by hand with [PartitionQuery] has T =
+// map[string]types.AttributeValue and returns the raw items.
 //
 // A QueryBuilder can be read with strong consistency, so both
 // [Client.NewQuery] and db.EventuallyConsistent().NewQuery take it. A query on a
@@ -118,8 +118,8 @@ func (qd QueryDef[T]) BuildEventuallyConsistent() QueryDef[T] { return qd }
 //
 // The query returns raw items. Use [PartitionQueryOf] for a query whose
 // items are all one entity.
-func PartitionQuery[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[Item] {
-	return PartitionQueryOf[Item](t, partition)
+func PartitionQuery[P DynamoKeyValue](t table.TableDefinition, partition P) QueryDef[map[string]types.AttributeValue] {
+	return PartitionQueryOf[map[string]types.AttributeValue](t, partition)
 }
 
 // PartitionQueryOf is [PartitionQuery] for a query whose items all decode

@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 var getterTestTable = table.TableDefinition{
@@ -277,7 +278,7 @@ func TestGetter_LookupsOfDifferentTypesInOneCall(t *testing.T) {
 	// A typed lookup, one of another type, and a raw request, without
 	// converting any of them.
 	typed := NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile"))
-	other := NewGet[Item](getterTestTable, getterTestKey("user#2", "profile"))
+	other := NewGet[map[string]types.AttributeValue](getterTestTable, getterTestKey("user#2", "profile"))
 	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")}
 
 	res, err := db.GetItemsTx(ctx, typed, other, raw)
@@ -615,20 +616,20 @@ func TestGetter_NilLookup(t *testing.T) {
 }
 
 // readAll reads the lookups with a read batch and returns the items found.
-func readAll(ctx context.Context, b *ReadBatch, lookups ...Lookup) ([]Item, error) {
+func readAll(ctx context.Context, b *ReadBatch, lookups ...Lookup) ([]map[string]types.AttributeValue, error) {
 	b.Add(lookups...)
 	res, err := b.ExecAll(ctx)
 	return flat(res), err
 }
 
-func txItems(ctx context.Context, db *Client, lookups ...Lookup) ([]Item, error) {
+func txItems(ctx context.Context, db *Client, lookups ...Lookup) ([]map[string]types.AttributeValue, error) {
 	res, err := db.GetItemsTx(ctx, lookups...)
 	return res.Items, err
 }
 
 // flat returns the items found.
-func flat(res GetItemsBatchResult) []Item {
-	var items []Item
+func flat(res GetItemsBatchResult) []map[string]types.AttributeValue {
+	var items []map[string]types.AttributeValue
 	for _, item := range res.Items {
 		if item != nil {
 			items = append(items, item)

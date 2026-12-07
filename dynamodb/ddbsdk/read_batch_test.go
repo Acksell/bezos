@@ -45,7 +45,7 @@ func (c *throttlingClient) BatchGetItem(ctx context.Context, in *dynamodb.BatchG
 			send[name] = sendKA
 		}
 	}
-	out := &dynamodb.BatchGetItemOutput{Responses: map[string][]Item{}}
+	out := &dynamodb.BatchGetItemOutput{Responses: map[string][]map[string]types.AttributeValue{}}
 	if len(send) > 0 {
 		res, err := c.ReadWriteClient.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{RequestItems: send}, optFns...)
 		if err != nil {

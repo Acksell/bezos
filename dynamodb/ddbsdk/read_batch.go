@@ -19,7 +19,7 @@ type GetItemsBatchResult struct {
 	// Items has one item per lookup, in the order of the lookups. The item
 	// of a lookup that found nothing, or that is unprocessed, is nil. Use
 	// [GetDef.Decode] to decode one.
-	Items []Item
+	Items []map[string]types.AttributeValue
 	// Missing holds the indices of the lookups that found nothing.
 	Missing []int
 	// Unprocessed holds the lookups DynamoDB did not read, to send again.
@@ -64,7 +64,7 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 // readBatch sends one BatchGetItem request for the lookups and returns the
 // items in their order, and the indices of the missing and the unprocessed
 // ones.
-func readBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Lookup, consistent bool) ([]Item, []int, []int, error) {
+func readBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Lookup, consistent bool) ([]map[string]types.AttributeValue, []int, []int, error) {
 	if len(lookups) == 0 {
 		return nil, nil, nil, nil
 	}
@@ -99,7 +99,7 @@ func readBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Look
 	for i, req := range reqs {
 		index[itemKey(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())] = i
 	}
-	items := make([]Item, len(reqs))
+	items := make([]map[string]types.AttributeValue, len(reqs))
 	read := make([]bool, len(reqs))
 	for name, tableItems := range out.Responses {
 		for _, item := range tableItems {
@@ -133,7 +133,7 @@ func readBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Look
 
 // itemKey identifies an item by its table and the values of its key
 // attributes, for placing the items of a batch.
-func itemKey(tableName string, def table.PrimaryKeyDefinition, item Item) string {
+func itemKey(tableName string, def table.PrimaryKeyDefinition, item map[string]types.AttributeValue) string {
 	var b strings.Builder
 	b.WriteString(tableName)
 	for _, name := range []string{def.PartitionKey.Name, def.SortKey.Name} {

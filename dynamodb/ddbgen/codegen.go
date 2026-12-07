@@ -512,7 +512,7 @@ var tmplFuncs = template.FuncMap{
 		if idx.HasEntity() {
 			return idx.EntityType
 		}
-		return "ddbsdk.Item"
+		return "map[string]types.AttributeValue"
 	},
 	// entityCondition is the sort key condition that limits a query of a
 	// whole partition to the entity of the index: the constant sort key, or
@@ -717,6 +717,12 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 	}
 	if needsTime {
 		imports = append([]string{`"time"`}, imports...)
+	}
+	for _, d := range idxDataList {
+		if !d.HasEntity() {
+			imports = append(imports, `"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"`)
+			break
+		}
 	}
 
 	hasDiscriminators := false

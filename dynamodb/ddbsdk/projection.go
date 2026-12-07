@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/acksell/bezos/dynamodb/table"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // ErrNotAProjection is returned for a read projected onto a struct that is
@@ -49,7 +50,7 @@ func applyCodecOptions(opts []CodecOption) codecOpts {
 // Nothing checks that the item is a T: it decodes whatever attributes the
 // item and T have in common. For the items of a batch or a transaction, use
 // [GetDef.From], which finds the item of each lookup by its key.
-func Decode[T any](item Item, opts ...CodecOption) (T, error) {
+func Decode[T any](item map[string]types.AttributeValue, opts ...CodecOption) (T, error) {
 	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
 }
 
@@ -105,8 +106,9 @@ type projectionAnswer struct {
 var projections sync.Map // projectionKey -> projectionAnswer
 
 // projectionAttributes returns the attributes P holds, after checking that
-// each of them is an attribute of E with the same type. When E is [Item],
-// there is nothing to check against. Do not change the slice it returns.
+// each of them is an attribute of E with the same type. When E is the raw item
+// type map[string]types.AttributeValue, there is nothing to check against.
+// Do not change the slice it returns.
 func projectionAttributes[E, P any](tagKey string) ([]string, error) {
 	key := projectionKey{reflect.TypeFor[E](), reflect.TypeFor[P](), tagKey}
 	if a, ok := projections.Load(key); ok {
@@ -124,7 +126,7 @@ func checkProjection[E, P any](tagKey string) ([]string, error) {
 	}
 	names, pFields := attributeFields(pType, tagKey)
 	eType := reflect.TypeFor[E]()
-	if eType == reflect.TypeFor[Item]() {
+	if eType == reflect.TypeFor[map[string]types.AttributeValue]() {
 		return names, nil
 	}
 	if eType.Kind() != reflect.Struct {
@@ -263,7 +265,7 @@ func appendUnique(attrs []string, name string) []string {
 
 // hasKey reports whether item holds every attribute of key with the same
 // value.
-func hasKey(item Item, key Item) bool {
+func hasKey(item map[string]types.AttributeValue, key map[string]types.AttributeValue) bool {
 	for name, want := range key {
 		got, ok := item[name]
 		if !ok || !isAttrEqual(got, want) {

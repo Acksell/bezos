@@ -8,6 +8,7 @@ import (
 	"github.com/acksell/bezos/dynamodb/ddbsdk/ddbtest"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -52,7 +53,7 @@ func TestNewMemoryClient(t *testing.T) {
 	roundTrip(t, ddbtest.NewMemoryClient(usersTable))
 }
 
-func getUser(t *testing.T, db *ddbsdk.Client, id string) ddbsdk.Item {
+func getUser(t *testing.T, db *ddbsdk.Client, id string) map[string]types.AttributeValue {
 	t.Helper()
 	item, err := db.GetItem(context.Background(), ddbsdk.GetItemRequest{Table: usersTable, Key: userKey(id)})
 	require.NoError(t, err)

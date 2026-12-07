@@ -37,7 +37,7 @@ type Writer interface {
 // interface.
 type Reader interface {
 	// GetItem retrieves a single item. It returns nil if there is none.
-	GetItem(context.Context, Lookup) (Item, error)
+	GetItem(context.Context, Lookup) (map[string]types.AttributeValue, error)
 	// GetItemsTx retrieves several items in one transaction, so they are
 	// read as of one moment (serializable isolation). A transaction is
 	// always strongly consistent.
@@ -60,7 +60,3 @@ type Reader interface {
 	// see [Client.EventuallyConsistent].
 	EventuallyConsistent() EventuallyConsistentReader
 }
-
-// Item represents a raw DynamoDB item as returned from Get operations.
-// Callers should use attributevalue.UnmarshalMap to convert to their struct.
-type Item = map[string]types.AttributeValue
