@@ -132,8 +132,7 @@ func readBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Look
 
 // itemKey identifies an item by its table and the values of its key
 // attributes, for placing the items of a batch. Each value is written with
-// its type and length, so no two keys give the same string, and numbers in
-// a canonical form, so that 1.50 and 1.5 give the same one.
+// its type and length, so no two keys give the same string.
 func itemKey(tableName string, def table.PrimaryKeyDefinition, item map[string]types.AttributeValue) string {
 	var b strings.Builder
 	b.WriteString(tableName)
@@ -146,49 +145,11 @@ func itemKey(tableName string, def table.PrimaryKeyDefinition, item map[string]t
 		case *types.AttributeValueMemberS:
 			b.WriteString("S" + strconv.Itoa(len(v.Value)) + ":" + v.Value)
 		case *types.AttributeValueMemberN:
-			b.WriteString("N" + canonicalNumber(v.Value))
+			b.WriteString("N" + v.Value)
 		case *types.AttributeValueMemberB:
 			b.WriteString("B" + strconv.Itoa(len(v.Value)) + ":")
 			b.Write(v.Value)
 		}
 	}
 	return b.String()
-}
-
-// canonicalNumber writes a DynamoDB number so that equal numbers give the
-// same text: the sign, the significant digits and the exponent of a value
-// read as 0.digits × 10^exponent. Zero is "0". Text that is not a number is
-// returned as it is.
-func canonicalNumber(n string) string {
-	s, neg := n, false
-	switch {
-	case strings.HasPrefix(s, "-"):
-		neg, s = true, s[1:]
-	case strings.HasPrefix(s, "+"):
-		s = s[1:]
-	}
-	mant, exp := s, 0
-	if i := strings.IndexAny(s, "eE"); i >= 0 {
-		e, err := strconv.Atoi(s[i+1:])
-		if err != nil {
-			return n
-		}
-		mant, exp = s[:i], e
-	}
-	intPart, frac, _ := strings.Cut(mant, ".")
-	digits := intPart + frac
-	if digits == "" || strings.Trim(digits, "0123456789") != "" {
-		return n
-	}
-	exp += len(intPart)
-	trimmed := strings.TrimLeft(digits, "0")
-	exp -= len(digits) - len(trimmed)
-	trimmed = strings.TrimRight(trimmed, "0")
-	if trimmed == "" {
-		return "0"
-	}
-	if neg {
-		trimmed = "-" + trimmed
-	}
-	return trimmed + "e" + strconv.Itoa(exp)
 }
