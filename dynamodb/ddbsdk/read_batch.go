@@ -48,7 +48,10 @@ const batchGetLimit = 100
 //		res, err = db.GetItemsBatch(ctx, res.Unprocessed...)
 //		items = append(items, res.Items...)
 //	}
-//	users, err := ddbsdk.DecodeMany[User](items) // the users that exist
+//	if err != nil {
+//		return nil, err
+//	}
+//	return ddbsdk.DecodeMany[User](items) // the users that exist
 //
 // When the lookups are of different entities, use [GetDef.Find] to get
 // the item of each lookup.

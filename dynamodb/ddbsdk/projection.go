@@ -54,21 +54,22 @@ func Decode[T any](item Item, opts ...CodecOption) (T, error) {
 }
 
 // DecodeMany turns the items of a batch or a transaction into a list of T,
-// in the order of the items. Use it when every item is a T, such as after
-// looking up many users:
+// in the order of the items. Use it when every item is a T, such as the
+// items read for many user lookups:
 //
-//	res, err := db.GetItemsBatch(ctx, lookups...)
-//	users, err := ddbsdk.DecodeMany[User](res.Items)
+//	users, err := ddbsdk.DecodeMany[User](items)
+//
+// [Client.GetItemsBatch] shows the whole read.
 //
 // Like [Decode], it does not check that an item is a T. When the items are
 // of different entities, use [GetDef.Find] for each lookup instead.
 func DecodeMany[T any](items []TableItem, opts ...CodecOption) ([]T, error) {
 	tagKey := applyCodecOptions(opts).tagKey
 	out := make([]T, 0, len(items))
-	for _, it := range items {
+	for i, it := range items {
 		v, err := decodeItem[T](it.Item, tagKey)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("item %d, of table %s: %w", i, it.Table, err)
 		}
 		out = append(out, v)
 	}

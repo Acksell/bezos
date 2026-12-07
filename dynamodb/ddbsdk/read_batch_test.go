@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -474,7 +475,8 @@ func TestDecodeMany_ItemThatDoesNotDecodeIsAnError(t *testing.T) {
 		{Table: "t", Item: Item{"name": &types.AttributeValueMemberS{Value: "a"}}},
 		{Table: "t", Item: Item{"name": &types.AttributeValueMemberBOOL{Value: true}}},
 	}
-	if got, err := DecodeMany[testEntity](items); err == nil {
-		t.Fatalf("got %+v, want an error for the item whose name is not a string", got)
+	got, err := DecodeMany[testEntity](items)
+	if err == nil || !strings.Contains(err.Error(), "item 1, of table t") {
+		t.Fatalf("got %+v, %v; want an error that names item 1 of table t", got, err)
 	}
 }
