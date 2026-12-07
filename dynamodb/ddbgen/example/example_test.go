@@ -184,7 +184,7 @@ func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
 	}
 	batch := db.EventuallyConsistent().NewReadBatch(ddbsdk.WithMaxRetries(3))
 	batch.Add(OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123"))
-	if res, err := batch.ExecAll(ctx); err != nil || len(res.Missing) != 0 || !res.Done() {
+	if res, err := batch.ExecAll(ctx); err != nil || len(res.Items) != 2 || !res.Done() {
 		t.Fatalf("got %+v, %v, want both items", res, err)
 	}
 }
@@ -435,36 +435,53 @@ func TestFromPicksEachItemOfABatch(t *testing.T) {
 	user := UserIndex.Get("Ninja123")
 	missing := UserIndex.Get("Nobody")
 
-	for name, read := range map[string]func(...ddbsdk.Lookup) (ddbsdk.ReadResult, error){
-		"batch": func(l ...ddbsdk.Lookup) (ddbsdk.ReadResult, error) {
-			batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
-			batch.Add(l...)
-			return batch.ExecAll(ctx)
-		},
-		"transaction": func(l ...ddbsdk.Lookup) (ddbsdk.ReadResult, error) { return db.GetItemsTx(ctx, l...) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			items, err := read(amount, whole, user, missing)
-			if err != nil {
-				t.Fatalf("read failed: %v", err)
-			}
-			a, err := amount.From(items)
-			if err != nil || a == nil || a.Amount != 10 {
-				t.Fatalf("amount: got %+v, %v", a, err)
-			}
-			o, err := whole.From(items)
-			if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
-				t.Fatalf("whole order: got %+v, %v", o, err)
-			}
-			u, err := user.From(items)
-			if err != nil || u == nil || u.Name != "Ninja" {
-				t.Fatalf("user: got %+v, %v", u, err)
-			}
-			m, err := missing.From(items)
-			if err != nil || m != nil {
-				t.Fatalf("missing user: got %+v, %v, want nil", m, err)
-			}
-		})
+	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(3))
+	batch.Add(amount, whole, user, missing)
+	res, err := batch.ExecAll(ctx)
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	a, err := amount.From(res)
+	if err != nil || a == nil || a.Amount != 10 {
+		t.Fatalf("amount: got %+v, %v", a, err)
+	}
+	o, err := whole.From(res)
+	if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
+		t.Fatalf("whole order: got %+v, %v", o, err)
+	}
+	u, err := user.From(res)
+	if err != nil || u == nil || u.Name != "Ninja" {
+		t.Fatalf("user: got %+v, %v", u, err)
+	}
+	m, err := missing.From(res)
+	if err != nil || m != nil {
+		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
+	}
+}
+
+func TestDecodeEachItemOfATransaction(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	amount := OrderIndex.Get("t1", "2026-01-01").Projection[OrderAmount]()
+	user := UserIndex.Get("Ninja123")
+	missing := UserIndex.Get("Nobody")
+
+	items, err := db.GetItemsTx(ctx, amount, user, missing)
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	a, err := amount.Decode(items[0])
+	if err != nil || a == nil || a.Amount != 10 {
+		t.Fatalf("amount: got %+v, %v", a, err)
+	}
+	u, err := user.Decode(items[1])
+	if err != nil || u == nil || u.Name != "Ninja" {
+		t.Fatalf("user: got %+v, %v", u, err)
+	}
+	m, err := missing.Decode(items[2])
+	if err != nil || m != nil {
+		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}
 }
 

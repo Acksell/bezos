@@ -119,23 +119,20 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
 }
 
-// From finds the item of this lookup in the result of a [ReadBatch] or of
-// [Client.GetItemsTx], and decodes it into T. It returns nil if the item
-// does not exist. The lookups can be of different entities:
+// From finds the item of this lookup in the result of a [ReadBatch], and
+// decodes it into T. It returns nil if the item does not exist. The lookups
+// can be of different entities, and of projections, decoded into the
+// projection:
 //
 //	user := UserIndex.Get("a")
+//	name := UserIndex.Get("b").Projection[UserName]()
 //	order := OrderIndex.Get("t1", "o1")
-//	res, err := db.GetItemsTx(ctx, user, order)
-//	u, err := user.From(res)  // *User
-//	o, err := order.From(res) // *Order
-//
-// and of projections, decoded into the projection:
-//
-//	name := UserIndex.Get("a").Projection[UserName]()
 //	batch := db.NewReadBatch(ddbsdk.WithMaxRetries(5))
-//	batch.Add(name, order)
+//	batch.Add(user, name, order)
 //	res, err := batch.ExecAll(ctx)
-//	n, err := name.From(res) // *UserName
+//	u, err := user.From(res)  // *User
+//	n, err := name.From(res)  // *UserName
+//	o, err := order.From(res) // *Order
 func (d GetDef[T]) From(res ReadResult) (*T, error) {
 	req, err := d.Request()
 	if err != nil {
@@ -153,6 +150,29 @@ func (d GetDef[T]) From(res ReadResult) (*T, error) {
 		return &v, nil
 	}
 	return nil, nil
+}
+
+// Decode decodes the item of this lookup, read by [Client.GetItemsTx], into
+// T. It returns nil for a nil item, which is how a transaction returns an
+// item that does not exist:
+//
+//	user := UserIndex.Get("a")
+//	order := OrderIndex.Get("t1", "o1")
+//	items, err := db.GetItemsTx(ctx, user, order)
+//	u, err := user.Decode(items[0]) // *User
+//	o, err := order.Decode(items[1]) // *Order
+func (d GetDef[T]) Decode(item Item) (*T, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	if item == nil {
+		return nil, nil
+	}
+	v, err := decodeItem[T](item, d.TagKey)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
 }
 
 // trimItem leaves out of item the attributes a projection did not ask for:
@@ -235,62 +255,55 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 }
 
 // GetItemsTx reads several items in one transaction, as of one moment:
-// either all reads succeed or all fail. Use [GetDef.From] to get the item
-// of each lookup from the result. At most 100 lookups (DynamoDB limit),
-// each with its own projection.
+// either all reads succeed or all fail. The result has one item per
+// lookup, in the same order; the item of a lookup that finds nothing is
+// nil. Use [GetDef.Decode] to decode each. At most 100 lookups (DynamoDB
+// limit), each with its own projection.
 //
 // A transaction is always strongly consistent, so it has no eventual
 // variant.
-func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) (ReadResult, error) {
-	res := ReadResult{Items: map[string][]Item{}}
+func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) ([]Item, error) {
 	if len(lookups) == 0 {
-		return res, nil
+		return nil, nil
 	}
 
 	if len(lookups) > 100 {
-		return res, fmt.Errorf("transact get items limited to 100 items, got %d", len(lookups))
+		return nil, fmt.Errorf("transact get items limited to 100 items, got %d", len(lookups))
 	}
 
 	if err := checkLookups(lookups); err != nil {
-		return res, err
+		return nil, err
 	}
-	reqs := make([]GetItemRequest, 0, len(lookups))
 	transactItems := make([]types.TransactGetItem, 0, len(lookups))
 	for _, l := range lookups {
 		item, err := l.Request()
 		if err != nil {
-			return res, err
+			return nil, err
 		}
-		reqs = append(reqs, item)
 		get := &types.Get{
 			TableName: &item.Table.Name,
 			Key:       item.Key.DDB(),
 		}
 
 		if err := applyProjectionToGet(get, item.Projection); err != nil {
-			return res, fmt.Errorf("failed to apply projection: %w", err)
+			return nil, fmt.Errorf("failed to apply projection: %w", err)
 		}
 
 		transactItems = append(transactItems, types.TransactGetItem{Get: get})
 	}
 
-	out, err := c.awsddb.TransactGetItems(ctx, &dynamodbv2.TransactGetItemsInput{
+	res, err := c.awsddb.TransactGetItems(ctx, &dynamodbv2.TransactGetItemsInput{
 		TransactItems: transactItems,
 	})
 	if err != nil {
-		return res, fmt.Errorf("transact get items failed: %w", err)
+		return nil, fmt.Errorf("transact get items failed: %w", err)
 	}
 
-	// The responses are in the order of the lookups.
-	for i, resp := range out.Responses {
-		if resp.Item == nil {
-			res.Missing = append(res.Missing, reqs[i])
-			continue
-		}
-		table := reqs[i].Table.Name
-		res.Items[table] = append(res.Items[table], resp.Item)
+	items := make([]Item, len(res.Responses))
+	for i, resp := range res.Responses {
+		items[i] = resp.Item
 	}
-	return res, nil
+	return items, nil
 }
 
 // checkLookups returns an error for a nil lookup.

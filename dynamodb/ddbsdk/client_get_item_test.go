@@ -280,12 +280,12 @@ func TestGetter_LookupsOfDifferentTypesInOneCall(t *testing.T) {
 	other := NewGet[Item](getterTestTable, getterTestKey("user#2", "profile"))
 	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#3", "profile")}
 
-	res, err := db.GetItemsTx(ctx, typed, other, raw)
+	items, err := db.GetItemsTx(ctx, typed, other, raw)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
-	if len(flat(res)) != 2 || len(res.Missing) != 1 || res.Missing[0].Key.Values.PartitionKey != "user#3" {
-		t.Fatalf("got %v, want user#1 and user#2, and user#3 missing", res)
+	if len(items) != 3 || items[0] == nil || items[1] == nil || items[2] != nil {
+		t.Fatalf("got %v, want user#1, user#2 and nil for the missing user#3", items)
 	}
 
 	batch, err := readAll(ctx, db.NewReadBatch(WithMaxRetries(3)), typed, other, raw)
@@ -447,18 +447,18 @@ func TestGetter_GetItemsTx_MissingItem(t *testing.T) {
 
 	missing := NewGet[testEntity](getterTestTable, getterTestKey("user#404", "profile"))
 	found := NewGet[testEntity](getterTestTable, pk)
-	res, err := db.GetItemsTx(ctx, missing, found)
+	items, err := db.GetItemsTx(ctx, missing, found)
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
-	if len(res.Missing) != 1 || res.Missing[0].Key.Values.PartitionKey != "user#404" {
-		t.Errorf("Missing: got %v, want user#404", res.Missing)
+	if len(items) != 2 || items[0] != nil {
+		t.Fatalf("got %v, want nil for the missing item first", items)
 	}
-	if e, err := missing.From(res); err != nil || e != nil {
-		t.Errorf("missing.From: got %v, %v; want nil", e, err)
+	if e, err := missing.Decode(items[0]); err != nil || e != nil {
+		t.Errorf("missing.Decode: got %v, %v; want nil", e, err)
 	}
-	if e, err := found.From(res); err != nil || e == nil || e.Name != "Alice" {
-		t.Errorf("found.From: got %v, %v; want Alice", e, err)
+	if e, err := found.Decode(items[1]); err != nil || e == nil || e.Name != "Alice" {
+		t.Errorf("found.Decode: got %v, %v; want Alice", e, err)
 	}
 }
 
@@ -616,10 +616,8 @@ func readAll(ctx context.Context, b *ReadBatch, lookups ...Lookup) ([]Item, erro
 	return flat(res), err
 }
 
-// txItems reads the lookups in a transaction and returns the items found.
 func txItems(ctx context.Context, db *Client, lookups ...Lookup) ([]Item, error) {
-	res, err := db.GetItemsTx(ctx, lookups...)
-	return flat(res), err
+	return db.GetItemsTx(ctx, lookups...)
 }
 
 func flat(res ReadResult) []Item {

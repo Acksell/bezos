@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/acksell/bezos/dynamodb/table"
 )
@@ -89,10 +90,34 @@ func projectOnto[T, P any](parent projector) projector {
 	}
 }
 
+type projectionKey struct {
+	e, p   reflect.Type
+	tagKey string
+}
+
+type projectionAnswer struct {
+	attrs []string
+	err   error
+}
+
+// projections remembers the answers of projectionAttributes, so that a read
+// does not walk the structs again each time it runs.
+var projections sync.Map // projectionKey -> projectionAnswer
+
 // projectionAttributes returns the attributes P holds, after checking that
 // each of them is an attribute of E with the same type. When E is [Item],
-// there is nothing to check against.
+// there is nothing to check against. Do not change the slice it returns.
 func projectionAttributes[E, P any](tagKey string) ([]string, error) {
+	key := projectionKey{reflect.TypeFor[E](), reflect.TypeFor[P](), tagKey}
+	if a, ok := projections.Load(key); ok {
+		return a.(projectionAnswer).attrs, a.(projectionAnswer).err
+	}
+	attrs, err := checkProjection[E, P](tagKey)
+	projections.Store(key, projectionAnswer{attrs, err})
+	return attrs, err
+}
+
+func checkProjection[E, P any](tagKey string) ([]string, error) {
 	pType := reflect.TypeFor[P]()
 	if pType.Kind() != reflect.Struct {
 		return nil, fmt.Errorf("%w: %s is not a struct", ErrNotAProjection, pType)

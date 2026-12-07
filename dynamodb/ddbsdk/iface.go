@@ -44,7 +44,7 @@ type Reader interface {
 	//
 	// Maximum 100 items per transaction (DynamoDB limit).
 	// Each item can have its own projection since items may have different schemas.
-	GetItemsTx(context.Context, ...Lookup) (ReadResult, error)
+	GetItemsTx(context.Context, ...Lookup) ([]Item, error)
 	// NewReadBatch starts a batch of lookups, read with BatchGetItem.
 	//
 	// The batch as a whole is not isolated: each item is read on its own.

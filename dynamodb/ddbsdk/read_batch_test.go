@@ -89,8 +89,8 @@ func TestReadBatch_ReadsMoreThan100InChunks(t *testing.T) {
 	if fmt.Sprint(rec.sizes) != "[100 100 50]" {
 		t.Errorf("request sizes: got %v, want [100 100 50]", rec.sizes)
 	}
-	if !res.Done() || len(res.Missing) != 0 || res.Retries != 0 {
-		t.Errorf("got Unprocessed %d, Missing %d, Retries %d; want none", len(res.Unprocessed), len(res.Missing), res.Retries)
+	if !res.Done() || len(flat(res)) != 250 || res.Retries != 0 {
+		t.Errorf("got Unprocessed %d, items %d, Retries %d; want 0, 250, 0", len(res.Unprocessed), len(flat(res)), res.Retries)
 	}
 	for i, l := range lookups {
 		u, err := l.From(res)
@@ -181,8 +181,8 @@ func TestReadBatch_Missing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExecAll: %v", err)
 	}
-	if len(res.Missing) != 1 || res.Missing[0].Key.Values.PartitionKey != "user#404" {
-		t.Fatalf("Missing: got %v, want user#404", res.Missing)
+	if !res.Done() || len(flat(res)) != 1 {
+		t.Fatalf("got %d items, done %v; want 1, done", len(flat(res)), res.Done())
 	}
 	if u, err := missing.From(res); err != nil || u != nil {
 		t.Fatalf("missing.From: got %+v, %v; want nil", u, err)

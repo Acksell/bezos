@@ -8,15 +8,15 @@ import (
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
 	dynamodbv2 "github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// ReadResult holds what a [ReadBatch] or [Client.GetItemsTx] has read.
+// ReadResult holds what a [ReadBatch] has read.
 type ReadResult struct {
-	// Items holds the items read, by the name of their table, as DynamoDB
-	// returns them. Use [GetDef.From] to get the item of a lookup decoded.
+	// Items holds the items read, by the name of their table, as
+	// BatchGetItem returns them. Items that do not exist are not in it. Use
+	// [GetDef.From] to get the item of a lookup decoded.
 	Items map[string][]Item
-	// Missing holds the lookups of items that do not exist.
-	Missing []GetItemRequest
 	// Unprocessed holds the lookups of a batch not read yet: those DynamoDB
 	// sent back unprocessed, and those not sent yet.
 	Unprocessed []GetItemRequest
@@ -41,7 +41,7 @@ func (r ReadResult) Done() bool {
 //	res, err := batch.ExecAll(ctx)
 //	u, err := user.From(res) // *User, nil if it does not exist
 //
-// Each item is read on its own, not as of one moment: use
+// An item looked up twice in one request is rejected by DynamoDB. Each item is read on its own, not as of one moment: use
 // [Client.GetItemsTx] when the items must be consistent with each other.
 // Lookups of one table with different projections are sent as the union of
 // them; [GetDef.From] gives each item as its lookup asked for it.
@@ -80,9 +80,8 @@ func (c *Client) NewReadBatch(opts ...BatchOption) *ReadBatch {
 	return newReadBatch(c.awsddb, true, opts)
 }
 
-// Add adds lookups to the batch. An item looked up twice is an error, as
-// it is for DynamoDB. Errors are returned by [ReadBatch.ExecChunk] and
-// [ReadBatch.ExecAll].
+// Add adds lookups to the batch. Errors are returned by
+// [ReadBatch.ExecChunk] and [ReadBatch.ExecAll].
 func (b *ReadBatch) Add(lookups ...Lookup) {
 	for _, l := range lookups {
 		if l == nil {
@@ -92,10 +91,6 @@ func (b *ReadBatch) Add(lookups ...Lookup) {
 		req, err := l.Request()
 		if err != nil {
 			b.errs = append(b.errs, err)
-			continue
-		}
-		if matchRequest(b.pending, req.Table.Name, req.Key.DDB()) >= 0 {
-			b.errs = append(b.errs, fmt.Errorf("ddbsdk: item looked up twice in table %s", req.Table.Name))
 			continue
 		}
 		b.pending = append(b.pending, req)
@@ -124,34 +119,10 @@ func (b *ReadBatch) ExecChunk(ctx context.Context) (ReadResult, error) {
 		return b.res(), fmt.Errorf("batch get item failed: %w", err)
 	}
 
-	found := make([]bool, len(chunk))
-	unprocessed := make([]bool, len(chunk))
 	for table, items := range res.Responses {
-		for _, item := range items {
-			if i := matchRequest(chunk, table, item); i >= 0 {
-				found[i] = true
-				b.result.Items[table] = append(b.result.Items[table], item)
-			}
-		}
+		b.result.Items[table] = append(b.result.Items[table], items...)
 	}
-	for table, keys := range res.UnprocessedKeys {
-		for _, key := range keys.Keys {
-			if i := matchRequest(chunk, table, key); i >= 0 {
-				unprocessed[i] = true
-			}
-		}
-	}
-
-	var next []GetItemRequest
-	for i, req := range chunk {
-		switch {
-		case found[i]:
-		case unprocessed[i]:
-			next = append(next, req)
-		default:
-			b.result.Missing = append(b.result.Missing, req)
-		}
-	}
+	next := unprocessedRequests(chunk, res.UnprocessedKeys)
 	b.unprocessed = len(next) > 0
 	if b.unprocessed {
 		b.result.Retries++
@@ -167,15 +138,23 @@ func (b *ReadBatch) res() ReadResult {
 	return r
 }
 
-// matchRequest returns the index of the request of reqs that looks up the
-// item of table with the key attributes of item, or -1.
-func matchRequest(reqs []GetItemRequest, table string, item Item) int {
-	for i, req := range reqs {
-		if req.Table.Name == table && hasKey(item, req.Key.DDB()) {
-			return i
+// unprocessedRequests returns the requests of chunk whose keys DynamoDB
+// sent back unprocessed.
+func unprocessedRequests(chunk []GetItemRequest, unprocessed map[string]types.KeysAndAttributes) []GetItemRequest {
+	if len(unprocessed) == 0 {
+		return nil
+	}
+	var next []GetItemRequest
+	for _, req := range chunk {
+		key := req.Key.DDB()
+		for _, k := range unprocessed[req.Table.Name].Keys {
+			if hasKey(k, key) {
+				next = append(next, req)
+				break
+			}
 		}
 	}
-	return -1
+	return next
 }
 
 // ExecAll reads every lookup, a chunk at a time, and sends again the keys
