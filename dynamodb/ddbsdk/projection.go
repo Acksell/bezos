@@ -71,6 +71,24 @@ func MustBeProjectionOf[E, P any](opts ...CodecOption) bool {
 	return true
 }
 
+// projector returns the attributes a projection reads, under a tag key.
+// It runs when the read runs, so that the tag key can be set before or
+// after the projection.
+type projector func(tagKey string) ([]string, error)
+
+// projectOnto projects onto P what parent projected, or T itself when
+// parent is nil, checking both steps.
+func projectOnto[T, P any](parent projector) projector {
+	return func(tagKey string) ([]string, error) {
+		if parent != nil {
+			if _, err := parent(tagKey); err != nil {
+				return nil, err
+			}
+		}
+		return projectionAttributes[T, P](tagKey)
+	}
+}
+
 // projectionAttributes returns the attributes P holds, after checking that
 // each of them is an attribute of E with the same type. When E is [Item],
 // there is nothing to check against.

@@ -3,10 +3,14 @@ package ddbsdk
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
+	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 var queryTestTable = table.TableDefinition{
@@ -316,8 +320,23 @@ func TestQuery_WithFilterExpression(t *testing.T) {
 }
 */
 
+// rawQueries records the raw items DynamoDB returns to queries.
+type rawQueries struct {
+	ddbiface.ReadWriteClient
+	items []map[string]types.AttributeValue
+}
+
+func (r *rawQueries) Query(ctx context.Context, in *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+	out, err := r.ReadWriteClient.Query(ctx, in, optFns...)
+	if err == nil {
+		r.items = append(r.items, out.Items...)
+	}
+	return out, err
+}
+
 func TestQuery_WithProjection(t *testing.T) {
-	db := NewMemoryClient(queryTestTable)
+	raw := &rawQueries{ReadWriteClient: NewMemoryClient(queryTestTable).awsddb}
+	db := NewClient(raw)
 	ctx := context.Background()
 
 	// Create test items
@@ -334,22 +353,35 @@ func TestQuery_WithProjection(t *testing.T) {
 		}
 	}
 
-	// Query with projection - only get name field
-	qb := PartitionQuery(queryTestTable, "user#1")
-	qb.Attributes = []string{"pk", "sk", "name"}
-	querier := db.NewQuery(qb)
+	// Query with projection - only get the name field
+	type nameOnly struct {
+		Name string `dynamodbav:"name"`
+	}
+	qb := PartitionQueryOf[testEntity](queryTestTable, "user#1").Projection[nameOnly]()
+	attrs, err := qb.attributes()
+	if err != nil {
+		t.Fatalf("attributes: %v", err)
+	}
+	if slices.Contains(attrs, "email") || slices.Contains(attrs, "age") || !slices.Contains(attrs, "name") {
+		t.Errorf("attributes: got %v, want name and the key only", attrs)
+	}
 
-	result, err := querier.QueryAll(ctx)
+	result, err := db.NewQuery(qb).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("QueryAll failed: %v", err)
 	}
-
 	if len(result.Items) != 2 {
-		t.Errorf("expected 2 items, got %d", len(result.Items))
+		t.Fatalf("expected 2 items, got %d", len(result.Items))
+	}
+	if result.Items[0].Name != "Alice" || result.Items[1].Name != "Bob" {
+		t.Errorf("got %+v, want Alice and Bob", result.Items)
 	}
 
-	// Verify only projected fields are present
-	for _, item := range result.Items {
+	// DynamoDB returned only the projected attributes and the key.
+	if len(raw.items) != 2 {
+		t.Fatalf("got %d raw items, want 2", len(raw.items))
+	}
+	for _, item := range raw.items {
 		if _, ok := item["email"]; ok {
 			t.Error("expected email field to be excluded")
 		}

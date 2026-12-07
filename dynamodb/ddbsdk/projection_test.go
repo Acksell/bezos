@@ -2,6 +2,7 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -67,23 +68,59 @@ type entityName struct {
 	Name string `dynamodbav:"name"`
 }
 
-func TestWithTagKeyAfterProjectionFails(t *testing.T) {
-	db := NewMemoryClient(getterTestTable)
+type jsonEntity struct {
+	PK   string `json:"pk"`
+	SK   string `json:"sk"`
+	Name string `json:"name"`
+	Age  int    `json:"age"`
+}
+
+type jsonName struct {
+	Name string `json:"name"`
+}
+
+func TestWithTagKeyBeforeOrAfterProjection(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
 	ctx := context.Background()
-
-	get := NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile")).Projection[entityName]().WithTagKey("json")
-	if _, err := db.Get(ctx, get); err == nil {
-		t.Error("Get: expected an error for WithTagKey after Projection")
-	}
-	query := PartitionQueryOf[testEntity](getterTestTable, "user#1").Projection[entityName]().WithTagKey("json")
-	if _, err := db.NewQuery(query).Next(ctx); err == nil {
-		t.Error("Query: expected an error for WithTagKey after Projection")
+	e := testEntity{PK: "user#1", SK: "a", Name: "Alice", Age: 30}
+	if err := db.PutItem(ctx, NewUnsafePut(queryTestTable, queryTestKey(e.PK, e.SK), &e)); err != nil {
+		t.Fatal(err)
 	}
 
-	// The same tag key again, or the tag key set first, is fine.
-	get = NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile")).WithTagKey("json").Projection[entityName]().WithTagKey("json")
-	if _, err := db.Get(ctx, get); err != nil {
-		t.Errorf("Get: %v", err)
+	gets := map[string]GetDef[jsonName]{
+		"before": NewGet[jsonEntity](queryTestTable, queryTestKey("user#1", "a")).WithTagKey("json").Projection[jsonName](),
+		"after":  NewGet[jsonEntity](queryTestTable, queryTestKey("user#1", "a")).Projection[jsonName]().WithTagKey("json"),
+	}
+	for name, get := range gets {
+		got, err := db.Get(ctx, get)
+		if err != nil || got == nil || got.Name != "Alice" {
+			t.Errorf("Get, tag key %s projection: got %v, %v", name, got, err)
+		}
+	}
+
+	queries := map[string]QueryDef[jsonName]{
+		"before": PartitionQueryOf[jsonEntity](queryTestTable, "user#1").WithTagKey("json").Projection[jsonName](),
+		"after":  PartitionQueryOf[jsonEntity](queryTestTable, "user#1").Projection[jsonName]().WithTagKey("json"),
+	}
+	for name, q := range queries {
+		res, err := db.NewQuery(q).QueryAll(ctx)
+		if err != nil || len(res.Items) != 1 || res.Items[0].Name != "Alice" {
+			t.Errorf("query, tag key %s projection: got %v, %v", name, res, err)
+		}
+	}
+}
+
+func TestProjectionChecksEveryStep(t *testing.T) {
+	type wrongAge struct {
+		Age string `json:"age"`
+	}
+	// jsonName is a projection of jsonEntity under "json", wrongAge is not one,
+	// and projecting it further onto struct{} still fails.
+	if _, err := NewGet[jsonEntity](queryTestTable, queryTestKey("a", "b")).Projection[jsonName]().WithTagKey("json").Request(); err != nil {
+		t.Errorf("json: %v", err)
+	}
+	if _, err := NewGet[jsonEntity](queryTestTable, queryTestKey("a", "b")).Projection[wrongAge]().Projection[struct{}]().WithTagKey("json").Request(); !errors.Is(err, ErrNotAProjection) {
+		t.Errorf("got %v, want ErrNotAProjection", err)
 	}
 }
 
@@ -96,8 +133,8 @@ func TestEmptyProjectionReadsOnlyTheKey(t *testing.T) {
 	}
 
 	q := PartitionQueryOf[testEntity](queryTestTable, "user#1").Projection[struct{}]()
-	if want := []string{"pk", "sk"}; !slices.Equal(q.Attributes, want) {
-		t.Fatalf("attributes: got %v, want %v", q.Attributes, want)
+	if attrs, err := q.attributes(); err != nil || !slices.Equal(attrs, []string{"pk", "sk"}) {
+		t.Fatalf("attributes: got %v, %v; want [pk sk]", attrs, err)
 	}
 	res, err := db.NewQuery(q).QueryAll(ctx)
 	if err != nil {
@@ -108,33 +145,15 @@ func TestEmptyProjectionReadsOnlyTheKey(t *testing.T) {
 	}
 }
 
-func TestBatchAsksForAKeyOnce(t *testing.T) {
+func TestBatchRejectsAKeyAskedForTwice(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
-	e := testEntity{PK: "user#1", SK: "profile", Name: "Alice", Email: "alice@example.com"}
-	if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, getterTestKey(e.PK, e.SK), &e)); err != nil {
-		t.Fatal(err)
-	}
 
 	type entityEmail struct {
 		Email string `dynamodbav:"email"`
 	}
 	whole := NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile"))
-	name := whole.Projection[entityName]()
-	email := whole.Projection[entityEmail]()
-	items, err := db.GetItemsBatch(ctx, name, email)
-	if err != nil {
-		t.Fatalf("GetItemsBatch: %v", err)
-	}
-	if len(items) != 1 {
-		t.Fatalf("got %d items, want 1", len(items))
-	}
-	n, err := name.From(items)
-	if err != nil || n == nil || n.Name != "Alice" {
-		t.Fatalf("name: got %v, %v", n, err)
-	}
-	m, err := email.From(items)
-	if err != nil || m == nil || m.Email != "alice@example.com" {
-		t.Fatalf("email: got %v, %v", m, err)
+	if _, err := db.GetItemsBatch(ctx, whole.Projection[entityName](), whole.Projection[entityEmail]()); err == nil {
+		t.Fatal("expected DynamoDB to reject a key asked for twice")
 	}
 }
