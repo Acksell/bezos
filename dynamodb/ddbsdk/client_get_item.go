@@ -174,11 +174,11 @@ func (d GetDef[T]) Find(items []TableItem) (*T, error) {
 }
 
 // isKeyValue reports whether a key attribute has the value want.
-func isKeyValue(av types.AttributeValue, want keyValue) bool {
+func isKeyValue(av types.AttributeValue, want comparableKeyValue) bool {
 	if s, ok := av.(*types.AttributeValueMemberS); ok {
-		return want == keyValue{s: s.Value}
+		return want == comparableKeyValue{s: s.Value}
 	}
-	got, err := keyValueOf(av)
+	got, err := comparableKeyValueOf(av)
 	return err == nil && got == want
 }
 

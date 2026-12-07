@@ -285,7 +285,7 @@ func TestFind_SkipsItemsOfOtherTablesAndWithoutTheKey(t *testing.T) {
 	}
 }
 
-func TestKeyValueOf(t *testing.T) {
+func TestComparableKeyValueOf(t *testing.T) {
 	n := func(s string) types.AttributeValue { return &types.AttributeValueMemberN{Value: s} }
 	// Each group holds one value written in several ways; the groups differ.
 	groups := [][]types.AttributeValue{
@@ -307,9 +307,9 @@ func TestKeyValueOf(t *testing.T) {
 		{&types.AttributeValueMemberB{Value: []byte{0, 255, 1}}},
 		{&types.AttributeValueMemberB{Value: []byte{0, 255}}},
 	}
-	seen := map[keyValue]int{}
+	seen := map[comparableKeyValue]int{}
 	for g, group := range groups {
-		want, err := keyValueOf(group[0])
+		want, err := comparableKeyValueOf(group[0])
 		if err != nil {
 			t.Fatalf("group %d: %v", g, err)
 		}
@@ -318,13 +318,13 @@ func TestKeyValueOf(t *testing.T) {
 		}
 		seen[want] = g
 		for _, av := range group[1:] {
-			if got, err := keyValueOf(av); err != nil || got != want {
+			if got, err := comparableKeyValueOf(av); err != nil || got != want {
 				t.Errorf("group %d: got %+v, %v; want %+v", g, got, err, want)
 			}
 		}
 	}
 	for _, av := range []types.AttributeValue{nil, n("abc"), &types.AttributeValueMemberBOOL{Value: true}} {
-		if _, err := keyValueOf(av); err == nil {
+		if _, err := comparableKeyValueOf(av); err == nil {
 			t.Errorf("%v: expected an error", av)
 		}
 	}

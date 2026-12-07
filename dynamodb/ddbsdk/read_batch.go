@@ -133,11 +133,11 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 
 type comparableItemKey struct {
 	table  string
-	pk, sk keyValue
+	pk, sk comparableKeyValue
 }
 
-// keyValue is the value of a key attribute.
-type keyValue struct {
+// comparableKeyValue is the value of a key attribute.
+type comparableKeyValue struct {
 	s string // a string, or the bytes of a binary value
 	i int64  // a whole number
 	n string // any other number, as its exact value
@@ -146,43 +146,43 @@ type keyValue struct {
 func comparableItemKeyOf(tableName string, def table.PrimaryKeyDefinition, attrs map[string]types.AttributeValue) (comparableItemKey, error) {
 	key := comparableItemKey{table: tableName}
 	var err error
-	if key.pk, err = keyValueOf(attrs[def.PartitionKey.Name]); err != nil {
+	if key.pk, err = comparableKeyValueOf(attrs[def.PartitionKey.Name]); err != nil {
 		return comparableItemKey{}, fmt.Errorf("key attribute %s: %w", def.PartitionKey.Name, err)
 	}
 	if def.SortKey.Name == "" {
 		return key, nil
 	}
-	if key.sk, err = keyValueOf(attrs[def.SortKey.Name]); err != nil {
+	if key.sk, err = comparableKeyValueOf(attrs[def.SortKey.Name]); err != nil {
 		return comparableItemKey{}, fmt.Errorf("key attribute %s: %w", def.SortKey.Name, err)
 	}
 	return key, nil
 }
 
-// keyValueOf returns the value of a key attribute. DynamoDB writes a number
-// as text, and the same number in more than one way (100, 1e2), so a number
-// is kept by its value: a whole one as an int64, any other one as math/big
-// writes it, which does not round.
-func keyValueOf(av types.AttributeValue) (keyValue, error) {
+// comparableKeyValueOf returns the value of a key attribute in a form that
+// can be compared. DynamoDB can write the same number in more than one way
+// (100, 1e2). So a number is stored by its value: a whole number as an
+// int64, and any other number as the exact text that math/big writes.
+func comparableKeyValueOf(av types.AttributeValue) (comparableKeyValue, error) {
 	switch v := av.(type) {
 	case *types.AttributeValueMemberS:
-		return keyValue{s: v.Value}, nil
+		return comparableKeyValue{s: v.Value}, nil
 	case *types.AttributeValueMemberB:
-		return keyValue{s: string(v.Value)}, nil
+		return comparableKeyValue{s: string(v.Value)}, nil
 	case *types.AttributeValueMemberN:
 		if i, err := strconv.ParseInt(v.Value, 10, 64); err == nil {
-			return keyValue{i: i}, nil
+			return comparableKeyValue{i: i}, nil
 		}
 		r, ok := new(big.Rat).SetString(v.Value)
 		if !ok {
-			return keyValue{}, fmt.Errorf("%q is not a number", v.Value)
+			return comparableKeyValue{}, fmt.Errorf("%q is not a number", v.Value)
 		}
 		if r.IsInt() && r.Num().IsInt64() {
-			return keyValue{i: r.Num().Int64()}, nil
+			return comparableKeyValue{i: r.Num().Int64()}, nil
 		}
-		return keyValue{n: r.RatString()}, nil
+		return comparableKeyValue{n: r.RatString()}, nil
 	case nil:
-		return keyValue{}, errors.New("is missing")
+		return comparableKeyValue{}, errors.New("is missing")
 	default:
-		return keyValue{}, fmt.Errorf("has type %T, want a string, a number or a binary value", av)
+		return comparableKeyValue{}, fmt.Errorf("has type %T, want a string, a number or a binary value", av)
 	}
 }
