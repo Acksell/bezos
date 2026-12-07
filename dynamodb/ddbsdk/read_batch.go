@@ -38,7 +38,8 @@ const batchGetLimit = 100
 //
 //	res, err := db.GetItemsBatch(ctx, user, order)
 //	items := res.Items
-//	for !res.Done() {
+//	for err == nil && !res.Done() {
+//		// Wait here before asking again, and give up after some rounds.
 //		res, err = db.GetItemsBatch(ctx, res.Unprocessed...)
 //		items = append(items, res.Items...)
 //	}
