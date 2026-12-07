@@ -15,7 +15,7 @@ import (
 
 // ErrUnprocessed is returned for a lookup that DynamoDB left unprocessed in
 // a batch: whether its item exists is not known until it is read again.
-var ErrUnprocessed = errors.New("ddbsdk: the lookup is unprocessed")
+var ErrUnprocessed = errors.New("ddbsdk: the lookup is unprocessed: send the Unprocessed lookups of the result again")
 
 // GetItemsBatchResult holds what a batch read. Ask it for the item of a
 // lookup with [GetItemsBatchResult.Get] or [GetItemsBatchResult.GetItem].
