@@ -27,4 +27,38 @@
 // You can also run ddb gen from the CLI to regenerate all packages at once:
 //
 //	ddb gen
+//
+// # Queries
+//
+// The generated Partition method queries one partition of an index. Further
+// methods narrow the query by sort key. They are named after the field in
+// the sort key, here orderID in "ORDER#{orderID}":
+//
+//	orders := OrderIndex.Partition(tenantID)  // begins_with(sk, "ORDER#")
+//	orders.OrderIDEquals("b")                 // sk = "ORDER#b"
+//	orders.OrderIDBeginsWith("2026-")         // begins_with(sk, "ORDER#2026-")
+//	orders.OrderIDBetween("b", "d")           // sk BETWEEN "ORDER#b" AND "ORDER#d"
+//	orders.OrderIDGreaterThanOrEqual("b")     // sk BETWEEN "ORDER#b" AND "ORDER#\U0010FFFF"
+//	orders.OrderIDLessThanOrEqual("d")        // sk BETWEEN "ORDER#" AND "ORDER#d"
+//
+// A partition can hold items of several entities. When every sort key of an
+// entity begins with the same text, such as "ORDER#", all its queries read
+// only the sort keys that begin with that text. So they do not return the
+// items of other entities.
+//
+// DynamoDB takes one sort key condition per query. That is why a range with
+// one bound is sent as a BETWEEN: its other bound is the first or the last
+// sort key that begins with "ORDER#". DynamoDB orders strings by their UTF-8
+// bytes, and U+10FFFF is the last character there is, so "ORDER#\U0010FFFF"
+// is the last one. An id that itself begins with U+10FFFF and goes on is
+// past it, and GreaterThanOrEqual does not return it.
+//
+// BETWEEN includes both its bounds, so a strict bound cannot be kept inside
+// "ORDER#". Such a sort key has no GreaterThan and LessThan methods.
+//
+// A sort key that does not begin with fixed text, such as "{id}", has
+// nothing to stay inside. Its methods send the condition as it is, and it
+// has GreaterThan and LessThan too. Its queries can read every item of the
+// partition, so ddb gen fails when another entity shares the partition, and
+// says how to tell the two apart.
 package ddbgen

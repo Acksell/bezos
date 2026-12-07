@@ -231,11 +231,16 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}Between({{skBetweenP
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $idx.SortKey}}, {{skBetweenEndExpr $idx.SortKey}}))
 }
 
-{{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
+{{- /* A strict bound cannot be kept inside a sort key prefix: BETWEEN
+includes both its ends, and DynamoDB takes one sort key condition. So
+GreaterThan and LessThan exist only for a sort key without one. */}}
+{{if not $idx.SortKey.HasRangePrefix -}}
 // {{skPrefix $idx.SortKey}}GreaterThan adds a sort key > condition and returns the final QueryDef.
 func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $idx.SortKey}}))
 }
+
+{{end -}}
 
 // {{skPrefix $idx.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 {{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
@@ -246,10 +251,13 @@ func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThanOrEqual({
 	return q.qd.WithSKCondition({{skFromCondition $idx.SortKey}})
 }
 
+{{if not $idx.SortKey.HasRangePrefix -}}
 // {{skPrefix $idx.SortKey}}LessThan adds a sort key < condition and returns the final QueryDef.
 func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan({{skBoundExpr $idx.SortKey}}))
 }
+
+{{end -}}
 
 // {{skPrefix $idx.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
 {{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
@@ -334,11 +342,16 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Between({{skBe
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $gsi.SortKey}}, {{skBetweenEndExpr $gsi.SortKey}}))
 }
 
-{{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
+{{- /* A strict bound cannot be kept inside a sort key prefix: BETWEEN
+includes both its ends, and DynamoDB takes one sort key condition. So
+GreaterThan and LessThan exist only for a sort key without one. */}}
+{{if not $gsi.SortKey.HasRangePrefix -}}
 // {{skPrefix $gsi.SortKey}}GreaterThan adds a sort key > condition and returns the final query.
 func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $gsi.SortKey}}))
 }
+
+{{end -}}
 
 // {{skPrefix $gsi.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final query.
 {{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
@@ -349,10 +362,13 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThanOrE
 	return q.qd.WithSKCondition({{skFromCondition $gsi.SortKey}})
 }
 
+{{if not $gsi.SortKey.HasRangePrefix -}}
 // {{skPrefix $gsi.SortKey}}LessThan adds a sort key < condition and returns the final query.
 func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.LessThan({{skBoundExpr $gsi.SortKey}}))
 }
+
+{{end -}}
 
 // {{skPrefix $gsi.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final query.
 {{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}

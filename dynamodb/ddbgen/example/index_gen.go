@@ -157,22 +157,12 @@ func (q OrderPrimaryQuery) OrderIDBetween(orderIDStart string, orderIDEnd string
 	return q.qd.WithSKCondition(ddbsdk.Between("ORDER#"+orderIDStart, "ORDER#"+orderIDEnd))
 }
 
-// OrderIDGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDGreaterThan(orderID string) ddbsdk.QueryDef[Order] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("ORDER#" + orderID))
-}
-
 // OrderIDGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 //
 // The query still reads only sort keys that begin with "ORDER#", so items of
 // other entities stored in the same partition are not returned.
 func (q OrderPrimaryQuery) OrderIDGreaterThanOrEqual(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.Between("ORDER#"+orderID, "ORDER#\U0010ffff"))
-}
-
-// OrderIDLessThan adds a sort key < condition and returns the final QueryDef.
-func (q OrderPrimaryQuery) OrderIDLessThan(orderID string) ddbsdk.QueryDef[Order] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("ORDER#" + orderID))
 }
 
 // OrderIDLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
@@ -325,22 +315,12 @@ func (q MessagePrimaryQuery) SequenceNumBetween(sequenceNumStart int64, sequence
 	return q.qd.WithSKCondition(ddbsdk.Between("MSG#"+strconv.FormatInt(sequenceNumStart, 10), "MSG#"+strconv.FormatInt(sequenceNumEnd, 10)))
 }
 
-// SequenceNumGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumGreaterThan(sequenceNum int64) ddbsdk.QueryDef[Message] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("MSG#" + strconv.FormatInt(sequenceNum, 10)))
-}
-
 // SequenceNumGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 //
 // The query still reads only sort keys that begin with "MSG#", so items of
 // other entities stored in the same partition are not returned.
 func (q MessagePrimaryQuery) SequenceNumGreaterThanOrEqual(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.Between("MSG#"+strconv.FormatInt(sequenceNum, 10), "MSG#\U0010ffff"))
-}
-
-// SequenceNumLessThan adds a sort key < condition and returns the final QueryDef.
-func (q MessagePrimaryQuery) SequenceNumLessThan(sequenceNum int64) ddbsdk.QueryDef[Message] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
 // SequenceNumLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
@@ -493,22 +473,12 @@ func (q EventPrimaryQuery) TimestampBetween(timestampStart time.Time, timestampE
 	return q.qd.WithSKCondition(ddbsdk.Between("EVENT#"+fmt.Sprintf("%020d", timestampStart.UnixNano()), "EVENT#"+fmt.Sprintf("%020d", timestampEnd.UnixNano())))
 }
 
-// TimestampGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampGreaterThan(timestamp time.Time) ddbsdk.QueryDef[Event] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
-}
-
 // TimestampGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 //
 // The query still reads only sort keys that begin with "EVENT#", so items of
 // other entities stored in the same partition are not returned.
 func (q EventPrimaryQuery) TimestampGreaterThanOrEqual(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.Between("EVENT#"+fmt.Sprintf("%020d", timestamp.UnixNano()), "EVENT#\U0010ffff"))
-}
-
-// TimestampLessThan adds a sort key < condition and returns the final QueryDef.
-func (q EventPrimaryQuery) TimestampLessThan(timestamp time.Time) ddbsdk.QueryDef[Event] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
 // TimestampLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
@@ -742,22 +712,12 @@ func (q RandomEntityGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.GS
 	return q.qd.WithSKCondition(ddbsdk.Between("SAME#"+idStart, "SAME#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final query.
-func (q RandomEntityGSI1Query) IdGreaterThan(id string) ddbsdk.GSIQueryDef[RandomEntity] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("SAME#" + id))
-}
-
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
 //
 // The query still reads only sort keys that begin with "SAME#", so items of
 // other entities stored in the same partition are not returned.
 func (q RandomEntityGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.Between("SAME#"+id, "SAME#\U0010ffff"))
-}
-
-// IdLessThan adds a sort key < condition and returns the final query.
-func (q RandomEntityGSI1Query) IdLessThan(id string) ddbsdk.GSIQueryDef[RandomEntity] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("SAME#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final query.
@@ -1410,22 +1370,12 @@ func (q BookmarkPrimaryQuery) UrlBetween(urlStart string, urlEnd string) ddbsdk.
 	return q.qd.WithSKCondition(ddbsdk.Between("URL#"+urlStart, "URL#"+urlEnd))
 }
 
-// UrlGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q BookmarkPrimaryQuery) UrlGreaterThan(url string) ddbsdk.QueryDef[Bookmark] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("URL#" + url))
-}
-
 // UrlGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 //
 // The query still reads only sort keys that begin with "URL#", so items of
 // other entities stored in the same partition are not returned.
 func (q BookmarkPrimaryQuery) UrlGreaterThanOrEqual(url string) ddbsdk.QueryDef[Bookmark] {
 	return q.qd.WithSKCondition(ddbsdk.Between("URL#"+url, "URL#\U0010ffff"))
-}
-
-// UrlLessThan adds a sort key < condition and returns the final QueryDef.
-func (q BookmarkPrimaryQuery) UrlLessThan(url string) ddbsdk.QueryDef[Bookmark] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("URL#" + url))
 }
 
 // UrlLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
@@ -1591,22 +1541,12 @@ func (q ArchivedPrimaryQuery) IdBetween(idStart string, idEnd string) ddbsdk.Que
 	return q.qd.WithSKCondition(ddbsdk.Between("ARCHIVED#"+idStart, "ARCHIVED#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q ArchivedPrimaryQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Archived] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("ARCHIVED#" + id))
-}
-
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 //
 // The query still reads only sort keys that begin with "ARCHIVED#", and its
 // discriminator filters out the items of other entities among them.
 func (q ArchivedPrimaryQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Archived] {
 	return q.qd.WithSKCondition(ddbsdk.Between("ARCHIVED#"+id, "ARCHIVED#\U0010ffff"))
-}
-
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q ArchivedPrimaryQuery) IdLessThan(id string) ddbsdk.QueryDef[Archived] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("ARCHIVED#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
@@ -1772,22 +1712,12 @@ func (q TaggedPrimaryQuery) IdBetween(idStart string, idEnd string) ddbsdk.Query
 	return q.qd.WithSKCondition(ddbsdk.Between("TAGGED#"+idStart, "TAGGED#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q TaggedPrimaryQuery) IdGreaterThan(id string) ddbsdk.QueryDef[Tagged] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("TAGGED#" + id))
-}
-
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 //
 // The query still reads only sort keys that begin with "TAGGED#", and its
 // discriminator filters out the items of other entities among them.
 func (q TaggedPrimaryQuery) IdGreaterThanOrEqual(id string) ddbsdk.QueryDef[Tagged] {
 	return q.qd.WithSKCondition(ddbsdk.Between("TAGGED#"+id, "TAGGED#\U0010ffff"))
-}
-
-// IdLessThan adds a sort key < condition and returns the final QueryDef.
-func (q TaggedPrimaryQuery) IdLessThan(id string) ddbsdk.QueryDef[Tagged] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("TAGGED#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
@@ -2044,22 +1974,12 @@ func (q UserGSI1Query) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDe
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+idStart, "USER#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final query.
-func (q UserGSI1Query) IdGreaterThan(id string) ddbsdk.GSIQueryDef[User] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("USER#" + id))
-}
-
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
 //
 // The query still reads only sort keys that begin with "USER#", so items of
 // other entities stored in the same partition are not returned.
 func (q UserGSI1Query) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+id, "USER#\U0010ffff"))
-}
-
-// IdLessThan adds a sort key < condition and returns the final query.
-func (q UserGSI1Query) IdLessThan(id string) ddbsdk.GSIQueryDef[User] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("USER#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final query.
@@ -2141,22 +2061,12 @@ func (q UserGSI2Query) IdBetween(idStart string, idEnd string) ddbsdk.GSIQueryDe
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+idStart, "USER#"+idEnd))
 }
 
-// IdGreaterThan adds a sort key > condition and returns the final query.
-func (q UserGSI2Query) IdGreaterThan(id string) ddbsdk.GSIQueryDef[User] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan("USER#" + id))
-}
-
 // IdGreaterThanOrEqual adds a sort key >= condition and returns the final query.
 //
 // The query still reads only sort keys that begin with "USER#", so items of
 // other entities stored in the same partition are not returned.
 func (q UserGSI2Query) IdGreaterThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+id, "USER#\U0010ffff"))
-}
-
-// IdLessThan adds a sort key < condition and returns the final query.
-func (q UserGSI2Query) IdLessThan(id string) ddbsdk.GSIQueryDef[User] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan("USER#" + id))
 }
 
 // IdLessThanOrEqual adds a sort key <= condition and returns the final query.
