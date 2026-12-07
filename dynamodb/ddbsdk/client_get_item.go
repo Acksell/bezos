@@ -115,18 +115,16 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
 }
 
-// Decode decodes the item of this lookup into T. It returns nil for a nil
-// item, which is how [Client.GetItemsTx] returns an item that does not
-// exist. Its items are in the order of the lookups:
+// Decode decodes an item read with this lookup into T. It returns nil for
+// a nil item, which is how [Client.GetItem] returns an item that does not
+// exist:
 //
 //	user := UserIndex.Get("a")
-//	order := OrderIndex.Get("t1", "o1")
-//	res, err := db.GetItemsTx(ctx, user, order)
-//	u, err := user.Decode(res.Items[0])  // *User
-//	o, err := order.Decode(res.Items[1]) // *Order
+//	item, err := db.GetItem(ctx, user)
+//	u, err := user.Decode(item) // *User
 //
-// The result of [Client.GetItemsBatch] gives the item of a lookup itself;
-// see [GetItemsBatchResult.Get].
+// The results of [Client.GetItemsBatch] and [Client.GetItemsTx] decode the
+// item of a lookup themselves; see [GetItemsBatchResult.Get].
 func (d GetDef[T]) Decode(item map[string]types.AttributeValue) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
@@ -220,19 +218,51 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 	return res.Item, nil
 }
 
-// GetItemsTxResult holds the items a transaction read.
+// GetItemsTxResult holds what a transaction read. Ask it for the item of a
+// lookup with [GetItemsTxResult.Get] or [GetItemsTxResult.GetItem].
 type GetItemsTxResult struct {
-	// Items has one item per lookup, in the order of the lookups; the item
-	// of a lookup that finds nothing is nil. Use [GetDef.Decode] to decode
-	// one.
+	// Items holds the items found, in the order of their lookups.
 	Items []map[string]types.AttributeValue
-	// Missing holds the indices of the lookups that found nothing.
-	Missing []int
+
+	answers map[itemKey]lookupAnswer // what each lookup of the transaction got, by the key of its item
+}
+
+// GetItem returns the item the transaction read for the lookup, or nil if
+// the item does not exist. It returns an error for a lookup that was not
+// in the transaction.
+func (r GetItemsTxResult) GetItem(l Lookup) (map[string]types.AttributeValue, error) {
+	answer, err := findAnswer(r.answers, l)
+	if err != nil {
+		return nil, err
+	}
+	return answer.item, nil
+}
+
+// Get returns the item the transaction read for the lookup, decoded into
+// T, or nil if the item does not exist:
+//
+//	user := UserIndex.Get("a")
+//	order := OrderIndex.Get("t1", "o1")
+//	res, err := db.GetItemsTx(ctx, user, order)
+//	u, err := res.Get(user)  // *User
+//	o, err := res.Get(order) // *Order
+//
+// It returns an error for a lookup that was not in the transaction.
+func (r GetItemsTxResult) Get[T any](def GetDef[T]) (*T, error) {
+	item, err := r.GetItem(def)
+	if err != nil {
+		return nil, err
+	}
+	return def.Decode(item)
 }
 
 // GetItemsTx reads several items in one transaction, as of one moment:
 // either all reads succeed or all fail. At most 100 lookups (DynamoDB
-// limit), each with its own projection.
+// limit), each with its own projection. The result gives the item of each
+// lookup:
+//
+//	res, err := db.GetItemsTx(ctx, user, order)
+//	u, err := res.Get(user) // *User, nil if it does not exist
 //
 // A transaction is always strongly consistent, so it has no eventual
 // variant.
@@ -249,7 +279,8 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) (GetItemsTxR
 		return GetItemsTxResult{}, err
 	}
 	transactItems := make([]types.TransactGetItem, 0, len(lookups))
-	for _, l := range lookups {
+	keys := make([]itemKey, len(lookups))
+	for i, l := range lookups {
 		item, err := l.Request()
 		if err != nil {
 			return GetItemsTxResult{}, err
@@ -257,6 +288,9 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) (GetItemsTxR
 		get := &types.Get{
 			TableName: &item.Table.Name,
 			Key:       item.Key.DDB(),
+		}
+		if keys[i], err = itemKeyOf(item.Table.Name, item.Table.KeyDefinitions, get.Key); err != nil {
+			return GetItemsTxResult{}, fmt.Errorf("lookup %d: %w", i, err)
 		}
 
 		if err := applyProjectionToGet(get, item.Projection); err != nil {
@@ -273,11 +307,15 @@ func (c *Client) GetItemsTx(ctx context.Context, lookups ...Lookup) (GetItemsTxR
 		return GetItemsTxResult{}, fmt.Errorf("transact get items failed: %w", err)
 	}
 
-	res := GetItemsTxResult{Items: make([]map[string]types.AttributeValue, len(out.Responses))}
+	// TransactGetItems returns one response per lookup, in their order.
+	if len(out.Responses) != len(lookups) {
+		return GetItemsTxResult{}, fmt.Errorf("transact get items returned %d responses for %d lookups", len(out.Responses), len(lookups))
+	}
+	res := GetItemsTxResult{answers: make(map[itemKey]lookupAnswer, len(lookups))}
 	for i, resp := range out.Responses {
-		res.Items[i] = resp.Item
-		if resp.Item == nil {
-			res.Missing = append(res.Missing, i)
+		res.answers[keys[i]] = lookupAnswer{lookup: i, item: resp.Item}
+		if resp.Item != nil {
+			res.Items = append(res.Items, resp.Item)
 		}
 	}
 	return res, nil
