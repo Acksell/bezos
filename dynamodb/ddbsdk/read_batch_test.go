@@ -47,7 +47,7 @@ func (c *throttlingClient) BatchGetItem(ctx context.Context, in *dynamodb.BatchG
 			send[name] = sendKA
 		}
 	}
-	out := &dynamodb.BatchGetItemOutput{Responses: map[string][]Item{}}
+	out := &dynamodb.BatchGetItemOutput{Responses: map[string][]map[string]types.AttributeValue{}}
 	if len(send) > 0 {
 		res, err := c.ReadWriteClient.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{RequestItems: send}, optFns...)
 		if err != nil {
@@ -265,14 +265,14 @@ func TestGetItemsBatch_RawProjectionReadsWhatItAsksFor(t *testing.T) {
 func TestFind_SkipsItemsOfOtherTablesAndWithoutTheKey(t *testing.T) {
 	key := getterTestKey("user#1", "profile")
 	lookup := NewGet[testEntity](getterTestTable, key)
-	item := func(name string) Item {
+	item := func(name string) map[string]types.AttributeValue {
 		it := key.DDB()
 		it["name"] = &types.AttributeValueMemberS{Value: name}
 		return it
 	}
 	items := []TableItem{
 		{Table: otherTable.Name, Item: item("other table")},
-		{Table: getterTestTable.Name, Item: Item{"name": &types.AttributeValueMemberS{Value: "no key"}}},
+		{Table: getterTestTable.Name, Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberS{Value: "no key"}}},
 		{Table: getterTestTable.Name, Item: nil},
 		{Table: getterTestTable.Name, Item: getterTestKey("user#2", "profile").DDB()},
 		{Table: getterTestTable.Name, Item: item("the one")},
@@ -460,7 +460,7 @@ func TestDecodeMany(t *testing.T) {
 }
 
 func TestDecodeMany_TagKey(t *testing.T) {
-	items := []TableItem{{Table: "t", Item: Item{"name": &types.AttributeValueMemberS{Value: "a"}}}}
+	items := []TableItem{{Table: "t", Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberS{Value: "a"}}}}
 	type named struct {
 		Name string `json:"name"`
 	}
@@ -472,8 +472,8 @@ func TestDecodeMany_TagKey(t *testing.T) {
 
 func TestDecodeMany_ItemThatDoesNotDecodeIsAnError(t *testing.T) {
 	items := []TableItem{
-		{Table: "t", Item: Item{"name": &types.AttributeValueMemberS{Value: "a"}}},
-		{Table: "t", Item: Item{"name": &types.AttributeValueMemberBOOL{Value: true}}},
+		{Table: "t", Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberS{Value: "a"}}},
+		{Table: "t", Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberBOOL{Value: true}}},
 	}
 	got, err := DecodeMany[testEntity](items)
 	if err == nil || !strings.Contains(err.Error(), "item 1, of table t") {

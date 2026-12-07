@@ -9,6 +9,7 @@ import (
 	"github.com/acksell/bezos/dynamodb/index/indices"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"strconv"
 	"sync"
 	"time"
@@ -68,7 +69,7 @@ func (idx *OrderIndexUtil) Get(tenantID string, orderID string) ddbsdk.GetDef[Or
 
 // Decode decodes a raw item into Order. It decodes any item,
 // whatever entity it holds.
-func (idx *OrderIndexUtil) Decode(item ddbsdk.Item) (Order, error) {
+func (idx *OrderIndexUtil) Decode(item map[string]types.AttributeValue) (Order, error) {
 	return ddbsdk.Decode[Order](item)
 }
 
@@ -230,7 +231,7 @@ func (idx *MessageIndexUtil) Get(chatID string, sequenceNum int64) ddbsdk.GetDef
 
 // Decode decodes a raw item into Message. It decodes any item,
 // whatever entity it holds.
-func (idx *MessageIndexUtil) Decode(item ddbsdk.Item) (Message, error) {
+func (idx *MessageIndexUtil) Decode(item map[string]types.AttributeValue) (Message, error) {
 	return ddbsdk.Decode[Message](item)
 }
 
@@ -392,7 +393,7 @@ func (idx *EventIndexUtil) Get(eventID string, timestamp time.Time) ddbsdk.GetDe
 
 // Decode decodes a raw item into Event. It decodes any item,
 // whatever entity it holds.
-func (idx *EventIndexUtil) Decode(item ddbsdk.Item) (Event, error) {
+func (idx *EventIndexUtil) Decode(item map[string]types.AttributeValue) (Event, error) {
 	return ddbsdk.Decode[Event](item)
 }
 
@@ -567,7 +568,7 @@ func (idx *RandomEntityIndexUtil) Get() ddbsdk.GetDef[RandomEntity] {
 
 // Decode decodes a raw item into RandomEntity. It decodes any item,
 // whatever entity it holds.
-func (idx *RandomEntityIndexUtil) Decode(item ddbsdk.Item) (RandomEntity, error) {
+func (idx *RandomEntityIndexUtil) Decode(item map[string]types.AttributeValue) (RandomEntity, error) {
 	return ddbsdk.Decode[RandomEntity](item)
 }
 
@@ -810,7 +811,7 @@ func (idx *PostIndexUtil) Get(id string) ddbsdk.GetDef[Post] {
 
 // Decode decodes a raw item into Post. It decodes any item,
 // whatever entity it holds.
-func (idx *PostIndexUtil) Decode(item ddbsdk.Item) (Post, error) {
+func (idx *PostIndexUtil) Decode(item map[string]types.AttributeValue) (Post, error) {
 	return ddbsdk.Decode[Post](item)
 }
 
@@ -1059,7 +1060,7 @@ func (idx *CommentIndexUtil) Get(id string) ddbsdk.GetDef[Comment] {
 
 // Decode decodes a raw item into Comment. It decodes any item,
 // whatever entity it holds.
-func (idx *CommentIndexUtil) Decode(item ddbsdk.Item) (Comment, error) {
+func (idx *CommentIndexUtil) Decode(item map[string]types.AttributeValue) (Comment, error) {
 	return ddbsdk.Decode[Comment](item)
 }
 
@@ -1296,7 +1297,7 @@ func (idx *BookmarkIndexUtil) Get(userID string, url string) ddbsdk.GetDef[Bookm
 
 // Decode decodes a raw item into Bookmark. It decodes any item,
 // whatever entity it holds.
-func (idx *BookmarkIndexUtil) Decode(item ddbsdk.Item) (Bookmark, error) {
+func (idx *BookmarkIndexUtil) Decode(item map[string]types.AttributeValue) (Bookmark, error) {
 	return ddbsdk.Decode[Bookmark](item, ddbsdk.TagKey(idx.Definition().TagKey))
 }
 
@@ -1461,7 +1462,7 @@ func (idx *ArchivedIndexUtil) Get(owner string, id string) ddbsdk.GetDef[Archive
 
 // Decode decodes a raw item into Archived. It decodes any item,
 // whatever entity it holds.
-func (idx *ArchivedIndexUtil) Decode(item ddbsdk.Item) (Archived, error) {
+func (idx *ArchivedIndexUtil) Decode(item map[string]types.AttributeValue) (Archived, error) {
 	return ddbsdk.Decode[Archived](item)
 }
 
@@ -1636,7 +1637,7 @@ func (idx *TaggedIndexUtil) Get(owner string, id string) ddbsdk.GetDef[Tagged] {
 
 // Decode decodes a raw item into Tagged. It decodes any item,
 // whatever entity it holds.
-func (idx *TaggedIndexUtil) Decode(item ddbsdk.Item) (Tagged, error) {
+func (idx *TaggedIndexUtil) Decode(item map[string]types.AttributeValue) (Tagged, error) {
 	return ddbsdk.Decode[Tagged](item)
 }
 
@@ -1836,7 +1837,7 @@ func (idx *UserIndexUtil) Get(id string) ddbsdk.GetDef[User] {
 
 // Decode decodes a raw item into User. It decodes any item,
 // whatever entity it holds.
-func (idx *UserIndexUtil) Decode(item ddbsdk.Item) (User, error) {
+func (idx *UserIndexUtil) Decode(item map[string]types.AttributeValue) (User, error) {
 	return ddbsdk.Decode[User](item)
 }
 

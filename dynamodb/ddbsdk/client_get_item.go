@@ -119,7 +119,7 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 // [Client.GetItemsTx], with the name of the table it was read from.
 type TableItem struct {
 	Table string
-	Item  Item
+	Item  map[string]types.AttributeValue
 }
 
 // Find searches items for the item that this lookup asked for, and returns
@@ -189,7 +189,7 @@ func (c *Client) getTyped[T any](ctx context.Context, def GetDef[T], consistent 
 
 // GetItem retrieves a single raw item with a strongly consistent read. It
 // returns nil if the item does not exist.
-func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
+func (c *Client) GetItem(ctx context.Context, l Lookup) (map[string]types.AttributeValue, error) {
 	if err := checkLookups([]Lookup{l}); err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (c *Client) GetItem(ctx context.Context, l Lookup) (Item, error) {
 	return c.getItem(ctx, req, true)
 }
 
-func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (Item, error) {
+func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bool) (map[string]types.AttributeValue, error) {
 	input := &dynamodbv2.GetItemInput{
 		TableName:      &item.Table.Name,
 		Key:            item.Key.DDB(),

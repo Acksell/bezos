@@ -114,7 +114,7 @@ func (idx *{{$idx.Name}}IndexUtil) Get({{allParams $idx}}) ddbsdk.GetDef[{{resul
 {{if $idx.HasEntity}}
 // Decode decodes a raw item into {{$idx.EntityType}}. It decodes any item,
 // whatever entity it holds.
-func (idx *{{$idx.Name}}IndexUtil) Decode(item ddbsdk.Item) ({{$idx.EntityType}}, error) {
+func (idx *{{$idx.Name}}IndexUtil) Decode(item map[string]types.AttributeValue) ({{$idx.EntityType}}, error) {
 	return ddbsdk.Decode[{{$idx.EntityType}}](item{{if $idx.HasTagKey}}, ddbsdk.TagKey(idx.Definition().TagKey){{end}})
 }
 

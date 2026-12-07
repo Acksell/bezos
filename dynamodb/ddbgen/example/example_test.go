@@ -130,7 +130,7 @@ func TestQueryOfAPartitionLeavesOtherEntitiesOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}
-	var items []ddbsdk.Item = raw.Items
+	var items []map[string]types.AttributeValue = raw.Items
 	if len(items) != 4 {
 		t.Fatalf("got %d raw items, want 4", len(items))
 	}
