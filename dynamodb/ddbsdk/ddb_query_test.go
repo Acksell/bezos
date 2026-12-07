@@ -6,8 +6,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
@@ -318,8 +320,23 @@ func TestQuery_WithFilterExpression(t *testing.T) {
 }
 */
 
+// rawQueries records the raw items DynamoDB returns to queries.
+type rawQueries struct {
+	ddbiface.ReadWriteClient
+	items []map[string]types.AttributeValue
+}
+
+func (r *rawQueries) Query(ctx context.Context, in *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+	out, err := r.ReadWriteClient.Query(ctx, in, optFns...)
+	if err == nil {
+		r.items = append(r.items, out.Items...)
+	}
+	return out, err
+}
+
 func TestQuery_WithProjection(t *testing.T) {
-	db := NewMemoryClient(queryTestTable)
+	raw := &rawQueries{ReadWriteClient: NewMemoryClient(queryTestTable).awsddb}
+	db := NewClient(raw)
 	ctx := context.Background()
 
 	// Create test items
@@ -358,6 +375,22 @@ func TestQuery_WithProjection(t *testing.T) {
 	}
 	if result.Items[0].Name != "Alice" || result.Items[1].Name != "Bob" {
 		t.Errorf("got %+v, want Alice and Bob", result.Items)
+	}
+
+	// DynamoDB returned only the projected attributes and the key.
+	if len(raw.items) != 2 {
+		t.Fatalf("got %d raw items, want 2", len(raw.items))
+	}
+	for _, item := range raw.items {
+		if _, ok := item["email"]; ok {
+			t.Error("expected email field to be excluded")
+		}
+		if _, ok := item["age"]; ok {
+			t.Error("expected age field to be excluded")
+		}
+		if _, ok := item["name"]; !ok {
+			t.Error("expected name field to be present")
+		}
 	}
 }
 
