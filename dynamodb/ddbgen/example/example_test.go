@@ -467,7 +467,7 @@ func TestDecodeManyOfOneEntityFromABatch(t *testing.T) {
 	if err != nil || !res.Done() {
 		t.Fatalf("read failed: %v, done %v", err, res.Done())
 	}
-	orders, err := ddbsdk.DecodeMany[Order](res.Items)
+	orders, err := OrderIndex.DecodeMany(res.Items)
 	if err != nil || len(orders) != 2 {
 		t.Fatalf("got %+v, %v, want the two orders that exist", orders, err)
 	}
@@ -580,5 +580,32 @@ func TestEntityWithABinaryConstantSortKey(t *testing.T) {
 	}
 	if len(res.Items) != 1 || res.Items[0].ID != "r1" {
 		t.Fatalf("got %+v, want the one entity", res.Items)
+	}
+}
+
+func TestIndexDecodesWithItsTagKey(t *testing.T) {
+	db := ddbtest.NewMemoryClient(BookmarkTable)
+	ctx := context.Background()
+	for _, b := range []*Bookmark{
+		{UserID: "u1", URL: "a.com", Title: "A"},
+		{UserID: "u1", URL: "b.com", Title: "B"},
+	} {
+		if err := db.PutItem(ctx, BookmarkIndex.UnsafePut(b)); err != nil {
+			t.Fatalf("put failed: %v", err)
+		}
+	}
+
+	// Bookmark has json tags only, which the index knows of.
+	items, err := db.GetItemsTx(ctx, BookmarkIndex.Get("u1", "a.com"), BookmarkIndex.Get("u1", "b.com"))
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	many, err := BookmarkIndex.DecodeMany(items)
+	if err != nil || len(many) != 2 || many[0].Title != "A" || many[1].Title != "B" {
+		t.Fatalf("DecodeMany: got %+v, %v, want the bookmarks A and B", many, err)
+	}
+	one, err := BookmarkIndex.Decode(items[1].Item)
+	if err != nil || one != (Bookmark{UserID: "u1", URL: "b.com", Title: "B"}) {
+		t.Fatalf("Decode: got %+v, %v, want the bookmark B", one, err)
 	}
 }

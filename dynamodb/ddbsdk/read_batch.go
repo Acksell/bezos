@@ -15,9 +15,9 @@ import (
 
 // GetItemsBatchResult is the result of [Client.GetItemsBatch].
 type GetItemsBatchResult struct {
-	// Items holds the items found, in no particular order. Use
-	// [DecodeMany] when they are all of one entity, and [GetDef.Find] to
-	// get the item of a lookup.
+	// Items holds the items found, in no particular order. When they are
+	// all of one entity, decode them with the DecodeMany of its index, such
+	// as UserIndex.DecodeMany. Use [GetDef.Find] to get the item of a lookup.
 	Items []TableItem
 	// Unprocessed holds the lookups DynamoDB skipped. Send them again.
 	Unprocessed []Lookup
@@ -51,7 +51,7 @@ const batchGetLimit = 100
 //	if err != nil {
 //		return nil, err
 //	}
-//	return ddbsdk.DecodeMany[User](items) // the users that exist
+//	return UserIndex.DecodeMany(items) // the users that exist
 //
 // When the lookups are of different entities, use [GetDef.Find] to get
 // the item of each lookup.

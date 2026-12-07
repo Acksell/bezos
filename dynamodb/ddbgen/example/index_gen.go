@@ -66,6 +66,24 @@ func (idx *OrderIndexUtil) Get(tenantID string, orderID string) ddbsdk.GetDef[Or
 	return ddbsdk.NewGet[Order](idx.Definition().Table, idx.PrimaryKey(tenantID, orderID))
 }
 
+// Decode decodes a raw item into Order. It decodes any item,
+// whatever entity it holds.
+func (idx *OrderIndexUtil) Decode(item ddbsdk.Item) (Order, error) {
+	return ddbsdk.Decode[Order](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Order, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := OrderIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *OrderIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Order, error) {
+	return ddbsdk.DecodeMany[Order](items)
+}
+
 // Delete creates a Delete operation.
 func (idx *OrderIndexUtil) Delete(tenantID string, orderID string) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(tenantID, orderID))
@@ -210,6 +228,24 @@ func (idx *MessageIndexUtil) Get(chatID string, sequenceNum int64) ddbsdk.GetDef
 	return ddbsdk.NewGet[Message](idx.Definition().Table, idx.PrimaryKey(chatID, sequenceNum))
 }
 
+// Decode decodes a raw item into Message. It decodes any item,
+// whatever entity it holds.
+func (idx *MessageIndexUtil) Decode(item ddbsdk.Item) (Message, error) {
+	return ddbsdk.Decode[Message](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Message, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := MessageIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *MessageIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Message, error) {
+	return ddbsdk.DecodeMany[Message](items)
+}
+
 // Delete creates a Delete operation.
 func (idx *MessageIndexUtil) Delete(chatID string, sequenceNum int64) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(chatID, sequenceNum))
@@ -352,6 +388,24 @@ func (idx *EventIndexUtil) UnsafePut(e *Event) *ddbsdk.Put {
 // [ddbsdk.Client.Get].
 func (idx *EventIndexUtil) Get(eventID string, timestamp time.Time) ddbsdk.GetDef[Event] {
 	return ddbsdk.NewGet[Event](idx.Definition().Table, idx.PrimaryKey(eventID, timestamp))
+}
+
+// Decode decodes a raw item into Event. It decodes any item,
+// whatever entity it holds.
+func (idx *EventIndexUtil) Decode(item ddbsdk.Item) (Event, error) {
+	return ddbsdk.Decode[Event](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Event, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := EventIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *EventIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Event, error) {
+	return ddbsdk.DecodeMany[Event](items)
 }
 
 // Delete creates a Delete operation.
@@ -509,6 +563,24 @@ func (idx *RandomEntityIndexUtil) UnsafePut(e *RandomEntity) *ddbsdk.Put {
 // [ddbsdk.Client.Get].
 func (idx *RandomEntityIndexUtil) Get() ddbsdk.GetDef[RandomEntity] {
 	return ddbsdk.NewGet[RandomEntity](idx.Definition().Table, idx.PrimaryKey())
+}
+
+// Decode decodes a raw item into RandomEntity. It decodes any item,
+// whatever entity it holds.
+func (idx *RandomEntityIndexUtil) Decode(item ddbsdk.Item) (RandomEntity, error) {
+	return ddbsdk.Decode[RandomEntity](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []RandomEntity, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := RandomEntityIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *RandomEntityIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]RandomEntity, error) {
+	return ddbsdk.DecodeMany[RandomEntity](items)
 }
 
 // Delete creates a Delete operation.
@@ -734,6 +806,24 @@ func (idx *PostIndexUtil) UnsafePut(e *Post) *ddbsdk.Put {
 // [ddbsdk.Client.Get].
 func (idx *PostIndexUtil) Get(id string) ddbsdk.GetDef[Post] {
 	return ddbsdk.NewGet[Post](idx.Definition().Table, idx.PrimaryKey(id))
+}
+
+// Decode decodes a raw item into Post. It decodes any item,
+// whatever entity it holds.
+func (idx *PostIndexUtil) Decode(item ddbsdk.Item) (Post, error) {
+	return ddbsdk.Decode[Post](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Post, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := PostIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *PostIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Post, error) {
+	return ddbsdk.DecodeMany[Post](items)
 }
 
 // Delete creates a Delete operation.
@@ -967,6 +1057,24 @@ func (idx *CommentIndexUtil) Get(id string) ddbsdk.GetDef[Comment] {
 	return ddbsdk.NewGet[Comment](idx.Definition().Table, idx.PrimaryKey(id))
 }
 
+// Decode decodes a raw item into Comment. It decodes any item,
+// whatever entity it holds.
+func (idx *CommentIndexUtil) Decode(item ddbsdk.Item) (Comment, error) {
+	return ddbsdk.Decode[Comment](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Comment, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := CommentIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *CommentIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Comment, error) {
+	return ddbsdk.DecodeMany[Comment](items)
+}
+
 // Delete creates a Delete operation.
 func (idx *CommentIndexUtil) Delete(id string) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(id))
@@ -1186,6 +1294,24 @@ func (idx *BookmarkIndexUtil) Get(userID string, url string) ddbsdk.GetDef[Bookm
 		WithTagKey(idx.Definition().TagKey)
 }
 
+// Decode decodes a raw item into Bookmark. It decodes any item,
+// whatever entity it holds.
+func (idx *BookmarkIndexUtil) Decode(item ddbsdk.Item) (Bookmark, error) {
+	return ddbsdk.Decode[Bookmark](item, ddbsdk.TagKey(idx.Definition().TagKey))
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Bookmark, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := BookmarkIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *BookmarkIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Bookmark, error) {
+	return ddbsdk.DecodeMany[Bookmark](items, ddbsdk.TagKey(idx.Definition().TagKey))
+}
+
 // Delete creates a Delete operation.
 func (idx *BookmarkIndexUtil) Delete(userID string, url string) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(userID, url))
@@ -1331,6 +1457,24 @@ func (idx *ArchivedIndexUtil) UnsafePut(e *Archived) *ddbsdk.Put {
 // [ddbsdk.Client.Get].
 func (idx *ArchivedIndexUtil) Get(owner string, id string) ddbsdk.GetDef[Archived] {
 	return ddbsdk.NewGet[Archived](idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// Decode decodes a raw item into Archived. It decodes any item,
+// whatever entity it holds.
+func (idx *ArchivedIndexUtil) Decode(item ddbsdk.Item) (Archived, error) {
+	return ddbsdk.Decode[Archived](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Archived, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := ArchivedIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *ArchivedIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Archived, error) {
+	return ddbsdk.DecodeMany[Archived](items)
 }
 
 // Delete creates a Delete operation.
@@ -1488,6 +1632,24 @@ func (idx *TaggedIndexUtil) UnsafePut(e *Tagged) *ddbsdk.Put {
 // [ddbsdk.Client.Get].
 func (idx *TaggedIndexUtil) Get(owner string, id string) ddbsdk.GetDef[Tagged] {
 	return ddbsdk.NewGet[Tagged](idx.Definition().Table, idx.PrimaryKey(owner, id))
+}
+
+// Decode decodes a raw item into Tagged. It decodes any item,
+// whatever entity it holds.
+func (idx *TaggedIndexUtil) Decode(item ddbsdk.Item) (Tagged, error) {
+	return ddbsdk.Decode[Tagged](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Tagged, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := TaggedIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *TaggedIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Tagged, error) {
+	return ddbsdk.DecodeMany[Tagged](items)
 }
 
 // Delete creates a Delete operation.
@@ -1670,6 +1832,24 @@ func (idx *UserIndexUtil) SafePut(old *User, new *User) *ddbsdk.PutWithCondition
 // [ddbsdk.Client.Get].
 func (idx *UserIndexUtil) Get(id string) ddbsdk.GetDef[User] {
 	return ddbsdk.NewGet[User](idx.Definition().Table, idx.PrimaryKey(id))
+}
+
+// Decode decodes a raw item into User. It decodes any item,
+// whatever entity it holds.
+func (idx *UserIndexUtil) Decode(item ddbsdk.Item) (User, error) {
+	return ddbsdk.Decode[User](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []User, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := UserIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *UserIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]User, error) {
+	return ddbsdk.DecodeMany[User](items)
 }
 
 // Delete creates a Delete operation.
