@@ -159,10 +159,10 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
-	if u, err := user.Decode(res.Items[0]); err != nil || u == nil {
+	if u, err := res.Get(user); err != nil || u == nil {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	if o, err := order.Decode(res.Items[1]); err != nil || o == nil {
+	if o, err := res.Get(order); err != nil || o == nil {
 		t.Fatalf("order: got %+v, %v", o, err)
 	}
 }
@@ -180,7 +180,7 @@ func TestEventuallyConsistentReadsSayItInTheCall(t *testing.T) {
 	if err != nil || len(res.Items) != 3 {
 		t.Fatalf("got %d orders, %v, want 3", len(res.Items), err)
 	}
-	if res, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123")); err != nil || len(res.Missing) != 0 || !res.Done() {
+	if res, err := db.EventuallyConsistent().GetItemsBatch(ctx, OrderIndex.Get("t1", "2026-01-01"), UserIndex.Get("Ninja123")); err != nil || len(res.Items) != 2 || !res.Done() {
 		t.Fatalf("got %+v, %v, want both items", res, err)
 	}
 }
@@ -422,7 +422,7 @@ func TestProjectedQuery(t *testing.T) {
 	}
 }
 
-func TestDecodeEachItemOfABatch(t *testing.T) {
+func TestGetEachItemOfABatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
@@ -435,19 +435,19 @@ func TestDecodeEachItemOfABatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
-	a, err := amount.Decode(res.Items[0])
+	a, err := res.Get(amount)
 	if err != nil || a == nil || a.Amount != 10 {
 		t.Fatalf("amount: got %+v, %v", a, err)
 	}
-	o, err := whole.Decode(res.Items[1])
+	o, err := res.Get(whole)
 	if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
 		t.Fatalf("whole order: got %+v, %v", o, err)
 	}
-	u, err := user.Decode(res.Items[2])
+	u, err := res.Get(user)
 	if err != nil || u == nil || u.Name != "Ninja" {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	m, err := missing.Decode(res.Items[3])
+	m, err := res.Get(missing)
 	if err != nil || m != nil {
 		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}
