@@ -2,9 +2,10 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math/big"
 	"strconv"
-	"strings"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
@@ -12,16 +13,26 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// GetItemsBatchResult holds the items a batch read.
+// ErrUnprocessed is returned for a lookup that DynamoDB left unprocessed in
+// a batch: whether its item exists is not known until it is read again.
+var ErrUnprocessed = errors.New("ddbsdk: the lookup is unprocessed")
+
+// GetItemsBatchResult holds what a batch read. Ask it for the item of a
+// lookup with [GetItemsBatchResult.Get] or [GetItemsBatchResult.GetItem].
 type GetItemsBatchResult struct {
-	// Items has one item per lookup, in the order of the lookups. The item
-	// of a lookup that found nothing, or that is unprocessed, is nil. Use
-	// [GetDef.Decode] to decode one.
+	// Items holds the items found, in no particular order.
 	Items []Item
-	// Missing holds the indices of the lookups that found nothing.
-	Missing []int
 	// Unprocessed holds the lookups DynamoDB did not read, to send again.
 	Unprocessed []Lookup
+
+	answers map[itemKey]batchAnswer // what each lookup of the batch got, by the key of its item
+}
+
+// batchAnswer is what a lookup of a batch got.
+type batchAnswer struct {
+	lookup      int  // its position among the lookups
+	item        Item // nil if the item does not exist
+	unprocessed bool
 }
 
 // Done reports whether every lookup has been read.
@@ -29,127 +40,206 @@ func (r GetItemsBatchResult) Done() bool {
 	return len(r.Unprocessed) == 0
 }
 
+// GetItem returns the item the batch read for the lookup, or nil if the
+// item does not exist. It returns [ErrUnprocessed] for a lookup DynamoDB
+// left unprocessed, and an error for a lookup that was not in the batch.
+func (r GetItemsBatchResult) GetItem(l Lookup) (Item, error) {
+	if l == nil {
+		return nil, errors.New("lookup is nil")
+	}
+	req, err := l.Request()
+	if err != nil {
+		return nil, err
+	}
+	key, err := itemKeyOf(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())
+	if err != nil {
+		return nil, err
+	}
+	answer, ok := r.answers[key]
+	if !ok {
+		return nil, errors.New("the lookup was not in the batch")
+	}
+	if answer.unprocessed {
+		return nil, ErrUnprocessed
+	}
+	return answer.item, nil
+}
+
+// Get returns the item the batch read for the lookup, decoded into T, or
+// nil if the item does not exist:
+//
+//	user := UserIndex.Get("a")
+//	order := OrderIndex.Get("t1", "o1")
+//	res, err := db.GetItemsBatch(ctx, user, order)
+//	u, err := res.Get(user)  // *User
+//	o, err := res.Get(order) // *Order
+//
+// It returns [ErrUnprocessed] for a lookup DynamoDB left unprocessed, and
+// an error for a lookup that was not in the batch.
+func (r GetItemsBatchResult) Get[T any](def GetDef[T]) (*T, error) {
+	item, err := r.GetItem(def)
+	if err != nil {
+		return nil, err
+	}
+	return def.Decode(item)
+}
+
 const batchGetLimit = 100
 
 // GetItemsBatch reads several items in one BatchGetItem request, with
 // strongly consistent reads. At most 100 lookups (DynamoDB limit). The
-// lookups DynamoDB did not read come back in Unprocessed; send them again,
-// preferably after a backoff:
+// result gives the item of each lookup:
 //
-//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	res, err := db.GetItemsBatch(ctx, user, order)
+//	u, err := res.Get(user) // *User, nil if it does not exist
+//
+// The lookups DynamoDB did not read come back in Unprocessed; send them
+// again, preferably after a backoff:
+//
 //	res2, err := db.GetItemsBatch(ctx, res.Unprocessed...)
-//
-// The items of res2 are in the order of res.Unprocessed.
 //
 // Each item is read on its own, not as of one moment: use
 // [Client.GetItemsTx] when the items must be consistent with each other.
 // An item looked up twice is rejected by DynamoDB. A projected item always
-// holds its key attributes too, which place it among the results.
+// holds its key attributes too.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {
 	return getItemsBatch(ctx, c.awsddb, lookups, true)
 }
 
+// getItemsBatch sends one BatchGetItem request for the lookups.
 func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Lookup, consistent bool) (GetItemsBatchResult, error) {
-	items, missing, unprocessed, err := readBatch(ctx, ddb, lookups, consistent)
-	res := GetItemsBatchResult{Items: items, Missing: missing}
-	for _, i := range unprocessed {
-		res.Unprocessed = append(res.Unprocessed, lookups[i])
-	}
-	return res, err
-}
-
-// readBatch sends one BatchGetItem request for the lookups and returns the
-// items in their order, and the indices of the missing and the unprocessed
-// ones.
-func readBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []Lookup, consistent bool) ([]Item, []int, []int, error) {
 	if len(lookups) == 0 {
-		return nil, nil, nil, nil
+		return GetItemsBatchResult{}, nil
 	}
 	if len(lookups) > batchGetLimit {
-		return nil, nil, nil, fmt.Errorf("batch get items limited to %d items, got %d", batchGetLimit, len(lookups))
+		return GetItemsBatchResult{}, fmt.Errorf("batch get items limited to %d items, got %d", batchGetLimit, len(lookups))
 	}
 	if err := checkLookups(lookups); err != nil {
-		return nil, nil, nil, err
+		return GetItemsBatchResult{}, err
 	}
+	res := GetItemsBatchResult{answers: make(map[itemKey]batchAnswer, len(lookups))}
 	reqs := make([]GetItemRequest, len(lookups))
 	defs := map[string]table.PrimaryKeyDefinition{}
 	for i, l := range lookups {
 		req, err := l.Request()
 		if err != nil {
-			return nil, nil, nil, err
+			return GetItemsBatchResult{}, err
+		}
+		key, err := itemKeyOf(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())
+		if err != nil {
+			return GetItemsBatchResult{}, fmt.Errorf("lookup %d: %w", i, err)
 		}
 		reqs[i] = req
 		defs[req.Table.Name] = req.Table.KeyDefinitions
+		res.answers[key] = batchAnswer{lookup: i}
 	}
 	requestItems, mixed, err := buildBatchRequestItems(reqs, consistent)
 	if err != nil {
-		return nil, nil, nil, err
+		return GetItemsBatchResult{}, err
 	}
 	out, err := ddb.BatchGetItem(ctx, &dynamodbv2.BatchGetItemInput{RequestItems: requestItems})
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("batch get item failed: %w", err)
+		return GetItemsBatchResult{}, fmt.Errorf("batch get item failed: %w", err)
 	}
 
-	// DynamoDB returns the items by table, in no order: place each by its
-	// table and key.
-	index := make(map[string]int, len(reqs))
-	for i, req := range reqs {
-		index[itemKey(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())] = i
+	// DynamoDB returns the items by table, in no order, and without saying
+	// which lookup each answers: the key of an item tells.
+	answerOf := func(tableName string, attrs map[string]types.AttributeValue) (itemKey, batchAnswer, error) {
+		key, err := itemKeyOf(tableName, defs[tableName], attrs)
+		if err != nil {
+			return key, batchAnswer{}, fmt.Errorf("batch get: table %s: %w", tableName, err)
+		}
+		answer, ok := res.answers[key]
+		if !ok {
+			return key, batchAnswer{}, fmt.Errorf("batch get: table %s returned a key that matches no lookup", tableName)
+		}
+		return key, answer, nil
 	}
-	items := make([]Item, len(reqs))
-	read := make([]bool, len(reqs))
 	for name, tableItems := range out.Responses {
 		for _, item := range tableItems {
-			i, ok := index[itemKey(name, defs[name], item)]
-			if !ok {
-				return nil, nil, nil, fmt.Errorf("batch get: table %s returned an item that matches no lookup", name)
+			key, answer, err := answerOf(name, item)
+			if err != nil {
+				return GetItemsBatchResult{}, err
 			}
 			if mixed[name] {
-				item = trimItem(item, reqs[i].Projection, reqs[i].Table)
+				req := reqs[answer.lookup]
+				item = trimItem(item, req.Projection, req.Table)
 			}
-			items[i], read[i] = item, true
+			answer.item = item
+			res.answers[key] = answer
+			res.Items = append(res.Items, item)
 		}
 	}
-	var unprocessed []int
 	for name, ka := range out.UnprocessedKeys {
-		for _, key := range ka.Keys {
-			i, ok := index[itemKey(name, defs[name], key)]
-			if !ok {
-				return nil, nil, nil, fmt.Errorf("batch get: table %s returned an unprocessed key that matches no lookup", name)
+		for _, attrs := range ka.Keys {
+			key, answer, err := answerOf(name, attrs)
+			if err != nil {
+				return GetItemsBatchResult{}, err
 			}
-			unprocessed = append(unprocessed, i)
-			read[i] = true
+			answer.unprocessed = true
+			res.answers[key] = answer
+			res.Unprocessed = append(res.Unprocessed, lookups[answer.lookup])
 		}
 	}
-	var missing []int
-	for i, r := range read {
-		if !r {
-			missing = append(missing, i)
-		}
-	}
-	return items, missing, unprocessed, nil
+	return res, nil
 }
 
 // itemKey identifies an item by its table and the values of its key
-// attributes, for placing the items of a batch. Each value is written with
-// its type and length, so no two keys give the same string.
-func itemKey(tableName string, def table.PrimaryKeyDefinition, item Item) string {
-	var b strings.Builder
-	b.WriteString(tableName)
-	for _, name := range []string{def.PartitionKey.Name, def.SortKey.Name} {
-		if name == "" {
-			continue
-		}
-		b.WriteByte(0)
-		switch v := item[name].(type) {
-		case *types.AttributeValueMemberS:
-			b.WriteString("S" + strconv.Itoa(len(v.Value)) + ":" + v.Value)
-		case *types.AttributeValueMemberN:
-			b.WriteString("N" + v.Value)
-		case *types.AttributeValueMemberB:
-			b.WriteString("B" + strconv.Itoa(len(v.Value)) + ":")
-			b.Write(v.Value)
-		}
+// attributes. It is comparable, so that it can be the key of a map, and two
+// of them are equal exactly when DynamoDB holds them to be the same item.
+type itemKey struct {
+	table  string
+	pk, sk keyValue
+}
+
+// keyValue is the value of a key attribute. A table fixes the type of each
+// of its key attributes, so a string and a binary value never meet.
+type keyValue struct {
+	s string // a string, or the bytes of a binary value
+	i int64  // a whole number
+	n string // any other number, as its exact value
+}
+
+func itemKeyOf(tableName string, def table.PrimaryKeyDefinition, attrs map[string]types.AttributeValue) (itemKey, error) {
+	key := itemKey{table: tableName}
+	var err error
+	if key.pk, err = keyValueOf(attrs[def.PartitionKey.Name]); err != nil {
+		return itemKey{}, fmt.Errorf("key attribute %s: %w", def.PartitionKey.Name, err)
 	}
-	return b.String()
+	if def.SortKey.Name == "" {
+		return key, nil
+	}
+	if key.sk, err = keyValueOf(attrs[def.SortKey.Name]); err != nil {
+		return itemKey{}, fmt.Errorf("key attribute %s: %w", def.SortKey.Name, err)
+	}
+	return key, nil
+}
+
+// keyValueOf returns the value of a key attribute. DynamoDB writes a number
+// as text, and the same number in more than one way (100, 1e2), so a number
+// is kept by its value: a whole one as an int64, any other one as math/big
+// writes it, which does not round.
+func keyValueOf(av types.AttributeValue) (keyValue, error) {
+	switch v := av.(type) {
+	case *types.AttributeValueMemberS:
+		return keyValue{s: v.Value}, nil
+	case *types.AttributeValueMemberB:
+		return keyValue{s: string(v.Value)}, nil
+	case *types.AttributeValueMemberN:
+		if i, err := strconv.ParseInt(v.Value, 10, 64); err == nil {
+			return keyValue{i: i}, nil
+		}
+		r, ok := new(big.Rat).SetString(v.Value)
+		if !ok {
+			return keyValue{}, fmt.Errorf("%q is not a number", v.Value)
+		}
+		if r.IsInt() && r.Num().IsInt64() {
+			return keyValue{i: r.Num().Int64()}, nil
+		}
+		return keyValue{n: r.RatString()}, nil
+	case nil:
+		return keyValue{}, errors.New("is missing")
+	default:
+		return keyValue{}, fmt.Errorf("has type %T, want a string, a number or a binary value", av)
+	}
 }

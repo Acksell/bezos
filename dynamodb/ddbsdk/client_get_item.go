@@ -116,14 +116,17 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 }
 
 // Decode decodes the item of this lookup into T. It returns nil for a nil
-// item, which is how the reads of several items return an item that does
-// not exist. The items of those reads are in the order of the lookups:
+// item, which is how [Client.GetItemsTx] returns an item that does not
+// exist. Its items are in the order of the lookups:
 //
 //	user := UserIndex.Get("a")
 //	order := OrderIndex.Get("t1", "o1")
 //	res, err := db.GetItemsTx(ctx, user, order)
 //	u, err := user.Decode(res.Items[0])  // *User
 //	o, err := order.Decode(res.Items[1]) // *Order
+//
+// The result of [Client.GetItemsBatch] gives the item of a lookup itself;
+// see [GetItemsBatchResult.Get].
 func (d GetDef[T]) Decode(item Item) (*T, error) {
 	if d.err != nil {
 		return nil, d.err

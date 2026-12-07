@@ -618,21 +618,10 @@ func TestGetter_NilLookup(t *testing.T) {
 // returns the items found.
 func readAll(ctx context.Context, get func(context.Context, ...Lookup) (GetItemsBatchResult, error), lookups ...Lookup) ([]Item, error) {
 	res, err := get(ctx, lookups...)
-	return flat(res), err
+	return res.Items, err
 }
 
 func txItems(ctx context.Context, db *Client, lookups ...Lookup) ([]Item, error) {
 	res, err := db.GetItemsTx(ctx, lookups...)
 	return res.Items, err
-}
-
-// flat returns the items found.
-func flat(res GetItemsBatchResult) []Item {
-	var items []Item
-	for _, item := range res.Items {
-		if item != nil {
-			items = append(items, item)
-		}
-	}
-	return items
 }
