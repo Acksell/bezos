@@ -284,12 +284,17 @@ func TestGetter_LookupsOfDifferentTypesInOneCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
-	items := res.Items
-	if len(res.Missing) != 1 || res.Missing[0] != 2 {
-		t.Fatalf("Missing: got %v, want [2]", res.Missing)
+	if len(res.Items) != 2 {
+		t.Fatalf("got %d items, want user#1 and user#2", len(res.Items))
 	}
-	if len(items) != 3 || items[0] == nil || items[1] == nil || items[2] != nil {
-		t.Fatalf("got %v, want user#1, user#2 and nil for the missing user#3", items)
+	if u, err := res.Get(typed); err != nil || u == nil || u.Name != "Alice" {
+		t.Errorf("typed: got %+v, %v; want Alice", u, err)
+	}
+	if item, err := res.GetItem(other); err != nil || item == nil {
+		t.Errorf("other: got %v, %v; want user#2", item, err)
+	}
+	if item, err := res.GetItem(raw); err != nil || item != nil {
+		t.Errorf("raw: got %v, %v; want nil for the missing user#3", item, err)
 	}
 
 	batch, err := readAll(ctx, db.GetItemsBatch, typed, other, raw)
@@ -455,15 +460,68 @@ func TestGetter_GetItemsTx_MissingItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsTx failed: %v", err)
 	}
-	items := res.Items
-	if len(items) != 2 || items[0] != nil {
-		t.Fatalf("got %v, want nil for the missing item first", items)
+	if len(res.Items) != 1 {
+		t.Fatalf("got %d items, want only the one found", len(res.Items))
 	}
-	if e, err := missing.Decode(items[0]); err != nil || e != nil {
-		t.Errorf("missing.Decode: got %v, %v; want nil", e, err)
+	if e, err := res.Get(missing); err != nil || e != nil {
+		t.Errorf("missing: got %v, %v; want nil", e, err)
 	}
-	if e, err := found.Decode(items[1]); err != nil || e == nil || e.Name != "Alice" {
-		t.Errorf("found.Decode: got %v, %v; want Alice", e, err)
+	if e, err := res.Get(found); err != nil || e == nil || e.Name != "Alice" {
+		t.Errorf("found: got %v, %v; want Alice", e, err)
+	}
+	notRead := NewGet[testEntity](getterTestTable, getterTestKey("user#2", "profile"))
+	if _, err := res.Get(notRead); err == nil {
+		t.Error("expected an error for a lookup that was not in the transaction")
+	}
+	if _, err := res.GetItem(nil); err == nil {
+		t.Error("expected an error for a nil lookup")
+	}
+}
+
+func TestGetter_GetItemsTx_TellsTablesApart(t *testing.T) {
+	db := NewMemoryClient(getterTestTable, otherTable)
+	ctx := context.Background()
+	key := getterTestKey("user#1", "profile")
+	for _, put := range []*Put{
+		NewUnsafePut(getterTestTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "in getter table"}),
+		NewUnsafePut(otherTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "in other table"}),
+	} {
+		if err := db.PutItem(ctx, put); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := NewGet[testEntity](getterTestTable, key)
+	b := NewGet[testEntity](otherTable, key)
+	res, err := db.GetItemsTx(ctx, b, a)
+	if err != nil {
+		t.Fatalf("GetItemsTx failed: %v", err)
+	}
+	if got, err := res.Get(a); err != nil || got == nil || got.Name != "in getter table" {
+		t.Errorf("a: got %+v, %v", got, err)
+	}
+	if got, err := res.Get(b); err != nil || got == nil || got.Name != "in other table" {
+		t.Errorf("b: got %+v, %v", got, err)
+	}
+}
+
+func TestGetter_GetItemsTx_ProjectionWithoutTheKey(t *testing.T) {
+	db := NewMemoryClient(getterTestTable)
+	ctx := context.Background()
+	key := getterTestKey("user#1", "profile")
+	if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "Alice", Email: "a@x"})); err != nil {
+		t.Fatal(err)
+	}
+	raw := GetItemRequest{Table: getterTestTable, Key: key, Projection: []string{"name"}}
+	res, err := db.GetItemsTx(ctx, raw)
+	if err != nil {
+		t.Fatalf("GetItemsTx failed: %v", err)
+	}
+	item, err := res.GetItem(raw)
+	if err != nil || item == nil {
+		t.Fatalf("got %v, %v; want the item", item, err)
+	}
+	if _, ok := item["pk"]; ok {
+		t.Errorf("the item holds its key, which the projection left out: %v", item)
 	}
 }
 

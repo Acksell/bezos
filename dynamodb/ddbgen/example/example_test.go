@@ -453,7 +453,7 @@ func TestGetEachItemOfABatch(t *testing.T) {
 	}
 }
 
-func TestDecodeEachItemOfATransaction(t *testing.T) {
+func TestGetEachItemOfATransaction(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
@@ -465,16 +465,15 @@ func TestDecodeEachItemOfATransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
-	items := res.Items
-	a, err := amount.Decode(items[0])
+	a, err := res.Get(amount)
 	if err != nil || a == nil || a.Amount != 10 {
 		t.Fatalf("amount: got %+v, %v", a, err)
 	}
-	u, err := user.Decode(items[1])
+	u, err := res.Get(user)
 	if err != nil || u == nil || u.Name != "Ninja" {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	m, err := missing.Decode(items[2])
+	m, err := res.Get(missing)
 	if err != nil || m != nil {
 		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}
