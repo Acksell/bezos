@@ -295,9 +295,11 @@ func checkLookups(lookups []Lookup) error {
 // are sent the union of them, and a lookup without a projection makes the
 // whole items of its table be read. It returns the tables whose lookups
 // differ in projection, whose items must be trimmed back to the projection
-// of their lookup.
+// of their lookup. A projection always reads the key attributes too, so that
+// every item returned can be matched to its lookup.
 func buildBatchRequestItems(reqs []GetItemRequest, consistent bool) (map[string]types.KeysAndAttributes, map[string]bool, error) {
 	type tableLookups struct {
+		def   table.TableDefinition
 		keys  []map[string]types.AttributeValue
 		attrs []string
 		whole bool
@@ -309,7 +311,7 @@ func buildBatchRequestItems(reqs []GetItemRequest, consistent bool) (map[string]
 	for _, item := range reqs {
 		tl, ok := byTable[item.Table.Name]
 		if !ok {
-			tl = &tableLookups{first: item.Projection}
+			tl = &tableLookups{def: item.Table, first: item.Projection}
 			byTable[item.Table.Name] = tl
 			order = append(order, item.Table.Name)
 		} else if !slices.Equal(tl.first, item.Projection) {
@@ -339,7 +341,7 @@ func buildBatchRequestItems(reqs []GetItemRequest, consistent bool) (map[string]
 			Keys:           tl.keys,
 		}
 		if !tl.whole {
-			if err := applyProjectionToKeysAndAttributes(&keysAndAttrs, tl.attrs); err != nil {
+			if err := applyProjectionToKeysAndAttributes(&keysAndAttrs, withKeyAttributes(tl.attrs, tl.def)); err != nil {
 				return nil, nil, fmt.Errorf("failed to apply projection: %w", err)
 			}
 		}
