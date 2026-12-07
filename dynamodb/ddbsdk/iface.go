@@ -44,6 +44,10 @@ type Reader interface {
 	//
 	// Maximum 100 items per transaction (DynamoDB limit).
 	// Each item can have its own projection since items may have different schemas.
+	//
+	// It returns the items found, in the order of their lookups. An item
+	// that does not exist has no entry, so a position in the result is not
+	// the position of a lookup: use [GetDef.Find] to get the item of one.
 	GetItemsTx(context.Context, ...Lookup) ([]TableItem, error)
 	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
