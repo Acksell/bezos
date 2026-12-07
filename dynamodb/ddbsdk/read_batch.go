@@ -56,12 +56,11 @@ const batchGetLimit = 100
 // When the lookups are of different entities, use [GetDef.Find] to get
 // the item of each lookup.
 //
-// Each item is read with strong consistency. The batch as a whole has
-// read-committed isolation. It returns only committed values, but it does
-// not read the items as one snapshot. If a transaction writes to two of
+// Each individual item is read with strong consistency, but the batch as a
+// whole is not a point-in-time snapshot: if a transaction writes to two of
 // the items while the batch runs, the result can hold one item from before
-// that write and the other from after it. Use [Client.GetItemsTx] for
-// serializable isolation.
+// that write and the other from after it. Use [Client.GetItemsTx] to read
+// the items in isolation from other transactions.
 //
 // DynamoDB rejects a batch that looks up the same item twice.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {

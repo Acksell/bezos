@@ -52,10 +52,11 @@ type Reader interface {
 	GetItemsTx(context.Context, ...Lookup) ([]TableItem, error)
 	// GetItemsBatch retrieves up to 100 items in one BatchGetItem request.
 	//
-	// The batch as a whole has read-committed isolation. Each item is read
-	// on its own. If a transaction is writing some of the items at the same
-	// time, the result can hold the new state of some and the old state of
-	// others. Use GetItemsTx for serializable isolation.
+	// The batch as a whole is not a point-in-time snapshot: if a
+	// transaction writes to two of the items while the batch runs, the
+	// result can hold one item from before that write and the other from
+	// after it. Use GetItemsTx to read the items in isolation from other
+	// transactions.
 	//
 	// It sends one request and does not retry. The lookups that DynamoDB
 	// skipped come back in the result's Unprocessed. Send them again.
