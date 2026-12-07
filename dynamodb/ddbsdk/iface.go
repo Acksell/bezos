@@ -51,6 +51,9 @@ type Reader interface {
 	// If a transaction is writing some of the items at the same time, the
 	// result can hold the new state of some and the old state of others.
 	// Use GetItemsTx when the items must be consistent with each other.
+	//
+	// It sends one request and does not retry: the lookups DynamoDB leaves
+	// unprocessed come back in the result's Unprocessed, to be sent again.
 	GetItemsBatch(context.Context, ...Lookup) (GetItemsBatchResult, error)
 
 	// EventuallyConsistent returns the reads with eventual consistency;

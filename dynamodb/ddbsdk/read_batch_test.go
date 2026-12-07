@@ -211,6 +211,9 @@ func TestGetItemsBatch_AtMost100(t *testing.T) {
 	for i := range lookups {
 		lookups[i] = NewGet[testEntity](getterTestTable, getterTestKey(fmt.Sprint(i), "x"))
 	}
+	if _, err := db.GetItemsBatch(context.Background(), lookups[:100]...); err != nil {
+		t.Fatalf("100 lookups: %v", err)
+	}
 	if _, err := db.GetItemsBatch(context.Background(), lookups...); err == nil {
 		t.Fatal("expected an error for 101 lookups")
 	}
@@ -247,6 +250,39 @@ func TestGetItemsBatch_TrimsMixedProjections(t *testing.T) {
 	}
 }
 
+type taggedEntity struct {
+	PK   string   `dynamodbav:"pk"`
+	SK   string   `dynamodbav:"sk"`
+	Name string   `dynamodbav:"name"`
+	Tags []string `dynamodbav:"tags"`
+}
+
+func (e *taggedEntity) IsValid() error { return nil }
+
+func TestGetItemsBatch_TrimKeepsListIndexProjection(t *testing.T) {
+	db := NewMemoryClient(getterTestTable)
+	ctx := context.Background()
+	lookups := putUsers(t, db, 2)
+	if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, getterTestKey("user#0", "profile"), &taggedEntity{PK: "user#0", SK: "profile", Name: "a", Tags: []string{"x", "y"}})); err != nil {
+		t.Fatal(err)
+	}
+	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#0", "profile"), Projection: []string{"tags[0]"}}
+	res, err := db.GetItemsBatch(ctx, raw, lookups[1])
+	if err != nil {
+		t.Fatalf("GetItemsBatch: %v", err)
+	}
+	projected, err := res.GetItem(raw)
+	if err != nil || projected == nil {
+		t.Fatalf("projected: got %v, %v", projected, err)
+	}
+	if _, ok := projected["tags"]; !ok {
+		t.Errorf("the projected item lacks tags: %v", projected)
+	}
+	if _, ok := projected["name"]; ok {
+		t.Errorf("the projected item holds name, asked for only by another lookup: %v", projected)
+	}
+}
+
 func TestGetItemsBatch_RawProjectionWithoutTheKey(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	lookups := putUsers(t, db, 2)
@@ -263,6 +299,11 @@ func TestGetItemsBatch_RawProjectionWithoutTheKey(t *testing.T) {
 		}
 		if _, ok := item["email"]; ok {
 			t.Error("expected email to be left out")
+		}
+		for _, name := range []string{"pk", "sk", "name"} {
+			if _, ok := item[name]; !ok {
+				t.Errorf("the item lacks %s: %v", name, item)
+			}
 		}
 	}
 }

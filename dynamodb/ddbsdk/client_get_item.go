@@ -71,7 +71,8 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 // Every attribute of P must be an attribute of T with the same type;
 // otherwise the read fails with [ErrNotAProjection]. Use
 // [MustBeProjectionOf] to check that at start-up. The key attributes are
-// always read too, so that [GetDef.From] can find the item.
+// always read too, so that the result of a batch
+// ([GetItemsBatchResult.Get]) can tell which lookup an item answers.
 func (d GetDef[T]) Projection[P any]() GetDef[P] {
 	return GetDef[P]{
 		Table:   d.Table,
@@ -141,14 +142,22 @@ func (d GetDef[T]) Decode(item map[string]types.AttributeValue) (*T, error) {
 
 // trimItem leaves out of item the attributes a projection did not ask for:
 // in a batch, an item can hold more, asked for by another lookup of the same
-// table.
+// table. It trims by top-level attribute, so a nested path keeps everything
+// that was read under its top-level attribute.
 func trimItem(item map[string]types.AttributeValue, attrs []string, t table.TableDefinition) map[string]types.AttributeValue {
 	if len(attrs) == 0 {
 		return item
 	}
 	keep := map[string]bool{}
+	// TODO(ai-review): trim inside maps and lists too, so that profile.name
+	// does not come back with profile.email when another lookup of the batch
+	// asked for it. Revisit when raw nested projections in mixed batches are
+	// used.
 	for _, a := range withKeyAttributes(attrs, t) {
-		top, _, _ := strings.Cut(a, ".")
+		top := a
+		if i := strings.IndexAny(a, ".["); i >= 0 {
+			top = a[:i]
+		}
 		keep[top] = true
 	}
 	out := make(map[string]types.AttributeValue, len(keep))
