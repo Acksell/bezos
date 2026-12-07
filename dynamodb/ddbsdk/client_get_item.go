@@ -342,10 +342,10 @@ func buildBatchRequestItems(reqs []GetItemRequest, consistent bool) (map[string]
 	type tableLookups struct {
 		def   table.TableDefinition
 		keys  []map[string]types.AttributeValue
-		attrs []string
-		whole bool
-		first []string
-		mixed bool
+		attrs []string // the union of the projections of the lookups
+		whole bool     // a lookup has no projection: read whole items
+		first []string // the projection of the first lookup
+		mixed bool     // a lookup has another projection than the first
 	}
 	byTable := map[string]*tableLookups{}
 	var order []string
