@@ -2,7 +2,6 @@ package ddbsdk
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -84,51 +83,17 @@ func TestGetItemsBatch_Missing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsBatch: %v", err)
 	}
-	if !res.Done() || len(res.Items) != 1 {
-		t.Fatalf("got %d items, done %v; want 1, done", len(res.Items), res.Done())
+	if !res.Done() || len(res.Items) != 1 || res.Items[0].Table != getterTestTable.Name {
+		t.Fatalf("got %+v, done %v; want one item of %s, done", res.Items, res.Done(), getterTestTable.Name)
 	}
-	if u, err := res.Get(lookups[0]); err != nil || u == nil || u.Name != "name 0" {
+	if u, err := lookups[0].Find(res.Items); err != nil || u == nil || u.Name != "name 0" {
 		t.Fatalf("found: got %+v, %v", u, err)
 	}
-	if u, err := res.Get(missing); err != nil || u != nil {
+	if u, err := missing.Find(res.Items); err != nil || u != nil {
 		t.Fatalf("missing: got %+v, %v; want nil", u, err)
 	}
-	if item, err := res.GetItem(missing); err != nil || item != nil {
-		t.Fatalf("missing raw: got %v, %v; want nil", item, err)
-	}
-}
-
-func TestGetItemsBatchResult_LookupNotInTheBatch(t *testing.T) {
-	db := NewMemoryClient(getterTestTable)
-	lookups := putUsers(t, db, 2)
-	res, err := db.GetItemsBatch(context.Background(), lookups[0])
-	if err != nil {
-		t.Fatalf("GetItemsBatch: %v", err)
-	}
-	if _, err := res.Get(lookups[1]); err == nil {
-		t.Error("expected an error for a lookup that was not in the batch")
-	}
-	if _, err := res.GetItem(nil); err == nil {
-		t.Error("expected an error for a nil lookup")
-	}
-	if _, err := (GetItemsBatchResult{}).Get(lookups[0]); err == nil {
-		t.Error("expected an error from an empty result")
-	}
-}
-
-func TestGetItemsBatchResult_GetDoesNotDependOnItems(t *testing.T) {
-	db := NewMemoryClient(getterTestTable)
-	lookups := putUsers(t, db, 3)
-	res, err := db.GetItemsBatch(context.Background(), lookups[0], lookups[1], lookups[2])
-	if err != nil {
-		t.Fatalf("GetItemsBatch: %v", err)
-	}
-	slices.Reverse(res.Items)
-	res.Items = res.Items[:1]
-	for i, l := range lookups {
-		if u, err := res.Get(l); err != nil || u == nil || u.Name != fmt.Sprintf("name %d", i) {
-			t.Errorf("lookup %d: got %+v, %v", i, u, err)
-		}
+	if u, err := lookups[0].Find(nil); err != nil || u != nil {
+		t.Fatalf("no items: got %+v, %v; want nil", u, err)
 	}
 }
 
@@ -140,10 +105,12 @@ var otherTable = table.TableDefinition{
 func TestGetItemsBatch_TellsTablesApart(t *testing.T) {
 	db := NewMemoryClient(getterTestTable, otherTable)
 	ctx := context.Background()
-	key := table.PrimaryKey{Definition: getterTestTable.KeyDefinitions, Values: table.PrimaryKeyValues{PartitionKey: "user#1", SortKey: "profile"}}
+	key := getterTestKey("user#1", "profile")
+	onlyHere := getterTestKey("user#2", "profile")
 	for _, put := range []*Put{
 		NewUnsafePut(getterTestTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "in getter table"}),
 		NewUnsafePut(otherTable, key, &testEntity{PK: "user#1", SK: "profile", Name: "in other table"}),
+		NewUnsafePut(getterTestTable, onlyHere, &testEntity{PK: "user#2", SK: "profile", Name: "only in getter table"}),
 	} {
 		if err := db.PutItem(ctx, put); err != nil {
 			t.Fatal(err)
@@ -152,15 +119,25 @@ func TestGetItemsBatch_TellsTablesApart(t *testing.T) {
 
 	a := NewGet[testEntity](getterTestTable, key)
 	b := NewGet[testEntity](otherTable, key)
-	res, err := db.GetItemsBatch(ctx, a, b)
+	c := NewGet[testEntity](getterTestTable, onlyHere)
+	d := NewGet[testEntity](otherTable, onlyHere)
+	res, err := db.GetItemsBatch(ctx, a, b, c, d)
 	if err != nil {
 		t.Fatalf("GetItemsBatch: %v", err)
 	}
-	if got, err := res.Get(a); err != nil || got == nil || got.Name != "in getter table" {
+	if got, err := a.Find(res.Items); err != nil || got == nil || got.Name != "in getter table" {
 		t.Errorf("a: got %+v, %v", got, err)
 	}
-	if got, err := res.Get(b); err != nil || got == nil || got.Name != "in other table" {
+	if got, err := b.Find(res.Items); err != nil || got == nil || got.Name != "in other table" {
 		t.Errorf("b: got %+v, %v", got, err)
+	}
+	if got, err := c.Find(res.Items); err != nil || got == nil || got.Name != "only in getter table" {
+		t.Errorf("c: got %+v, %v", got, err)
+	}
+	// The other table has no such item: the one of the first table, with
+	// the same key, is not taken for it.
+	if got, err := d.Find(res.Items); err != nil || got != nil {
+		t.Errorf("d: got %+v, %v; want nil", got, err)
 	}
 }
 
@@ -177,30 +154,26 @@ func TestGetItemsBatch_FeedsUnprocessedBack(t *testing.T) {
 	if res.Done() || len(res.Items) != 1 || len(res.Unprocessed) != 2 {
 		t.Fatalf("got %d items, %d unprocessed; want 1, 2", len(res.Items), len(res.Unprocessed))
 	}
-	// A lookup is either read or unprocessed, and an unprocessed one is not
-	// taken for an item that does not exist.
-	read := 0
-	for _, l := range lookups {
-		u, err := res.Get(l)
-		switch {
-		case errors.Is(err, ErrUnprocessed):
-		case err == nil && u != nil:
-			read++
-		default:
-			t.Errorf("got %+v, %v; want a user or ErrUnprocessed", u, err)
+	// The unprocessed lookups are the caller's own.
+	for _, l := range res.Unprocessed {
+		if !slices.ContainsFunc(lookups, func(d GetDef[testEntity]) bool { return any(d.Key.Values) == any(l.(GetDef[testEntity]).Key.Values) }) {
+			t.Errorf("unprocessed lookup %+v is not one of the lookups sent", l)
 		}
 	}
-	if read != 1 {
-		t.Errorf("%d lookups read, want 1", read)
-	}
 
-	res2, err := db.GetItemsBatch(ctx, res.Unprocessed...)
-	if err != nil || !res2.Done() || len(res2.Items) != 2 {
-		t.Fatalf("again: got %d items, done %v, %v; want 2, done", len(res2.Items), res2.Done(), err)
+	items := res.Items
+	for !res.Done() {
+		if res, err = db.GetItemsBatch(ctx, res.Unprocessed...); err != nil {
+			t.Fatalf("again: %v", err)
+		}
+		items = append(items, res.Items...)
 	}
-	for _, l := range res.Unprocessed {
-		if item, err := res2.GetItem(l); err != nil || item == nil {
-			t.Errorf("again: got %v, %v", item, err)
+	if len(items) != 3 || len(rec.sizes) != 2 || rec.sizes[1] != 2 {
+		t.Fatalf("got %d items in requests of %v keys; want 3 items, requests of 3 and 2 keys", len(items), rec.sizes)
+	}
+	for i, l := range lookups {
+		if u, err := l.Find(items); err != nil || u == nil || u.Name != fmt.Sprintf("name %d", i) {
+			t.Errorf("lookup %d: got %+v, %v", i, u, err)
 		}
 	}
 }
@@ -219,71 +192,53 @@ func TestGetItemsBatch_AtMost100(t *testing.T) {
 	}
 }
 
-func TestGetItemsBatch_TrimsMixedProjections(t *testing.T) {
+type entityEmailOnly struct {
+	PK    string `dynamodbav:"pk"`
+	SK    string `dynamodbav:"sk"`
+	Email string `dynamodbav:"email"`
+}
+
+func TestGetItemsBatch_MixedProjectionsReadTheUnion(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	ctx := context.Background()
-	lookups := putUsers(t, db, 2)
-	if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, getterTestKey("user#0", "profile"), &testEntity{PK: "user#0", SK: "profile", Name: "a", Email: "a@x"})); err != nil {
-		t.Fatal(err)
+	for _, e := range []*testEntity{
+		{PK: "user#0", SK: "profile", Name: "a", Email: "a@x", Age: 1},
+		{PK: "user#1", SK: "profile", Name: "b", Email: "b@x", Age: 2},
+	} {
+		if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, getterTestKey(e.PK, e.SK), e)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#0", "profile"), Projection: []string{"pk", "sk", "email"}}
-	res, err := db.GetItemsBatch(ctx, raw, lookups[1])
+	email := NewGet[testEntity](getterTestTable, getterTestKey("user#0", "profile")).Projection[entityEmailOnly]()
+	name := NewGet[testEntity](getterTestTable, getterTestKey("user#1", "profile")).Projection[entityName]()
+	res, err := db.GetItemsBatch(ctx, email, name)
 	if err != nil {
 		t.Fatalf("GetItemsBatch: %v", err)
 	}
-	projected, err := res.GetItem(raw)
-	if err != nil || projected == nil {
-		t.Fatalf("projected: got %v, %v", projected, err)
+	// BatchGetItem takes one projection per table: each item holds what
+	// either lookup asked for, and nothing else.
+	if len(res.Items) != 2 {
+		t.Fatalf("got %d items, want 2", len(res.Items))
 	}
-	if _, ok := projected["name"]; ok {
-		t.Errorf("the projected item holds name, asked for only by another lookup: %v", projected)
+	for _, it := range res.Items {
+		for _, attr := range []string{"pk", "sk", "name", "email"} {
+			if _, ok := it.Item[attr]; !ok {
+				t.Errorf("the item lacks %s: %v", attr, it.Item)
+			}
+		}
+		if _, ok := it.Item["age"]; ok {
+			t.Errorf("the item holds age, which no lookup asked for: %v", it.Item)
+		}
 	}
-	if _, ok := projected["email"]; !ok {
-		t.Errorf("the projected item lacks email: %v", projected)
+	if e, err := email.Find(res.Items); err != nil || e == nil || e.Email != "a@x" {
+		t.Errorf("email: got %+v, %v", e, err)
 	}
-	whole, err := res.GetItem(lookups[1])
-	if err != nil || whole == nil {
-		t.Fatalf("whole: got %v, %v", whole, err)
-	}
-	if _, ok := whole["name"]; !ok {
-		t.Errorf("the whole item lacks name: %v", whole)
-	}
-}
-
-type taggedEntity struct {
-	PK   string   `dynamodbav:"pk"`
-	SK   string   `dynamodbav:"sk"`
-	Name string   `dynamodbav:"name"`
-	Tags []string `dynamodbav:"tags"`
-}
-
-func (e *taggedEntity) IsValid() error { return nil }
-
-func TestGetItemsBatch_TrimKeepsListIndexProjection(t *testing.T) {
-	db := NewMemoryClient(getterTestTable)
-	ctx := context.Background()
-	lookups := putUsers(t, db, 2)
-	if err := db.PutItem(ctx, NewUnsafePut(getterTestTable, getterTestKey("user#0", "profile"), &taggedEntity{PK: "user#0", SK: "profile", Name: "a", Tags: []string{"x", "y"}})); err != nil {
-		t.Fatal(err)
-	}
-	raw := GetItemRequest{Table: getterTestTable, Key: getterTestKey("user#0", "profile"), Projection: []string{"tags[0]"}}
-	res, err := db.GetItemsBatch(ctx, raw, lookups[1])
-	if err != nil {
-		t.Fatalf("GetItemsBatch: %v", err)
-	}
-	projected, err := res.GetItem(raw)
-	if err != nil || projected == nil {
-		t.Fatalf("projected: got %v, %v", projected, err)
-	}
-	if _, ok := projected["tags"]; !ok {
-		t.Errorf("the projected item lacks tags: %v", projected)
-	}
-	if _, ok := projected["name"]; ok {
-		t.Errorf("the projected item holds name, asked for only by another lookup: %v", projected)
+	if n, err := name.Find(res.Items); err != nil || n == nil || n.Name != "b" {
+		t.Errorf("name: got %+v, %v", n, err)
 	}
 }
 
-func TestGetItemsBatch_RawProjectionWithoutTheKey(t *testing.T) {
+func TestGetItemsBatch_RawProjectionReadsWhatItAsksFor(t *testing.T) {
 	db := NewMemoryClient(getterTestTable)
 	lookups := putUsers(t, db, 2)
 	a := GetItemRequest{Table: getterTestTable, Key: lookups[0].Key, Projection: []string{"name"}}
@@ -292,19 +247,40 @@ func TestGetItemsBatch_RawProjectionWithoutTheKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsBatch: %v", err)
 	}
-	for _, l := range []Lookup{a, b} {
-		item, err := res.GetItem(l)
-		if err != nil || item == nil {
-			t.Fatalf("got %v, %v; want the item", item, err)
+	if len(res.Items) != 2 {
+		t.Fatalf("got %d items, want 2", len(res.Items))
+	}
+	for _, it := range res.Items {
+		if _, ok := it.Item["name"]; !ok || len(it.Item) != 1 {
+			t.Errorf("got %v, want only name", it.Item)
 		}
-		if _, ok := item["email"]; ok {
-			t.Error("expected email to be left out")
-		}
-		for _, name := range []string{"pk", "sk", "name"} {
-			if _, ok := item[name]; !ok {
-				t.Errorf("the item lacks %s: %v", name, item)
-			}
-		}
+	}
+	// Without its key attributes, an item is not found by its key.
+	if u, err := lookups[0].Find(res.Items); err != nil || u != nil {
+		t.Errorf("got %+v, %v; want nil", u, err)
+	}
+}
+
+func TestFind_SkipsItemsOfOtherTablesAndWithoutTheKey(t *testing.T) {
+	key := getterTestKey("user#1", "profile")
+	lookup := NewGet[testEntity](getterTestTable, key)
+	item := func(name string) Item {
+		it := key.DDB()
+		it["name"] = &types.AttributeValueMemberS{Value: name}
+		return it
+	}
+	items := []TableItem{
+		{Table: otherTable.Name, Item: item("other table")},
+		{Table: getterTestTable.Name, Item: Item{"name": &types.AttributeValueMemberS{Value: "no key"}}},
+		{Table: getterTestTable.Name, Item: nil},
+		{Table: getterTestTable.Name, Item: getterTestKey("user#2", "profile").DDB()},
+		{Table: getterTestTable.Name, Item: item("the one")},
+	}
+	if u, err := lookup.Find(items); err != nil || u == nil || u.Name != "the one" {
+		t.Fatalf("got %+v, %v; want the one", u, err)
+	}
+	if u, err := lookup.Find(items[:4]); err != nil || u != nil {
+		t.Fatalf("got %+v, %v; want nil", u, err)
 	}
 }
 
@@ -418,19 +394,19 @@ func TestGetItemsBatch_NumberAndBinaryKeys(t *testing.T) {
 		t.Fatalf("GetItemsBatch: %v", err)
 	}
 	for i, l := range lookups {
-		if got, err := res.Get(l); err != nil || got == nil || got.Name != entities[i].Name {
+		if got, err := l.Find(res.Items); err != nil || got == nil || got.Name != entities[i].Name {
 			t.Errorf("%s: got %+v, %v", entities[i].Name, got, err)
 		}
 	}
-	if got, err := res.Get(asInt); err != nil || got == nil || got.Name != "whole" {
+	if got, err := asInt.Find(res.Items); err != nil || got == nil || got.Name != "whole" {
 		t.Errorf("as int: got %+v, %v", got, err)
 	}
-	if got, err := res.Get(missing); err != nil || got != nil {
+	if got, err := missing.Find(res.Items); err != nil || got != nil {
 		t.Errorf("missing: got %+v, %v; want nil", got, err)
 	}
 }
 
-// strayClient adds to each BatchGetItem response an item that was not asked for.
+// strayClient reports as unprocessed a key that was not asked for.
 type strayClient struct {
 	ddbiface.ReadWriteClient
 }
@@ -440,14 +416,16 @@ func (c *strayClient) BatchGetItem(ctx context.Context, in *dynamodb.BatchGetIte
 	if err != nil {
 		return nil, err
 	}
-	out.Responses[getterTestTable.Name] = append(out.Responses[getterTestTable.Name], getterTestKey("user#stray", "profile").DDB())
+	out.UnprocessedKeys = map[string]types.KeysAndAttributes{
+		getterTestTable.Name: {Keys: []map[string]types.AttributeValue{getterTestKey("user#stray", "profile").DDB()}},
+	}
 	return out, nil
 }
 
-func TestGetItemsBatch_ItemOfNoLookupIsAnError(t *testing.T) {
+func TestGetItemsBatch_UnprocessedKeyOfNoLookupIsAnError(t *testing.T) {
 	db := NewClient(&strayClient{ReadWriteClient: NewMemoryClient(getterTestTable).awsddb})
 	lookups := putUsers(t, db, 1)
 	if _, err := db.GetItemsBatch(context.Background(), lookups[0]); err == nil {
-		t.Fatal("expected an error for an item that matches no lookup")
+		t.Fatal("expected an error for an unprocessed key that matches no lookup")
 	}
 }

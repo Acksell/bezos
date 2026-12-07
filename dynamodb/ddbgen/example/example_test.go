@@ -159,10 +159,10 @@ func TestLookupsOfDifferentEntitiesInOneBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
-	if u, err := res.Get(user); err != nil || u == nil {
+	if u, err := user.Find(res.Items); err != nil || u == nil {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	if o, err := res.Get(order); err != nil || o == nil {
+	if o, err := order.Find(res.Items); err != nil || o == nil {
 		t.Fatalf("order: got %+v, %v", o, err)
 	}
 }
@@ -422,7 +422,7 @@ func TestProjectedQuery(t *testing.T) {
 	}
 }
 
-func TestGetEachItemOfABatch(t *testing.T) {
+func TestFindEachItemOfABatch(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
@@ -435,25 +435,25 @@ func TestGetEachItemOfABatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
-	a, err := res.Get(amount)
+	a, err := amount.Find(res.Items)
 	if err != nil || a == nil || a.Amount != 10 {
 		t.Fatalf("amount: got %+v, %v", a, err)
 	}
-	o, err := res.Get(whole)
+	o, err := whole.Find(res.Items)
 	if err != nil || o == nil || *o != (Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}) {
 		t.Fatalf("whole order: got %+v, %v", o, err)
 	}
-	u, err := res.Get(user)
+	u, err := user.Find(res.Items)
 	if err != nil || u == nil || u.Name != "Ninja" {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	m, err := res.Get(missing)
+	m, err := missing.Find(res.Items)
 	if err != nil || m != nil {
 		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}
 }
 
-func TestGetEachItemOfATransaction(t *testing.T) {
+func TestFindEachItemOfATransaction(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
@@ -461,19 +461,19 @@ func TestGetEachItemOfATransaction(t *testing.T) {
 	user := UserIndex.Get("Ninja123")
 	missing := UserIndex.Get("Nobody")
 
-	res, err := db.GetItemsTx(ctx, amount, user, missing)
+	items, err := db.GetItemsTx(ctx, amount, user, missing)
 	if err != nil {
 		t.Fatalf("read failed: %v", err)
 	}
-	a, err := res.Get(amount)
+	a, err := amount.Find(items)
 	if err != nil || a == nil || a.Amount != 10 {
 		t.Fatalf("amount: got %+v, %v", a, err)
 	}
-	u, err := res.Get(user)
+	u, err := user.Find(items)
 	if err != nil || u == nil || u.Name != "Ninja" {
 		t.Fatalf("user: got %+v, %v", u, err)
 	}
-	m, err := res.Get(missing)
+	m, err := missing.Find(items)
 	if err != nil || m != nil {
 		t.Fatalf("missing user: got %+v, %v, want nil", m, err)
 	}

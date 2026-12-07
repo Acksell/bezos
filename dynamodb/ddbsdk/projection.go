@@ -48,8 +48,7 @@ func applyCodecOptions(opts []CodecOption) codecOpts {
 //
 // Nothing checks that the item is a T: it decodes whatever attributes the
 // item and T have in common. For the items of a batch or a transaction, use
-// [GetItemsBatchResult.Get] or [GetItemsTxResult.Get], which find the item
-// of each lookup by its key.
+// [GetDef.Find], which finds the item of each lookup by its table and key.
 func Decode[T any](item Item, opts ...CodecOption) (T, error) {
 	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
 }
@@ -260,16 +259,4 @@ func appendUnique(attrs []string, name string) []string {
 		}
 	}
 	return append(attrs, name)
-}
-
-// hasKey reports whether item holds every attribute of key with the same
-// value.
-func hasKey(item Item, key Item) bool {
-	for name, want := range key {
-		got, ok := item[name]
-		if !ok || !isAttrEqual(got, want) {
-			return false
-		}
-	}
-	return true
 }
