@@ -111,6 +111,25 @@ func (idx *{{$idx.Name}}IndexUtil) Get({{allParams $idx}}) ddbsdk.GetDef[{{resul
 		WithTagKey(idx.Definition().TagKey){{end}}
 }
 
+{{if $idx.HasEntity}}
+// Decode decodes a raw item into {{$idx.EntityType}}. It decodes any item,
+// whatever entity it holds.
+func (idx *{{$idx.Name}}IndexUtil) Decode(item map[string]types.AttributeValue) ({{$idx.EntityType}}, error) {
+	return ddbsdk.Decode[{{$idx.EntityType}}](item{{if $idx.HasTagKey}}, ddbsdk.TagKey(idx.Definition().TagKey){{end}})
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []{{$idx.EntityType}}, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := {{$idx.Name}}Index.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *{{$idx.Name}}IndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]{{$idx.EntityType}}, error) {
+	return ddbsdk.DecodeMany[{{$idx.EntityType}}](items{{if $idx.HasTagKey}}, ddbsdk.TagKey(idx.Definition().TagKey){{end}})
+}
+{{end}}
 // Delete creates a Delete operation.
 func (idx *{{$idx.Name}}IndexUtil) Delete({{allParams $idx}}) *ddbsdk.Delete {
 	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey({{allArgs $idx}}))

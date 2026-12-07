@@ -453,6 +453,33 @@ func TestFindEachItemOfABatch(t *testing.T) {
 	}
 }
 
+func TestDecodeManyOfOneEntityFromABatch(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	days := []string{"2026-01-01", "2026-01-02", "2099-01-01"}
+	lookups := make([]ddbsdk.Lookup, len(days))
+	for i, day := range days {
+		lookups[i] = OrderIndex.Get("t1", day)
+	}
+
+	res, err := db.GetItemsBatch(ctx, lookups...)
+	if err != nil || !res.Done() {
+		t.Fatalf("read failed: %v, done %v", err, res.Done())
+	}
+	orders, err := OrderIndex.DecodeMany(res.Items)
+	if err != nil || len(orders) != 2 {
+		t.Fatalf("got %+v, %v, want the two orders that exist", orders, err)
+	}
+	total := 0
+	for _, o := range orders {
+		total += o.Amount
+	}
+	if total != 30 {
+		t.Fatalf("got a total of %d, want 30", total)
+	}
+}
+
 func TestFindEachItemOfATransaction(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
@@ -553,5 +580,32 @@ func TestEntityWithABinaryConstantSortKey(t *testing.T) {
 	}
 	if len(res.Items) != 1 || res.Items[0].ID != "r1" {
 		t.Fatalf("got %+v, want the one entity", res.Items)
+	}
+}
+
+func TestIndexDecodesWithItsTagKey(t *testing.T) {
+	db := ddbtest.NewMemoryClient(BookmarkTable)
+	ctx := context.Background()
+	for _, b := range []*Bookmark{
+		{UserID: "u1", URL: "a.com", Title: "A"},
+		{UserID: "u1", URL: "b.com", Title: "B"},
+	} {
+		if err := db.PutItem(ctx, BookmarkIndex.UnsafePut(b)); err != nil {
+			t.Fatalf("put failed: %v", err)
+		}
+	}
+
+	// Bookmark has json tags only, which the index knows of.
+	items, err := db.GetItemsTx(ctx, BookmarkIndex.Get("u1", "a.com"), BookmarkIndex.Get("u1", "b.com"))
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	many, err := BookmarkIndex.DecodeMany(items)
+	if err != nil || len(many) != 2 || many[0].Title != "A" || many[1].Title != "B" {
+		t.Fatalf("DecodeMany: got %+v, %v, want the bookmarks A and B", many, err)
+	}
+	one, err := BookmarkIndex.Decode(items[1].Item)
+	if err != nil || one != (Bookmark{UserID: "u1", URL: "b.com", Title: "B"}) {
+		t.Fatalf("Decode: got %+v, %v, want the bookmark B", one, err)
 	}
 }

@@ -68,9 +68,10 @@ func NewGet[T any](t table.TableDefinition, key table.PrimaryKey) GetDef[T] {
 //
 // Every attribute of P must be an attribute of T with the same type;
 // otherwise the read fails with [ErrNotAProjection]. Use
-// [MustBeProjectionOf] to check that at start-up. The key attributes are
-// always read too, so that [GetDef.Find] can find the item among those a
-// batch or a transaction read.
+// [MustBeProjectionOf] to check that at start-up.
+//
+// The key attributes are always read too, even if P does not have them.
+// [GetDef.Find] needs them to recognize the item.
 func (d GetDef[T]) Projection[P any]() GetDef[P] {
 	return GetDef[P]{
 		Table:   d.Table,
@@ -114,27 +115,6 @@ func (d GetDef[T]) Request() (GetItemRequest, error) {
 	return GetItemRequest{Table: d.Table, Key: d.Key, Projection: attrs}, nil
 }
 
-// Decode decodes an item read with this lookup into T. It returns nil for
-// a nil item, which is how [Client.GetItem] returns an item that does not
-// exist:
-//
-//	user := UserIndex.Get("a")
-//	item, err := db.GetItem(ctx, user)
-//	u, err := user.Decode(item) // *User
-func (d GetDef[T]) Decode(item map[string]types.AttributeValue) (*T, error) {
-	if d.err != nil {
-		return nil, d.err
-	}
-	if item == nil {
-		return nil, nil
-	}
-	v, err := decodeItem[T](item, d.TagKey)
-	if err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
-
 // TableItem is an item read by [Client.GetItemsBatch] or
 // [Client.GetItemsTx], with the name of the table it was read from.
 type TableItem struct {
@@ -142,8 +122,8 @@ type TableItem struct {
 	Item  map[string]types.AttributeValue
 }
 
-// Find returns the item of this lookup among items, decoded into T. It
-// returns nil if the item is not among them:
+// Find searches items for the item that this lookup asked for, and returns
+// it decoded into T. It returns nil if the item is not there:
 //
 //	user := UserIndex.Get("a")
 //	order := OrderIndex.Get("t1", "o1")
@@ -151,13 +131,12 @@ type TableItem struct {
 //	u, err := user.Find(res.Items)  // *User
 //	o, err := order.Find(res.Items) // *Order
 //
-// An item is the item of a lookup when it was read from the table of the
-// lookup and has its key.
+// Find recognizes the item by its table and its key.
 func (d GetDef[T]) Find(items []TableItem) (*T, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
-	want, err := itemKeyOf(d.Table.Name, d.Table.KeyDefinitions, d.Key.DDB())
+	want, err := comparableItemKeyOf(d.Table.Name, d.Table.KeyDefinitions, d.Key.DDB())
 	if err != nil {
 		return nil, err
 	}
@@ -167,18 +146,22 @@ func (d GetDef[T]) Find(items []TableItem) (*T, error) {
 			continue
 		}
 		if sk == "" || isKeyValue(it.Item[sk], want.sk) {
-			return d.Decode(it.Item)
+			v, err := decodeItem[T](it.Item, d.TagKey)
+			if err != nil {
+				return nil, err
+			}
+			return &v, nil
 		}
 	}
 	return nil, nil
 }
 
 // isKeyValue reports whether a key attribute has the value want.
-func isKeyValue(av types.AttributeValue, want keyValue) bool {
+func isKeyValue(av types.AttributeValue, want comparableKeyValue) bool {
 	if s, ok := av.(*types.AttributeValueMemberS); ok {
-		return want == keyValue{s: s.Value}
+		return want == comparableKeyValue{s: s.Value}
 	}
-	got, err := keyValueOf(av)
+	got, err := comparableKeyValueOf(av)
 	return err == nil && got == want
 }
 
@@ -240,10 +223,13 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 	return res.Item, nil
 }
 
-// GetItemsTx reads several items in one transaction, as of one moment:
-// either all reads succeed or all fail. At most 100 lookups (DynamoDB
-// limit), each with its own projection. It returns the items found, in the
-// order of their lookups:
+// GetItemsTx reads several items in one transaction. All of them are read
+// at the same point in time, and either all reads succeed or all fail. At
+// most 100 lookups (DynamoDB limit), each with its own projection.
+//
+// It returns the items that exist, in the order of their lookups. An item
+// that does not exist is left out, so use [GetDef.Find] to get the item of
+// a lookup:
 //
 //	items, err := db.GetItemsTx(ctx, user, order)
 //	u, err := user.Find(items) // *User, nil if it does not exist

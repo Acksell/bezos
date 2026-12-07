@@ -13,12 +13,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// GetItemsBatchResult holds what a batch read.
+// GetItemsBatchResult is the result of [Client.GetItemsBatch].
 type GetItemsBatchResult struct {
-	// Items holds the items found, in no particular order. Use
-	// [GetDef.Find] to get the item of a lookup.
+	// Items holds the items found, in no particular order. When they are
+	// all of one entity, decode them with the DecodeMany of its index, such
+	// as UserIndex.DecodeMany. Use [GetDef.Find] to get the item of a lookup.
 	Items []TableItem
-	// Unprocessed holds the lookups DynamoDB did not read, to send again.
+	// Unprocessed holds the lookups DynamoDB skipped. Send them again.
 	Unprocessed []Lookup
 }
 
@@ -32,25 +33,36 @@ const batchGetLimit = 100
 // GetItemsBatch reads several items in one BatchGetItem request, with
 // strongly consistent reads. At most 100 lookups (DynamoDB limit).
 //
-// The lookups DynamoDB did not read come back in Unprocessed; send them
-// again, preferably after a backoff, and find the item of each lookup among
-// all the items read:
+// DynamoDB can skip some of the lookups, for example when the table is
+// throttled. The skipped lookups come back in Unprocessed. Send them again
+// after a short wait, and collect the items of every round:
 //
-//	res, err := db.GetItemsBatch(ctx, user, order)
+//	lookups := make([]ddbsdk.Lookup, len(ids))
+//	for i, id := range ids {
+//		lookups[i] = UserIndex.Get(id)
+//	}
+//	res, err := db.GetItemsBatch(ctx, lookups...)
 //	items := res.Items
 //	for err == nil && !res.Done() {
 //		// Wait here before asking again, and give up after some rounds.
 //		res, err = db.GetItemsBatch(ctx, res.Unprocessed...)
 //		items = append(items, res.Items...)
 //	}
-//	u, err := user.Find(items) // *User, nil if it does not exist
+//	if err != nil {
+//		return nil, err
+//	}
+//	return UserIndex.DecodeMany(items) // the users that exist
 //
-// Each item is read on its own, not as of one moment: use
-// [Client.GetItemsTx] when the items must be consistent with each other.
-// An item looked up twice is rejected by DynamoDB.
+// When the lookups are of different entities, use [GetDef.Find] to get
+// the item of each lookup.
 //
-// BatchGetItem takes one projection for each table, so lookups of one table
-// with different projections all read the attributes any of them asks for.
+// Each individual item is read with strong consistency, but the batch as a
+// whole is not a point-in-time snapshot: if a transaction writes to two of
+// the items while the batch runs, the result can hold one item from before
+// that write and the other from after it. Use [Client.GetItemsTx] to read
+// the items in isolation from other transactions.
+//
+// DynamoDB rejects a batch that looks up the same item twice.
 func (c *Client) GetItemsBatch(ctx context.Context, lookups ...Lookup) (GetItemsBatchResult, error) {
 	return getItemsBatch(ctx, c.awsddb, lookups, true)
 }
@@ -93,10 +105,10 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 		return res, nil
 	}
 	// DynamoDB names an unprocessed lookup by its table and key.
-	byKey := make(map[itemKey]int, len(reqs))
+	byKey := make(map[comparableItemKey]int, len(reqs))
 	defs := make(map[string]table.PrimaryKeyDefinition, len(requestItems))
 	for i, req := range reqs {
-		key, err := itemKeyOf(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())
+		key, err := comparableItemKeyOf(req.Table.Name, req.Table.KeyDefinitions, req.Key.DDB())
 		if err != nil {
 			return GetItemsBatchResult{}, fmt.Errorf("lookup %d: %w", i, err)
 		}
@@ -105,7 +117,7 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 	}
 	for name, ka := range out.UnprocessedKeys {
 		for _, attrs := range ka.Keys {
-			key, err := itemKeyOf(name, defs[name], attrs)
+			key, err := comparableItemKeyOf(name, defs[name], attrs)
 			if err != nil {
 				return GetItemsBatchResult{}, fmt.Errorf("batch get: table %s: %w", name, err)
 			}
@@ -119,62 +131,60 @@ func getItemsBatch(ctx context.Context, ddb ddbiface.ReadWriteClient, lookups []
 	return res, nil
 }
 
-// itemKey identifies an item by its table and the values of its key
-// attributes. It is comparable, and two of them are equal exactly when
-// DynamoDB holds them to be the same item.
-type itemKey struct {
+type comparableItemKey struct {
 	table  string
-	pk, sk keyValue
+	pk, sk comparableKeyValue
 }
 
-// keyValue is the value of a key attribute. A table fixes the type of each
-// of its key attributes, so a string and a binary value never meet.
-type keyValue struct {
+// comparableKeyValue is the value of a key attribute.
+type comparableKeyValue struct {
 	s string // a string, or the bytes of a binary value
 	i int64  // a whole number
 	n string // any other number, as its exact value
 }
 
-func itemKeyOf(tableName string, def table.PrimaryKeyDefinition, attrs map[string]types.AttributeValue) (itemKey, error) {
-	key := itemKey{table: tableName}
+func comparableItemKeyOf(tableName string, def table.PrimaryKeyDefinition, attrs map[string]types.AttributeValue) (comparableItemKey, error) {
+	key := comparableItemKey{table: tableName}
 	var err error
-	if key.pk, err = keyValueOf(attrs[def.PartitionKey.Name]); err != nil {
-		return itemKey{}, fmt.Errorf("key attribute %s: %w", def.PartitionKey.Name, err)
+	if key.pk, err = comparableKeyValueOf(attrs[def.PartitionKey.Name]); err != nil {
+		return comparableItemKey{}, fmt.Errorf("key attribute %s: %w", def.PartitionKey.Name, err)
 	}
 	if def.SortKey.Name == "" {
 		return key, nil
 	}
-	if key.sk, err = keyValueOf(attrs[def.SortKey.Name]); err != nil {
-		return itemKey{}, fmt.Errorf("key attribute %s: %w", def.SortKey.Name, err)
+	if key.sk, err = comparableKeyValueOf(attrs[def.SortKey.Name]); err != nil {
+		return comparableItemKey{}, fmt.Errorf("key attribute %s: %w", def.SortKey.Name, err)
 	}
 	return key, nil
 }
 
-// keyValueOf returns the value of a key attribute. DynamoDB writes a number
-// as text, and the same number in more than one way (100, 1e2), so a number
-// is kept by its value: a whole one as an int64, any other one as math/big
-// writes it, which does not round.
-func keyValueOf(av types.AttributeValue) (keyValue, error) {
+// comparableKeyValueOf returns the value of a key attribute in a form that
+// can be compared. DynamoDB can write the same number in more than one way
+// (100, 1e2). So a number is stored by its value: a whole number as an
+// int64, and any other number as the exact text that math/big writes.
+func comparableKeyValueOf(av types.AttributeValue) (comparableKeyValue, error) {
 	switch v := av.(type) {
 	case *types.AttributeValueMemberS:
-		return keyValue{s: v.Value}, nil
+		return comparableKeyValue{s: v.Value}, nil
 	case *types.AttributeValueMemberB:
-		return keyValue{s: string(v.Value)}, nil
+		return comparableKeyValue{s: string(v.Value)}, nil
 	case *types.AttributeValueMemberN:
+		// Fast path for plain integers: ParseInt is many times faster than
+		// math/big and does not allocate.
 		if i, err := strconv.ParseInt(v.Value, 10, 64); err == nil {
-			return keyValue{i: i}, nil
+			return comparableKeyValue{i: i}, nil
 		}
 		r, ok := new(big.Rat).SetString(v.Value)
 		if !ok {
-			return keyValue{}, fmt.Errorf("%q is not a number", v.Value)
+			return comparableKeyValue{}, fmt.Errorf("%q is not a number", v.Value)
 		}
 		if r.IsInt() && r.Num().IsInt64() {
-			return keyValue{i: r.Num().Int64()}, nil
+			return comparableKeyValue{i: r.Num().Int64()}, nil
 		}
-		return keyValue{n: r.RatString()}, nil
+		return comparableKeyValue{n: r.RatString()}, nil
 	case nil:
-		return keyValue{}, errors.New("is missing")
+		return comparableKeyValue{}, errors.New("is missing")
 	default:
-		return keyValue{}, fmt.Errorf("has type %T, want a string, a number or a binary value", av)
+		return comparableKeyValue{}, fmt.Errorf("has type %T, want a string, a number or a binary value", av)
 	}
 }

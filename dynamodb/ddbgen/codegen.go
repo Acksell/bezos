@@ -718,11 +718,8 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 	if needsTime {
 		imports = append([]string{`"time"`}, imports...)
 	}
-	for _, d := range idxDataList {
-		if !d.HasEntity() {
-			imports = append(imports, `"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"`)
-			break
-		}
+	if len(idxDataList) > 0 {
+		imports = append(imports, `"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"`)
 	}
 
 	hasDiscriminators := false

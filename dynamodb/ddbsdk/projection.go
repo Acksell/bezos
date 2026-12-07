@@ -40,18 +40,45 @@ func applyCodecOptions(opts []CodecOption) codecOpts {
 	return o
 }
 
-// Decode turns a raw item into a T, an entity or a projection of one. Use
-// it for items that come without a lookup to decode them, such as those of
-// a raw query:
+// Decode turns a raw item into a T, where T is an entity or a projection of
+// one. Use it when you have an item but no lookup for it, such as an item
+// of a raw query:
 //
-//	user, err := ddbsdk.Decode[User](item)
 //	name, err := ddbsdk.Decode[UserName](item)
 //
-// Nothing checks that the item is a T: it decodes whatever attributes the
-// item and T have in common. For the items of a batch or a transaction, use
-// [GetDef.Find], which finds the item of each lookup by its table and key.
+// To decode a whole entity, use the Decode method of its generated index,
+// such as UserIndex.Decode(item).
+//
+// Decode does not check that the item is a T. It fills in the attributes
+// that the item and T have in common. To get the item of a lookup from a
+// batch or a transaction, use [GetDef.Find].
 func Decode[T any](item map[string]types.AttributeValue, opts ...CodecOption) (T, error) {
 	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
+}
+
+// DecodeMany turns the items of a batch or a transaction into a list of T,
+// in the order of the items. Use it when every item is a T, such as the
+// items read for many lookups of one projection:
+//
+//	names, err := ddbsdk.DecodeMany[UserName](items)
+//
+// To decode whole entities, use the DecodeMany method of their generated
+// index, such as UserIndex.DecodeMany(items). [Client.GetItemsBatch] shows
+// the whole read.
+//
+// Like [Decode], it does not check that an item is a T. When the items are
+// of different entities, use [GetDef.Find] for each lookup instead.
+func DecodeMany[T any](items []TableItem, opts ...CodecOption) ([]T, error) {
+	tagKey := applyCodecOptions(opts).tagKey
+	out := make([]T, 0, len(items))
+	for i, it := range items {
+		v, err := decodeItem[T](it.Item, tagKey)
+		if err != nil {
+			return nil, fmt.Errorf("item %d, of table %s: %w", i, it.Table, err)
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 // CheckProjection returns [ErrNotAProjection] unless every attribute of P is

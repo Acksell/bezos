@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,7 +285,7 @@ func TestFind_SkipsItemsOfOtherTablesAndWithoutTheKey(t *testing.T) {
 	}
 }
 
-func TestKeyValueOf(t *testing.T) {
+func TestComparableKeyValueOf(t *testing.T) {
 	n := func(s string) types.AttributeValue { return &types.AttributeValueMemberN{Value: s} }
 	// Each group holds one value written in several ways; the groups differ.
 	groups := [][]types.AttributeValue{
@@ -306,9 +307,9 @@ func TestKeyValueOf(t *testing.T) {
 		{&types.AttributeValueMemberB{Value: []byte{0, 255, 1}}},
 		{&types.AttributeValueMemberB{Value: []byte{0, 255}}},
 	}
-	seen := map[keyValue]int{}
+	seen := map[comparableKeyValue]int{}
 	for g, group := range groups {
-		want, err := keyValueOf(group[0])
+		want, err := comparableKeyValueOf(group[0])
 		if err != nil {
 			t.Fatalf("group %d: %v", g, err)
 		}
@@ -317,13 +318,13 @@ func TestKeyValueOf(t *testing.T) {
 		}
 		seen[want] = g
 		for _, av := range group[1:] {
-			if got, err := keyValueOf(av); err != nil || got != want {
+			if got, err := comparableKeyValueOf(av); err != nil || got != want {
 				t.Errorf("group %d: got %+v, %v; want %+v", g, got, err, want)
 			}
 		}
 	}
 	for _, av := range []types.AttributeValue{nil, n("abc"), &types.AttributeValueMemberBOOL{Value: true}} {
-		if _, err := keyValueOf(av); err == nil {
+		if _, err := comparableKeyValueOf(av); err == nil {
 			t.Errorf("%v: expected an error", av)
 		}
 	}
@@ -427,5 +428,55 @@ func TestGetItemsBatch_UnprocessedKeyOfNoLookupIsAnError(t *testing.T) {
 	lookups := putUsers(t, db, 1)
 	if _, err := db.GetItemsBatch(context.Background(), lookups[0]); err == nil {
 		t.Fatal("expected an error for an unprocessed key that matches no lookup")
+	}
+}
+
+func TestDecodeMany(t *testing.T) {
+	db := NewMemoryClient(getterTestTable)
+	users := putUsers(t, db, 3)
+	lookups := []Lookup{NewGet[testEntity](getterTestTable, getterTestKey("user#404", "profile"))}
+	for _, u := range users {
+		lookups = append(lookups, u)
+	}
+
+	res, err := db.GetItemsBatch(context.Background(), lookups...)
+	if err != nil {
+		t.Fatalf("GetItemsBatch: %v", err)
+	}
+	got, err := DecodeMany[testEntity](res.Items)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %+v, %v; want the three users that exist", got, err)
+	}
+	// One user per item, in the order of the items.
+	for i, u := range got {
+		if want := res.Items[i].Item["pk"].(*types.AttributeValueMemberS).Value; u.PK != want || u.Name == "" {
+			t.Fatalf("user %d: got %+v, want the user %s", i, u, want)
+		}
+	}
+
+	if got, err := DecodeMany[testEntity](nil); err != nil || len(got) != 0 {
+		t.Fatalf("no items: got %+v, %v; want none", got, err)
+	}
+}
+
+func TestDecodeMany_TagKey(t *testing.T) {
+	items := []TableItem{{Table: "t", Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberS{Value: "a"}}}}
+	type named struct {
+		Name string `json:"name"`
+	}
+	got, err := DecodeMany[named](items, TagKey("json"))
+	if err != nil || len(got) != 1 || got[0].Name != "a" {
+		t.Fatalf("got %+v, %v; want one item named a", got, err)
+	}
+}
+
+func TestDecodeMany_ItemThatDoesNotDecodeIsAnError(t *testing.T) {
+	items := []TableItem{
+		{Table: "t", Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberS{Value: "a"}}},
+		{Table: "t", Item: map[string]types.AttributeValue{"name": &types.AttributeValueMemberBOOL{Value: true}}},
+	}
+	got, err := DecodeMany[testEntity](items)
+	if err == nil || !strings.Contains(err.Error(), "item 1, of table t") {
+		t.Fatalf("got %+v, %v; want an error that names item 1 of table t", got, err)
 	}
 }
