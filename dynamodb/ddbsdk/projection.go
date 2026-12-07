@@ -45,8 +45,8 @@ func applyCodecOptions(opts []CodecOption) codecOpts {
 //
 //	name, err := ddbsdk.Decode[UserName](item)
 //
-// For a whole entity, its generated index has the same as a method, such as
-// UserIndex.Decode(item).
+// To decode a whole entity, use the Decode method of its generated index,
+// such as UserIndex.Decode(item).
 //
 // Decode does not check that the item is a T. It fills in the attributes
 // that the item and T have in common. To get the item of a lookup from a
@@ -61,8 +61,9 @@ func Decode[T any](item Item, opts ...CodecOption) (T, error) {
 //
 //	names, err := ddbsdk.DecodeMany[UserName](items)
 //
-// For a whole entity, its generated index has the same as a method, such as
-// UserIndex.DecodeMany(items). [Client.GetItemsBatch] shows the whole read.
+// To decode whole entities, use the DecodeMany method of their generated
+// index, such as UserIndex.DecodeMany(items). [Client.GetItemsBatch] shows
+// the whole read.
 //
 // Like [Decode], it does not check that an item is a T. When the items are
 // of different entities, use [GetDef.Find] for each lookup instead.
