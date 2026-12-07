@@ -223,9 +223,10 @@ func (c *Client) getItem(ctx context.Context, item GetItemRequest, consistent bo
 	return res.Item, nil
 }
 
-// GetItemsTx reads several items in one transaction. All of them are read
-// at the same point in time, and either all reads succeed or all fail. At
-// most 100 lookups (DynamoDB limit), each with its own projection.
+// GetItemsTx reads several items in one transaction. The items are a
+// point-in-time snapshot (serializable isolation), and either all reads
+// succeed or all fail. At most 100 lookups (DynamoDB limit), each with its
+// own projection.
 //
 // It returns the items that exist, in the order of their lookups. An item
 // that does not exist is left out, so use [GetDef.Find] to get the item of
