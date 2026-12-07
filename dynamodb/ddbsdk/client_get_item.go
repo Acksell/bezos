@@ -46,11 +46,6 @@ type GetDef[T any] struct {
 	Table table.TableDefinition
 	Key   table.PrimaryKey
 
-	// Attributes limits the attributes fetched; empty fetches the whole
-	// item. A lookup made with [GetDef.Projection] reads the attributes of
-	// the struct projected onto instead.
-	Attributes []string
-
 	// TagKey is the struct tag T is decoded with, such as "json". Empty
 	// means "dynamodbav". Generated code sets it from the index definition.
 	TagKey string
@@ -101,7 +96,7 @@ func (d GetDef[T]) attributes() ([]string, error) {
 		return nil, d.err
 	}
 	if d.project == nil {
-		return d.Attributes, nil
+		return nil, nil
 	}
 	attrs, err := d.project(d.TagKey)
 	if err != nil {

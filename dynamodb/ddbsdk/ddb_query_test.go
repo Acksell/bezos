@@ -3,6 +3,7 @@ package ddbsdk
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/table"
@@ -334,31 +335,28 @@ func TestQuery_WithProjection(t *testing.T) {
 		}
 	}
 
-	// Query with projection - only get name field
-	qb := PartitionQuery(queryTestTable, "user#1")
-	qb.Attributes = []string{"pk", "sk", "name"}
-	querier := db.NewQuery(qb)
+	// Query with projection - only get the name field
+	type nameOnly struct {
+		Name string `dynamodbav:"name"`
+	}
+	qb := PartitionQueryOf[testEntity](queryTestTable, "user#1").Projection[nameOnly]()
+	attrs, err := qb.attributes()
+	if err != nil {
+		t.Fatalf("attributes: %v", err)
+	}
+	if slices.Contains(attrs, "email") || slices.Contains(attrs, "age") || !slices.Contains(attrs, "name") {
+		t.Errorf("attributes: got %v, want name and the key only", attrs)
+	}
 
-	result, err := querier.QueryAll(ctx)
+	result, err := db.NewQuery(qb).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("QueryAll failed: %v", err)
 	}
-
 	if len(result.Items) != 2 {
-		t.Errorf("expected 2 items, got %d", len(result.Items))
+		t.Fatalf("expected 2 items, got %d", len(result.Items))
 	}
-
-	// Verify only projected fields are present
-	for _, item := range result.Items {
-		if _, ok := item["email"]; ok {
-			t.Error("expected email field to be excluded")
-		}
-		if _, ok := item["age"]; ok {
-			t.Error("expected age field to be excluded")
-		}
-		if _, ok := item["name"]; !ok {
-			t.Error("expected name field to be present")
-		}
+	if result.Items[0].Name != "Alice" || result.Items[1].Name != "Bob" {
+		t.Errorf("got %+v, want Alice and Bob", result.Items)
 	}
 }
 
