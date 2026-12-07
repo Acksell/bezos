@@ -16,7 +16,8 @@ import (
 // GetItemsBatchResult holds what a batch read.
 type GetItemsBatchResult struct {
 	// Items holds the items found, in no particular order. Use
-	// [GetDef.Find] to get the item of a lookup.
+	// [DecodeMany] when they are all of one entity, and [GetDef.Find] to
+	// get the item of a lookup.
 	Items []TableItem
 	// Unprocessed holds the lookups DynamoDB did not read, to send again.
 	Unprocessed []Lookup
@@ -33,17 +34,23 @@ const batchGetLimit = 100
 // strongly consistent reads. At most 100 lookups (DynamoDB limit).
 //
 // The lookups DynamoDB did not read come back in Unprocessed; send them
-// again, preferably after a backoff, and find the item of each lookup among
-// all the items read:
+// again, preferably after a backoff, and collect the items read:
 //
-//	res, err := db.GetItemsBatch(ctx, user, order)
+//	lookups := make([]ddbsdk.Lookup, len(ids))
+//	for i, id := range ids {
+//		lookups[i] = UserIndex.Get(id)
+//	}
+//	res, err := db.GetItemsBatch(ctx, lookups...)
 //	items := res.Items
 //	for err == nil && !res.Done() {
 //		// Wait here before asking again, and give up after some rounds.
 //		res, err = db.GetItemsBatch(ctx, res.Unprocessed...)
 //		items = append(items, res.Items...)
 //	}
-//	u, err := user.Find(items) // *User, nil if it does not exist
+//	users, err := ddbsdk.DecodeMany[User](items) // the users that exist
+//
+// When the lookups are of different entities, get the item of each with
+// [GetDef.Find] instead.
 //
 // Each item is read on its own, not as of one moment: use
 // [Client.GetItemsTx] when the items must be consistent with each other.

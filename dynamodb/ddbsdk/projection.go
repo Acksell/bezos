@@ -53,6 +53,28 @@ func Decode[T any](item Item, opts ...CodecOption) (T, error) {
 	return decodeItem[T](item, applyCodecOptions(opts).tagKey)
 }
 
+// DecodeMany turns the items of a batch or a transaction into a list of T,
+// in the order of the items. Use it when every item is a T, such as after
+// looking up many users:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	users, err := ddbsdk.DecodeMany[User](res.Items)
+//
+// Like [Decode], it does not check that an item is a T. When the items are
+// of different entities, use [GetDef.Find] for each lookup instead.
+func DecodeMany[T any](items []TableItem, opts ...CodecOption) ([]T, error) {
+	tagKey := applyCodecOptions(opts).tagKey
+	out := make([]T, 0, len(items))
+	for _, it := range items {
+		v, err := decodeItem[T](it.Item, tagKey)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 // CheckProjection returns [ErrNotAProjection] unless every attribute of P is
 // an attribute of the entity E, with the same type. A projected read runs
 // the same check; this runs it ahead of time, for a test.

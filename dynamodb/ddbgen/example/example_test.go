@@ -453,6 +453,33 @@ func TestFindEachItemOfABatch(t *testing.T) {
 	}
 }
 
+func TestDecodeManyOfOneEntityFromABatch(t *testing.T) {
+	db := seed(t)
+	ctx := context.Background()
+
+	days := []string{"2026-01-01", "2026-01-02", "2099-01-01"}
+	lookups := make([]ddbsdk.Lookup, len(days))
+	for i, day := range days {
+		lookups[i] = OrderIndex.Get("t1", day)
+	}
+
+	res, err := db.GetItemsBatch(ctx, lookups...)
+	if err != nil || !res.Done() {
+		t.Fatalf("read failed: %v, done %v", err, res.Done())
+	}
+	orders, err := ddbsdk.DecodeMany[Order](res.Items)
+	if err != nil || len(orders) != 2 {
+		t.Fatalf("got %+v, %v, want the two orders that exist", orders, err)
+	}
+	total := 0
+	for _, o := range orders {
+		total += o.Amount
+	}
+	if total != 30 {
+		t.Fatalf("got a total of %d, want 30", total)
+	}
+}
+
 func TestFindEachItemOfATransaction(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()

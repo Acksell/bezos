@@ -429,3 +429,52 @@ func TestGetItemsBatch_UnprocessedKeyOfNoLookupIsAnError(t *testing.T) {
 		t.Fatal("expected an error for an unprocessed key that matches no lookup")
 	}
 }
+
+func TestDecodeMany(t *testing.T) {
+	db := NewMemoryClient(getterTestTable)
+	users := putUsers(t, db, 3)
+	lookups := []Lookup{NewGet[testEntity](getterTestTable, getterTestKey("user#404", "profile"))}
+	for _, u := range users {
+		lookups = append(lookups, u)
+	}
+
+	res, err := db.GetItemsBatch(context.Background(), lookups...)
+	if err != nil {
+		t.Fatalf("GetItemsBatch: %v", err)
+	}
+	got, err := DecodeMany[testEntity](res.Items)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %+v, %v; want the three users that exist", got, err)
+	}
+	// One user per item, in the order of the items.
+	for i, u := range got {
+		if want := res.Items[i].Item["pk"].(*types.AttributeValueMemberS).Value; u.PK != want || u.Name == "" {
+			t.Fatalf("user %d: got %+v, want the user %s", i, u, want)
+		}
+	}
+
+	if got, err := DecodeMany[testEntity](nil); err != nil || len(got) != 0 {
+		t.Fatalf("no items: got %+v, %v; want none", got, err)
+	}
+}
+
+func TestDecodeMany_TagKey(t *testing.T) {
+	items := []TableItem{{Table: "t", Item: Item{"name": &types.AttributeValueMemberS{Value: "a"}}}}
+	type named struct {
+		Name string `json:"name"`
+	}
+	got, err := DecodeMany[named](items, TagKey("json"))
+	if err != nil || len(got) != 1 || got[0].Name != "a" {
+		t.Fatalf("got %+v, %v; want one item named a", got, err)
+	}
+}
+
+func TestDecodeMany_ItemThatDoesNotDecodeIsAnError(t *testing.T) {
+	items := []TableItem{
+		{Table: "t", Item: Item{"name": &types.AttributeValueMemberS{Value: "a"}}},
+		{Table: "t", Item: Item{"name": &types.AttributeValueMemberBOOL{Value: true}}},
+	}
+	if got, err := DecodeMany[testEntity](items); err == nil {
+		t.Fatalf("got %+v, want an error for the item whose name is not a string", got)
+	}
+}
