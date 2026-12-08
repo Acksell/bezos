@@ -180,11 +180,12 @@ func (b *WriteBatch) ExecAll(ctx context.Context) error {
 		if res.Done() {
 			return nil
 		}
+		// Writes are left. Send no further request once the context is done.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if res.Retries == 0 {
 			// DynamoDB wrote the whole request: send the next one.
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			continue
 		}
 		if b.opts.maxRetries > 0 && res.Retries > b.opts.maxRetries {
