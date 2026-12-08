@@ -154,6 +154,52 @@ func TestLessThanOrEqualReadsOnlyItsEntity(t *testing.T) {
 	}
 }
 
+// GreaterThan reads what GreaterThanOrEqual reads, without the order at the
+// bound.
+func TestGreaterThanReadsOnlyItsEntityWithoutTheBound(t *testing.T) {
+	db := seedRanges(t)
+	for _, tc := range []struct {
+		after string
+		want  []string
+	}{
+		{"a", orderIDs[1:]},
+		{"b", orderIDs[2:]},
+		{"bb", orderIDs[2:]}, // no order has this id: nothing is left out
+		{"d", orderIDs[4:]},
+		{"e", orderIDs[4:]},
+		{"é", orderIDs[5:]},
+		{"😀", orderIDs[7:]},
+		{"\U0010FFFE", []string{}},
+		{"", orderIDs},
+	} {
+		got := queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDGreaterThan(tc.after))
+		wantIDs(t, "after "+tc.after, got, tc.want)
+	}
+}
+
+// LessThan reads what LessThanOrEqual reads, without the order at the bound.
+func TestLessThanReadsOnlyItsEntityWithoutTheBound(t *testing.T) {
+	db := seedRanges(t)
+	for _, tc := range []struct {
+		before string
+		want   []string
+	}{
+		{"a", []string{}},
+		{"b", orderIDs[:1]},
+		{"bb", orderIDs[:2]}, // no order has this id: nothing is left out
+		{"d", orderIDs[:3]},
+		{"z", orderIDs[:4]},
+		{"é", orderIDs[:4]},
+		{"😀", orderIDs[:6]},
+		{"\U0010FFFE", orderIDs[:7]},
+		{"\U0010FFFF", orderIDs},
+		{"", []string{}},
+	} {
+		got := queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDLessThan(tc.before))
+		wantIDs(t, "before "+tc.before, got, tc.want)
+	}
+}
+
 func TestBetweenReadsOnlyItsEntity(t *testing.T) {
 	db := seedRanges(t)
 	for _, tc := range []struct {
@@ -197,6 +243,12 @@ func TestRangesCoverThePartitionQuery(t *testing.T) {
 		from := queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDGreaterThanOrEqual(id))
 		wantIDs(t, "up to "+id, upTo, orderIDs[:i+1])
 		wantIDs(t, "from "+id, from, orderIDs[i:])
+
+		// Before, at and after an order is every order once.
+		before := queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDLessThan(id))
+		after := queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDGreaterThan(id))
+		wantIDs(t, "before "+id, before, orderIDs[:i])
+		wantIDs(t, "after "+id, after, orderIDs[i+1:])
 	}
 }
 
@@ -212,6 +264,9 @@ func TestRangesKeepTheirBoundsOverPagesAndInBothDirections(t *testing.T) {
 		{"from b", OrderIndex.Partition("t1").OrderIDGreaterThanOrEqual("b"), orderIDs[1:]},
 		{"up to d", OrderIndex.Partition("t1").OrderIDLessThanOrEqual("d"), orderIDs[:4]},
 		{"between b and é", OrderIndex.Partition("t1").OrderIDBetween("b", "é"), orderIDs[1:5]},
+		// The page that reads the order at the bound is empty.
+		{"after b", OrderIndex.Partition("t1").OrderIDGreaterThan("b"), orderIDs[2:]},
+		{"before d", OrderIndex.Partition("t1").OrderIDLessThan("d"), orderIDs[:3]},
 	} {
 		for _, descending := range []bool{false, true} {
 			want := slices.Clone(tc.want)
@@ -328,6 +383,12 @@ func TestRangesOnATimeSortKey(t *testing.T) {
 	if got := days(EventIndex.Partition("e1").TimestampLessThanOrEqual(day(3).Add(-time.Nanosecond))); !slices.Equal(got, []int{1, 2}) {
 		t.Errorf("up to just before day 3: got days %v, want [1 2]", got)
 	}
+	if got := days(EventIndex.Partition("e1").TimestampGreaterThan(day(2))); !slices.Equal(got, []int{3, 4}) {
+		t.Errorf("after day 2: got days %v, want [3 4]", got)
+	}
+	if got := days(EventIndex.Partition("e1").TimestampLessThan(day(3))); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("before day 3: got days %v, want [1 2]", got)
+	}
 	if got := days(EventIndex.Partition("e1").TimestampBetween(day(2), day(3))); !slices.Equal(got, []int{2, 3}) {
 		t.Errorf("between day 2 and day 3: got days %v, want [2 3]", got)
 	}
@@ -388,6 +449,8 @@ func TestRangesOnAGlobalSecondaryIndexReadOnlyTheirEntity(t *testing.T) {
 	wantIDs(t, "partition", ids(shared.qd), []string{"a", "b", "c", "d"})
 	wantIDs(t, "from b", ids(shared.IdGreaterThanOrEqual("b")), []string{"b", "c", "d"})
 	wantIDs(t, "up to c", ids(shared.IdLessThanOrEqual("c")), []string{"a", "b", "c"})
+	wantIDs(t, "after b", ids(shared.IdGreaterThan("b")), []string{"c", "d"})
+	wantIDs(t, "before c", ids(shared.IdLessThan("c")), []string{"a", "b"})
 	wantIDs(t, "between b and c", ids(shared.IdBetween("b", "c")), []string{"b", "c"})
 	wantIDs(t, "equals b", ids(shared.IdEquals("b")), []string{"b"})
 	wantIDs(t, "begins with nothing", ids(shared.IdBeginsWith("")), []string{"a", "b", "c", "d"})

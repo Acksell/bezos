@@ -520,3 +520,234 @@ func TestQuery_OnGSI(t *testing.T) {
 
 // A query read with strong consistency can also be read eventually.
 var _ EventuallyConsistentQueryBuilder[map[string]types.AttributeValue] = QueryBuilder[map[string]types.AttributeValue](nil)
+
+// seedDays writes one item per sort key into the partition "user#1".
+func seedDays(t *testing.T, db *Client, days ...string) {
+	t.Helper()
+	for _, day := range days {
+		item := testEntity{PK: "user#1", SK: day, Name: day}
+		if err := db.PutItem(context.Background(), NewUnsafePut(queryTestTable, queryTestKey(item.PK, item.SK), &item)); err != nil {
+			t.Fatalf("PutItem failed: %v", err)
+		}
+	}
+}
+
+func sortKeysOf(items []testEntity) []string {
+	keys := []string{}
+	for _, item := range items {
+		keys = append(keys, item.SK)
+	}
+	return keys
+}
+
+// The ranges that leave an end out read the same sort keys as Between,
+// without the item at that end.
+func TestQuery_BetweenWithoutAnEnd(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
+	seedDays(t, db, "01", "02", "03", "04", "05")
+
+	tests := []struct {
+		name string
+		cond SortKeyCondition
+		want []string
+	}{
+		{"both ends", Between("02", "04"), []string{"02", "03", "04"}},
+		{"without the start", BetweenExcludingStart("02", "04"), []string{"03", "04"}},
+		{"without the end", BetweenExcludingEnd("02", "04"), []string{"02", "03"}},
+		{"without both", BetweenExclusive("02", "04"), []string{"03"}},
+		{"no item at the start", BetweenExcludingStart("015", "04"), []string{"02", "03", "04"}},
+		{"no item at the end", BetweenExcludingEnd("02", "045"), []string{"02", "03", "04"}},
+		{"no item at either end", BetweenExclusive("015", "045"), []string{"02", "03", "04"}},
+		{"only the start in the range", BetweenExcludingStart("05", "09"), []string{}},
+		{"only the end in the range", BetweenExcludingEnd("00", "01"), []string{}},
+		{"the start is the end", BetweenExcludingStart("03", "03"), []string{}},
+		{"nothing between the ends", BetweenExclusive("02", "03"), []string{}},
+		{"the whole partition without its first", BetweenExcludingStart("01", "05"), []string{"02", "03", "04", "05"}},
+		{"the whole partition without its last", BetweenExcludingEnd("01", "05"), []string{"01", "02", "03", "04"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			qd := PartitionQueryOf[testEntity](queryTestTable, "user#1").WithSKCondition(tt.cond)
+			for _, pageSize := range []int{1, 2, 10} {
+				res, err := db.NewQuery(qd).PageSize(pageSize).QueryAll(context.Background())
+				if err != nil {
+					t.Fatalf("QueryAll failed: %v", err)
+				}
+				if got := sortKeysOf(res.Items); !slices.Equal(got, tt.want) {
+					t.Errorf("page size %d: got %v, want %v", pageSize, got, tt.want)
+				}
+
+				res, err = db.NewQuery(qd).PageSize(pageSize).Descending().QueryAll(context.Background())
+				if err != nil {
+					t.Fatalf("QueryAll descending failed: %v", err)
+				}
+				want := slices.Clone(tt.want)
+				slices.Reverse(want)
+				if got := sortKeysOf(res.Items); !slices.Equal(got, want) {
+					t.Errorf("page size %d, descending: got %v, want %v", pageSize, got, want)
+				}
+			}
+		})
+	}
+}
+
+// The item at the excluded end counts towards the page size, so the page it
+// is read on is one item short, and more pages follow.
+func TestQuery_BetweenWithoutAnEnd_ShortPage(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
+	seedDays(t, db, "01", "02", "03", "04", "05")
+
+	q := db.NewQuery(PartitionQueryOf[testEntity](queryTestTable, "user#1").
+		WithSKCondition(BetweenExcludingStart("01", "05"))).PageSize(2)
+	var pages [][]string
+	for {
+		res, err := q.Next(context.Background())
+		if err != nil {
+			t.Fatalf("Next failed: %v", err)
+		}
+		pages = append(pages, sortKeysOf(res.Items))
+		if res.IsDone {
+			break
+		}
+	}
+	want := [][]string{{"02"}, {"03", "04"}, {"05"}}
+	if !slices.EqualFunc(pages, want, slices.Equal[[]string]) {
+		t.Errorf("got the pages %v, want %v", pages, want)
+	}
+}
+
+// numberedEntry is an item with a number for its sort key.
+type numberedEntry struct {
+	PK string  `dynamodbav:"pk"`
+	SK float64 `dynamodbav:"sk"`
+}
+
+func (e *numberedEntry) IsValid() error { return nil }
+
+// Numbers are compared by value.
+func TestQuery_BetweenWithoutAnEnd_NumberSortKey(t *testing.T) {
+	numbered := table.TableDefinition{
+		Name: "numbered",
+		KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindN},
+		},
+	}
+	db := NewMemoryClient(numbered)
+	for _, n := range []float64{1, 1.5, 2, 100, 250} {
+		key := table.PrimaryKey{Definition: numbered.KeyDefinitions, Values: table.PrimaryKeyValues{PartitionKey: "p", SortKey: n}}
+		if err := db.PutItem(context.Background(), NewUnsafePut(numbered, key, &numberedEntry{PK: "p", SK: n})); err != nil {
+			t.Fatalf("PutItem failed: %v", err)
+		}
+	}
+
+	tests := []struct {
+		name string
+		cond SortKeyCondition
+		want []float64
+	}{
+		{"without the start", BetweenExcludingStart(1, 100), []float64{1.5, 2, 100}},
+		{"without the end", BetweenExcludingEnd(1, 100), []float64{1, 1.5, 2}},
+		{"without both", BetweenExclusive(1.0, 1e2), []float64{1.5, 2}},
+		{"a fraction", BetweenExcludingStart(1.5, 2.0), []float64{2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := db.NewQuery(PartitionQueryOf[numberedEntry](numbered, "p").WithSKCondition(tt.cond)).QueryAll(context.Background())
+			if err != nil {
+				t.Fatalf("QueryAll failed: %v", err)
+			}
+			var got []float64
+			for _, e := range res.Items {
+				got = append(got, e.SK)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// On a GSI the sort key is not a key of the table, so a projection does not
+// read it by itself. Several items can share it, and all of them are left
+// out.
+func TestQuery_BetweenWithoutAnEnd_OnGSIWithProjection(t *testing.T) {
+	gsiTable := table.TableDefinition{
+		Name: "gsi-range-table",
+		KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		},
+		GSIs: []table.GSIDefinition{{
+			Name: "ByTeam",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			},
+		}},
+	}
+	raw := &rawQueries{ReadWriteClient: NewMemoryClient(gsiTable).awsddb}
+	db := NewClient(raw)
+	ctx := context.Background()
+
+	for _, m := range []struct{ id, joined, name string }{
+		{"1", "2024", "Ann"}, {"2", "2025", "Bob"}, {"3", "2025", "Cid"}, {"4", "2026", "Dee"},
+	} {
+		key := table.PrimaryKey{Definition: gsiTable.KeyDefinitions, Values: table.PrimaryKeyValues{PartitionKey: "user#" + m.id, SortKey: "profile"}}
+		gsiKey := table.PrimaryKey{Definition: gsiTable.GSIs[0].KeyDefinitions, Values: table.PrimaryKeyValues{PartitionKey: "team#a", SortKey: m.joined}}
+		put := NewUnsafePut(gsiTable, key, &testEntity{PK: "user#" + m.id, SK: "profile", Name: m.name}).WithGSIKeys(gsiKey)
+		if err := db.PutItem(ctx, put); err != nil {
+			t.Fatalf("PutItem failed: %v", err)
+		}
+	}
+
+	type nameOnly struct {
+		Name string `dynamodbav:"name"`
+	}
+	qd := PartitionQueryOf[testEntity](gsiTable, "team#a").OnIndex("ByTeam").
+		WithSKCondition(BetweenExcludingStart("2025", "2026")).
+		Projection[nameOnly]()
+	res, err := db.EventuallyConsistent().NewQuery(qd).QueryAll(ctx)
+	if err != nil {
+		t.Fatalf("QueryAll failed: %v", err)
+	}
+	if len(res.Items) != 1 || res.Items[0].Name != "Dee" {
+		t.Errorf("got %+v, want Dee alone: Bob and Cid joined at the excluded start", res.Items)
+	}
+	for _, item := range raw.items {
+		if _, ok := item["gsi1sk"]; !ok {
+			t.Errorf("the query did not read the sort key of the index: %v", item)
+		}
+		if _, ok := item["email"]; ok {
+			t.Errorf("the query read an attribute outside the projection: %v", item)
+		}
+	}
+
+	// Without an excluded end, the projection is left as it is.
+	raw.items = nil
+	plain := PartitionQueryOf[testEntity](gsiTable, "team#a").OnIndex("ByTeam").
+		WithSKCondition(Between("2025", "2026")).
+		Projection[nameOnly]()
+	if _, err := db.EventuallyConsistent().NewQuery(plain).QueryAll(ctx); err != nil {
+		t.Fatalf("QueryAll failed: %v", err)
+	}
+	for _, item := range raw.items {
+		if _, ok := item["gsi1sk"]; ok {
+			t.Errorf("Between read the sort key of the index into a projection without it: %v", item)
+		}
+	}
+}
+
+// A QueryDef without a sort key condition reads the whole partition.
+func TestQuery_ZeroSortKeyCondition(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
+	seedDays(t, db, "01", "02")
+
+	res, err := db.NewQuery(QueryDef[testEntity]{Table: queryTestTable, Partition: "user#1", SortKey: SortKeyCondition{}}).QueryAll(context.Background())
+	if err != nil {
+		t.Fatalf("QueryAll failed: %v", err)
+	}
+	if got := sortKeysOf(res.Items); !slices.Equal(got, []string{"01", "02"}) {
+		t.Errorf("got %v, want 01 and 02", got)
+	}
+}

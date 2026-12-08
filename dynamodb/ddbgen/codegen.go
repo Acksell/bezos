@@ -652,7 +652,6 @@ var tmplFuncs = template.FuncMap{
 	},
 	"skBetweenStartExpr": func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "Start") },
 	"skBetweenEndExpr":   func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "End") },
-	"skBoundExpr":        func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "") },
 	// skFromCondition is the sort key condition of GreaterThanOrEqual. When
 	// every sort key of the entity begins with literal text, it ends at the
 	// last sort key that begins with that text, so the query does not read
@@ -672,6 +671,23 @@ var tmplFuncs = template.FuncMap{
 			return fmt.Sprintf("ddbsdk.LessThanOrEqual(%s)", kd.FormatExpr)
 		}
 		return fmt.Sprintf("ddbsdk.Between(%q, %s)", kd.LiteralPrefix, kd.FormatExpr)
+	},
+	// skAfterCondition is the sort key condition of GreaterThan. It is
+	// skFromCondition without the item at the bound itself: DynamoDB has no
+	// condition for that inside a prefix, so the SDK leaves the item out.
+	"skAfterCondition": func(kd keyData) string {
+		if !kd.HasRangePrefix() {
+			return fmt.Sprintf("ddbsdk.GreaterThan(%s)", kd.FormatExpr)
+		}
+		return fmt.Sprintf("ddbsdk.BetweenExcludingStart(%s, %q)", kd.FormatExpr, kd.LiteralPrefix+lastRune)
+	},
+	// skBeforeCondition is the sort key condition of LessThan: skUpToCondition
+	// without the item at the bound itself.
+	"skBeforeCondition": func(kd keyData) string {
+		if !kd.HasRangePrefix() {
+			return fmt.Sprintf("ddbsdk.LessThan(%s)", kd.FormatExpr)
+		}
+		return fmt.Sprintf("ddbsdk.BetweenExcludingEnd(%q, %s)", kd.LiteralPrefix, kd.FormatExpr)
 	},
 	// rangeDoc explains, as comment lines, that a range condition stays
 	// inside the sort keys of the entity. It is empty when it does not.
