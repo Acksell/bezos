@@ -81,6 +81,18 @@ type indexData struct {
 	HasTagKey bool
 }
 
+// decodeTable is one table of the generated DecodeEntity.
+type decodeTable struct {
+	// Entities are the entities stored in the table, in the order
+	// DecodeEntity tries them: the ones with a discriminator first, since
+	// their discriminator tells their items from the items of the others.
+	Entities []string
+	// Ambiguous are the pairs of entities whose keys can coincide while
+	// neither has a discriminator. An item that fits both cannot be told
+	// to be one of them.
+	Ambiguous [][2]string
+}
+
 // HasDiscriminator is true when the index declares a discriminator.
 func (d indexData) HasDiscriminator() bool { return d.Discriminator != nil }
 

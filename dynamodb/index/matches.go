@@ -1,0 +1,145 @@
+package index
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"math/big"
+	"strings"
+
+	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+)
+
+// Matches reports whether item can be an item of this entity. It can when
+// its key attributes fit the key patterns of the index and, if the index
+// has a [Discriminator], the item holds it.
+//
+// A field in a key pattern fits any text. So "ORDER#{id}" fits "ORDER#7",
+// and "{id}" fits every key: only a discriminator tells the items of such
+// an index from others.
+func (pi *PrimaryIndex[E]) Matches(item map[string]types.AttributeValue) bool {
+	keys := pi.Table.KeyDefinitions
+	if !keyFits(&pi.PartitionKey, keys.PartitionKey, item) {
+		return false
+	}
+	if keys.SortKey.Name != "" && !keyFits(pi.SortKey, keys.SortKey, item) {
+		return false
+	}
+	return pi.Discriminator == nil || pi.Discriminator.heldBy(item)
+}
+
+// keyFits reports whether the key attribute def of item fits the pattern
+// vd. Every value fits a missing pattern and a pattern that copies a field.
+func keyFits(vd *val.ValDef, def table.KeyDef, item map[string]types.AttributeValue) bool {
+	av, ok := item[def.Name]
+	if !ok {
+		return false
+	}
+	switch {
+	case vd == nil || vd.IsZero() || vd.FromField != "":
+		return true
+	case vd.Const != nil:
+		return constantFits(vd.Const.Kind, vd.Const.Value, av)
+	case vd.Format.IsConstant():
+		return constantFits(vd.Format.Kind, vd.Format.Raw, av)
+	}
+	s, ok := av.(*types.AttributeValueMemberS)
+	if !ok {
+		// A pattern builds a string.
+		return false
+	}
+	return patternFits(vd.Format.Parts, s.Value)
+}
+
+// constantFits reports whether av is the constant c of the given kind. A
+// binary constant is bytes, or their base64 text.
+func constantFits(kind val.SpecKind, c any, av types.AttributeValue) bool {
+	switch av := av.(type) {
+	case *types.AttributeValueMemberS:
+		return kind == val.SpecKindS && av.Value == fmt.Sprint(c)
+	case *types.AttributeValueMemberN:
+		return kind == val.SpecKindN && sameNumber(av.Value, fmt.Sprint(c))
+	case *types.AttributeValueMemberB:
+		if kind != val.SpecKindB {
+			return false
+		}
+		want, ok := c.([]byte)
+		if !ok {
+			decoded, err := base64.StdEncoding.DecodeString(fmt.Sprint(c))
+			if err != nil {
+				return false
+			}
+			want = decoded
+		}
+		return bytes.Equal(av.Value, want)
+	}
+	return false
+}
+
+// sameNumber reports whether a and b are the same number, as 1e2 and 100
+// are.
+func sameNumber(a, b string) bool {
+	x, okX := new(big.Rat).SetString(a)
+	y, okY := new(big.Rat).SetString(b)
+	return okX && okY && x.Cmp(y) == 0
+}
+
+// patternFits reports whether s can be built from parts: their literal
+// text in order, with any text, also none, in place of each field.
+func patternFits(parts []val.SpecPart, s string) bool {
+	// The literal text before the first field must begin s.
+	i := 0
+	for ; i < len(parts) && parts[i].IsLiteral; i++ {
+		rest, ok := strings.CutPrefix(s, parts[i].Value)
+		if !ok {
+			return false
+		}
+		s = rest
+	}
+	if i == len(parts) {
+		return s == ""
+	}
+	// The literal text after the last field must end s.
+	j := len(parts)
+	for ; parts[j-1].IsLiteral; j-- {
+		rest, ok := strings.CutSuffix(s, parts[j-1].Value)
+		if !ok {
+			return false
+		}
+		s = rest
+	}
+	// The literal text between fields must follow in order in what is left.
+	for _, part := range parts[i:j] {
+		if !part.IsLiteral {
+			continue
+		}
+		_, rest, ok := strings.Cut(s, part.Value)
+		if !ok {
+			return false
+		}
+		s = rest
+	}
+	return true
+}
+
+// heldBy reports whether item holds the discriminator: its attribute, which
+// can be nested in maps, with its value.
+func (d Discriminator) heldBy(item map[string]types.AttributeValue) bool {
+	path := d.Path()
+	for _, name := range path[:len(path)-1] {
+		m, ok := item[name].(*types.AttributeValueMemberM)
+		if !ok {
+			return false
+		}
+		item = m.Value
+	}
+	switch av := item[path[len(path)-1]].(type) {
+	case *types.AttributeValueMemberS:
+		return !d.IsNumber() && av.Value == d.Text()
+	case *types.AttributeValueMemberN:
+		return d.IsNumber() && sameNumber(av.Value, d.Text())
+	}
+	return false
+}

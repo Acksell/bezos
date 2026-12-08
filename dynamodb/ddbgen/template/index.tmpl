@@ -349,6 +349,35 @@ func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqua
 {{end}}
 {{end}}
 {{end}}
+{{if .DecodeTables}}
+// DecodeEntity decodes an item of the table t into the entity it holds.
+// Use it for items of several entities, such as the items of a batch read:
+//
+//	e, err := DecodeEntity(t, item)
+//	switch e := e.(type) {
+{{decodeEntityDocCases .DecodeTables}}
+//	}
+//
+// It returns the entity as a value, not a pointer. It tells the entities of
+// a table apart by their key patterns and their discriminators, and it
+// fails for an item that fits no entity of the table{{if hasAmbiguousEntities .DecodeTables}}, or that fits two
+// entities which nothing tells apart{{end}}.
+func DecodeEntity(t table.TableDefinition, item map[string]types.AttributeValue) (any, error) {
+	switch {
+	{{- range $t := .DecodeTables}}
+	{{- range $pair := $t.Ambiguous}}
+	case t.Name == {{index $pair 0}}Index.Definition().Table.Name && {{index $pair 0}}Index.Definition().Matches(item) && {{index $pair 1}}Index.Definition().Matches(item):
+		return nil, fmt.Errorf("an item of table %q fits both {{index $pair 0}} and {{index $pair 1}}: their keys can coincide and neither has a discriminator", t.Name)
+	{{- end}}
+	{{- range $e := $t.Entities}}
+	case t.Name == {{$e}}Index.Definition().Table.Name && {{$e}}Index.Definition().Matches(item):
+		return {{$e}}Index.Decode(item)
+	{{- end}}
+	{{- end}}
+	}
+	return nil, fmt.Errorf("the item fits no entity of table %q", t.Name)
+}
+{{end}}
 {{if .HasDiscriminators}}
 // ddbgenAlloc returns *p, allocating it first when it is nil.
 func ddbgenAlloc[T any](p **T) *T {

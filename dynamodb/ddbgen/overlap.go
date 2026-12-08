@@ -50,13 +50,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		spaces[k] = append(spaces[k], u)
 	}
 	for _, info := range infos {
-		add(keyspace{Table: info.TableName}, keyUser{
-			Entity:        info.EntityType,
-			Partition:     info.PartitionKey,
-			Sort:          info.SortKey,
-			Discriminator: info.Discriminator,
-			AllowOverlap:  info.AllowAmbiguousKeys,
-		})
+		add(keyspace{Table: info.TableName}, tableKeyUser(info))
 		// TODO(ai-review): count entities that write a GSI's key attributes as plain fields, without Secondary. https://github.com/Acksell/bezos/pull/15#discussion_r4818175311
 		for _, gsi := range info.GSIs {
 			add(keyspace{Table: info.TableName, GSI: gsi.Name}, keyUser{
@@ -133,6 +127,17 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
 		strings.Join(problems, "\n  "))
+}
+
+// tableKeyUser is the use an entity makes of the primary key of its table.
+func tableKeyUser(info indexInfo) keyUser {
+	return keyUser{
+		Entity:        info.EntityType,
+		Partition:     info.PartitionKey,
+		Sort:          info.SortKey,
+		Discriminator: info.Discriminator,
+		AllowOverlap:  info.AllowAmbiguousKeys,
+	}
 }
 
 // meeting says where the items of a and b can meet.

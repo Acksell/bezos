@@ -2113,6 +2113,44 @@ func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual("USER#" + id))
 }
 
+// DecodeEntity decodes an item of the table t into the entity it holds.
+// Use it for items of several entities, such as the items of a batch read:
+//
+//	e, err := DecodeEntity(t, item)
+//	switch e := e.(type) {
+//	case Post:
+//	case Comment:
+//	}
+//
+// It returns the entity as a value, not a pointer. It tells the entities of
+// a table apart by their key patterns and their discriminators, and it
+// fails for an item that fits no entity of the table.
+func DecodeEntity(t table.TableDefinition, item map[string]types.AttributeValue) (any, error) {
+	switch {
+	case t.Name == OrderIndex.Definition().Table.Name && OrderIndex.Definition().Matches(item):
+		return OrderIndex.Decode(item)
+	case t.Name == MessageIndex.Definition().Table.Name && MessageIndex.Definition().Matches(item):
+		return MessageIndex.Decode(item)
+	case t.Name == EventIndex.Definition().Table.Name && EventIndex.Definition().Matches(item):
+		return EventIndex.Decode(item)
+	case t.Name == RandomEntityIndex.Definition().Table.Name && RandomEntityIndex.Definition().Matches(item):
+		return RandomEntityIndex.Decode(item)
+	case t.Name == PostIndex.Definition().Table.Name && PostIndex.Definition().Matches(item):
+		return PostIndex.Decode(item)
+	case t.Name == CommentIndex.Definition().Table.Name && CommentIndex.Definition().Matches(item):
+		return CommentIndex.Decode(item)
+	case t.Name == BookmarkIndex.Definition().Table.Name && BookmarkIndex.Definition().Matches(item):
+		return BookmarkIndex.Decode(item)
+	case t.Name == ArchivedIndex.Definition().Table.Name && ArchivedIndex.Definition().Matches(item):
+		return ArchivedIndex.Decode(item)
+	case t.Name == TaggedIndex.Definition().Table.Name && TaggedIndex.Definition().Matches(item):
+		return TaggedIndex.Decode(item)
+	case t.Name == UserIndex.Definition().Table.Name && UserIndex.Definition().Matches(item):
+		return UserIndex.Decode(item)
+	}
+	return nil, fmt.Errorf("the item fits no entity of table %q", t.Name)
+}
+
 // ddbgenAlloc returns *p, allocating it first when it is nil.
 func ddbgenAlloc[T any](p **T) *T {
 	if *p == nil {
