@@ -110,17 +110,17 @@ func TestGeneratedDecodeEntity(t *testing.T) {
 
 	// The order of the cases decides which entity an item is decoded into.
 	cases := []string{
-		`case t.Name == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item) && NoteIndex.Definition().Matches(item):`,
-		`return nil, fmt.Errorf("an item of table %q fits both Draft and Note: their keys can coincide and neither has a discriminator", t.Name)`,
-		`case t.Name == PostIndex.Definition().Table.Name && PostIndex.Definition().Matches(item):`,
+		`case tableName == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item) && NoteIndex.Definition().Matches(item):`,
+		`return nil, fmt.Errorf("an item of table %q fits both Draft and Note: their keys can coincide and neither has a discriminator", tableName)`,
+		`case tableName == PostIndex.Definition().Table.Name && PostIndex.Definition().Matches(item):`,
 		`return PostIndex.Decode(item)`,
-		`case t.Name == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item):`,
+		`case tableName == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item):`,
 		`return DraftIndex.Decode(item)`,
-		`case t.Name == NoteIndex.Definition().Table.Name && NoteIndex.Definition().Matches(item):`,
+		`case tableName == NoteIndex.Definition().Table.Name && NoteIndex.Definition().Matches(item):`,
 		`return NoteIndex.Decode(item)`,
-		`return nil, fmt.Errorf("the item fits no entity of table %q", t.Name)`,
+		`return nil, fmt.Errorf("the item fits no entity of table %q", tableName)`,
 	}
-	at := strings.Index(src, "func DecodeEntity(t table.TableDefinition, item map[string]types.AttributeValue) (any, error) {")
+	at := strings.Index(src, "func DecodeEntity(tableName string, item map[string]types.AttributeValue) (any, error) {")
 	if at < 0 {
 		t.Fatalf("no DecodeEntity in the generated code:\n%s", src)
 	}

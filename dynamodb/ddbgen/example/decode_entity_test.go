@@ -22,7 +22,7 @@ func TestDecodeEntityOfABatchRead(t *testing.T) {
 	}
 	var titles, texts []string
 	for _, it := range res.Items {
-		e, err := DecodeEntity(FeedTable, it.Item)
+		e, err := DecodeEntity(it.Table, it.Item)
 		if err != nil {
 			t.Fatalf("DecodeEntity failed: %v", err)
 		}
@@ -41,8 +41,7 @@ func TestDecodeEntityOfABatchRead(t *testing.T) {
 }
 
 // Entities on different tables, told apart by the table and by their key
-// patterns. The items of a batch name their table, so the caller looks up
-// its definition.
+// patterns. The items of a batch name their table.
 func TestDecodeEntityOverTwoTables(t *testing.T) {
 	db := seed(t)
 
@@ -50,10 +49,9 @@ func TestDecodeEntityOverTwoTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItemsBatch failed: %v", err)
 	}
-	tables := map[string]table.TableDefinition{UserTable.Name: UserTable, OrderTable.Name: OrderTable}
 	var users, orders int
 	for _, it := range res.Items {
-		e, err := DecodeEntity(tables[it.Table], it.Item)
+		e, err := DecodeEntity(it.Table, it.Item)
 		if err != nil {
 			t.Fatalf("DecodeEntity failed: %v", err)
 		}
@@ -97,7 +95,7 @@ func TestDecodeEntityWithNestedDiscriminators(t *testing.T) {
 	}
 	var got []string
 	for _, item := range res.Items {
-		e, err := DecodeEntity(NotesTable, item)
+		e, err := DecodeEntity(NotesTable.Name, item)
 		if err != nil {
 			t.Fatalf("DecodeEntity failed: %v", err)
 		}
@@ -135,17 +133,17 @@ func TestDecodeEntityFailsForAnItemOfNoEntity(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		table table.TableDefinition
+		table string
 		item  map[string]types.AttributeValue
 		want  string
 	}{
-		{"a key that fits no entity of the table", OrderTable, stranger, `the item fits no entity of table "orders"`},
-		{"an item of another table", UserTable, order, `the item fits no entity of table "users"`},
-		{"a feed item without a discriminator", FeedTable, map[string]types.AttributeValue{
+		{"a key that fits no entity of the table", OrderTable.Name, stranger, `the item fits no entity of table "orders"`},
+		{"an item of another table", UserTable.Name, order, `the item fits no entity of table "users"`},
+		{"a feed item without a discriminator", FeedTable.Name, map[string]types.AttributeValue{
 			"pk": &types.AttributeValueMemberS{Value: "p9"},
 		}, `the item fits no entity of table "feed"`},
-		{"a table that stores no entity", table.TableDefinition{Name: "elsewhere"}, order, `the item fits no entity of table "elsewhere"`},
-		{"an empty item", OrderTable, nil, `the item fits no entity of table "orders"`},
+		{"a table that stores no entity", "elsewhere", order, `the item fits no entity of table "elsewhere"`},
+		{"an empty item", OrderTable.Name, nil, `the item fits no entity of table "orders"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,7 +160,7 @@ func TestDecodeEntityFailsForAnItemOfNoEntity(t *testing.T) {
 
 // An item that fits the keys of its entity but does not decode into it.
 func TestDecodeEntityReturnsTheDecodeError(t *testing.T) {
-	_, err := DecodeEntity(OrderTable, map[string]types.AttributeValue{
+	_, err := DecodeEntity(OrderTable.Name, map[string]types.AttributeValue{
 		"pk":     &types.AttributeValueMemberS{Value: "TENANT#t1"},
 		"sk":     &types.AttributeValueMemberS{Value: "ORDER#1"},
 		"amount": &types.AttributeValueMemberS{Value: "not a number"},
