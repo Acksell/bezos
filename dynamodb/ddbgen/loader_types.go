@@ -94,20 +94,31 @@ type keyData struct {
 	EntityFormatExpr string
 	IsConstant       bool
 	LiteralPrefix    string
-	// Literals holds the literal text around the params of a formatted key:
-	// Literals[i] comes before Params[i], and the last one after the last
-	// param. It is nil for a key that is one field or a constant.
-	Literals      []string
+	// parts are the pieces the key is built from, in order. It is nil for
+	// a constant key.
+	parts         []keyPart
 	FieldRefNames []string
 	UsesFmt       bool
 	UsesStrconv   bool
 	UsesTime      bool
 }
 
+// keyPart is one piece of a key that is built from fields: literal text,
+// or the value of a field.
+type keyPart struct {
+	literal string
+	// spec is the field reference of the pattern, nil for literal text.
+	spec *val.SpecPart
+	// param is the index of the field's param in keyData.Params.
+	param int
+}
+
 // paramData is one parameter in a key function signature.
 type paramData struct {
-	Name       string
-	Type       string
+	Name string
+	Type string
+	// Field is the name of the entity's Go field the param stands for.
+	Field      string
 	FieldType  string
 	Formats    []string
 	PrintfSpec string

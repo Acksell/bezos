@@ -284,24 +284,16 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		}
 		pName := vd.FromField
 		pType := goParamType(field.Type)
-		part := val.SpecPart{Value: vd.FromField}
-		paramResult, err := generateConversionExpr(part, pName, field.Type)
-		if err != nil {
-			return keyData{}, fmt.Errorf("field %q: %w", vd.FromField, err)
+		kd := keyData{
+			Params:        []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
+			parts:         []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
+			FieldRefNames: []string{pName},
+			UsesTime:      pType == "time.Time",
 		}
-		entityResult, err := generateConversionExpr(part, "e."+field.Name, field.Type)
-		if err != nil {
-			return keyData{}, fmt.Errorf("field %q: %w", vd.FromField, err)
+		if err := kd.setExprs(); err != nil {
+			return keyData{}, err
 		}
-		return keyData{
-			Params:           []paramData{{Name: pName, Type: pType, FieldType: field.Type}},
-			FormatExpr:       paramResult.Expr,
-			EntityFormatExpr: entityResult.Expr,
-			FieldRefNames:    []string{pName},
-			UsesFmt:          paramResult.UsesFmt || entityResult.UsesFmt,
-			UsesStrconv:      paramResult.UsesStrconv || entityResult.UsesStrconv,
-			UsesTime:         pType == "time.Time" || paramResult.UsesTime || entityResult.UsesTime,
-		}, nil
+		return kd, nil
 	}
 
 	// Handle Format pattern
@@ -327,21 +319,12 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		}, nil
 	}
 
-	var params []paramData
-	var formatParts, entityFormatParts []string
-	var fieldRefNames []string
-	usesStrconv, usesTime, usesFmt := false, false, false
-	literalPrefix := spec.LiteralPrefix()
-
-	literals := []string{""}
+	kd := keyData{LiteralPrefix: spec.LiteralPrefix()}
 	for _, part := range spec.Parts {
 		if part.IsLiteral {
-			formatParts = append(formatParts, fmt.Sprintf("%q", part.Value))
-			entityFormatParts = append(entityFormatParts, fmt.Sprintf("%q", part.Value))
-			literals[len(literals)-1] += part.Value
+			kd.parts = append(kd.parts, keyPart{literal: part.Value})
 			continue
 		}
-		literals = append(literals, "")
 		field, ok := tagMap[part.Value]
 		if !ok {
 			return keyData{}, fmt.Errorf("%w %q", errNoField, part.Value)
@@ -349,48 +332,69 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		pName := part.ParamName()
 		pType := goParamType(field.Type)
 		if pType == "time.Time" {
-			usesTime = true
+			kd.UsesTime = true
 		}
-		params = append(params, paramData{
-			Name: pName, Type: pType, FieldType: field.Type,
+		kd.parts = append(kd.parts, keyPart{spec: &part, param: len(kd.Params)})
+		kd.Params = append(kd.Params, paramData{
+			Name: pName, Type: pType, FieldType: field.Type, Field: field.Name,
 			Formats: part.Formats, PrintfSpec: part.PrintfSpec,
 		})
+		kd.FieldRefNames = append(kd.FieldRefNames, pName)
 		if isSortKey {
 			if w := sortKeyWarning(part, field.Type, entityType); w != "" {
 				fmt.Fprint(os.Stderr, w)
 			}
 		}
-		paramResult, err := generateConversionExpr(part, pName, field.Type)
-		if err != nil {
-			return keyData{}, fmt.Errorf("field %q: %w", part.Value, err)
-		}
-		formatParts = append(formatParts, paramResult.Expr)
-		fieldRefNames = append(fieldRefNames, pName)
-		usesStrconv = usesStrconv || paramResult.UsesStrconv
-		usesTime = usesTime || paramResult.UsesTime
-		usesFmt = usesFmt || paramResult.UsesFmt
-
-		entityResult, err := generateConversionExpr(part, "e."+field.Name, field.Type)
-		if err != nil {
-			return keyData{}, fmt.Errorf("field %q: %w", part.Value, err)
-		}
-		entityFormatParts = append(entityFormatParts, entityResult.Expr)
-		usesStrconv = usesStrconv || entityResult.UsesStrconv
-		usesTime = usesTime || entityResult.UsesTime
-		usesFmt = usesFmt || entityResult.UsesFmt
 	}
+	if err := kd.setExprs(); err != nil {
+		return keyData{}, err
+	}
+	return kd, nil
+}
 
-	return keyData{
-		Params:           params,
-		FormatExpr:       joinExprParts(formatParts),
-		EntityFormatExpr: joinExprParts(entityFormatParts),
-		LiteralPrefix:    literalPrefix,
-		Literals:         literals,
-		FieldRefNames:    fieldRefNames,
-		UsesFmt:          usesFmt,
-		UsesStrconv:      usesStrconv,
-		UsesTime:         usesTime,
-	}, nil
+// expr is the Go expression that builds the key from its parts. name gives
+// the Go expression of the value of each param. Everything that builds a
+// key of the entity goes through it: the key functions, the key of an
+// entity, and the bounds of range conditions.
+func (kd keyData) expr(name func(p paramData) string) (conversionResult, error) {
+	var out conversionResult
+	var exprs []string
+	for _, part := range kd.parts {
+		if part.spec == nil {
+			exprs = append(exprs, fmt.Sprintf("%q", part.literal))
+			continue
+		}
+		p := kd.Params[part.param]
+		res, err := generateConversionExpr(*part.spec, name(p), p.FieldType)
+		if err != nil {
+			return conversionResult{}, fmt.Errorf("field %q: %w", part.spec.Value, err)
+		}
+		exprs = append(exprs, res.Expr)
+		out.UsesFmt = out.UsesFmt || res.UsesFmt
+		out.UsesStrconv = out.UsesStrconv || res.UsesStrconv
+		out.UsesTime = out.UsesTime || res.UsesTime
+	}
+	out.Expr = joinExprParts(exprs)
+	return out, nil
+}
+
+// setExprs sets the expressions that build the key from the params of a
+// function, and from the fields of an entity e.
+func (kd *keyData) setExprs() error {
+	fromParams, err := kd.expr(func(p paramData) string { return p.Name })
+	if err != nil {
+		return err
+	}
+	fromEntity, err := kd.expr(func(p paramData) string { return "e." + p.Field })
+	if err != nil {
+		return err
+	}
+	kd.FormatExpr = fromParams.Expr
+	kd.EntityFormatExpr = fromEntity.Expr
+	kd.UsesFmt = kd.UsesFmt || fromParams.UsesFmt || fromEntity.UsesFmt
+	kd.UsesStrconv = kd.UsesStrconv || fromParams.UsesStrconv || fromEntity.UsesStrconv
+	kd.UsesTime = kd.UsesTime || fromParams.UsesTime || fromEntity.UsesTime
+	return nil
 }
 
 func joinExprParts(parts []string) string {
@@ -440,29 +444,12 @@ func (kd keyData) HasRangePrefix() bool {
 
 // buildSKBoundExpr is the Go expression of a sort key built from the params
 // of kd, each named with suffix: the bound of a range condition.
-func buildSKBoundExpr(kd keyData, suffix string) string {
+func buildSKBoundExpr(kd keyData, suffix string) (string, error) {
 	if len(kd.Params) == 0 {
-		return kd.FormatExpr
+		return kd.FormatExpr, nil
 	}
-	var parts []string
-	literal := func(i int) {
-		if i < len(kd.Literals) && kd.Literals[i] != "" {
-			parts = append(parts, fmt.Sprintf("%q", kd.Literals[i]))
-		}
-	}
-	for i, p := range kd.Params {
-		literal(i)
-		paramName := p.Name + suffix
-		sp := val.SpecPart{Value: p.Name, Formats: p.Formats, PrintfSpec: p.PrintfSpec}
-		result, err := generateConversionExpr(sp, paramName, p.FieldType)
-		if err != nil {
-			parts = append(parts, fmt.Sprintf("fmt.Sprintf(\"%%v\", %s)", paramName))
-			continue
-		}
-		parts = append(parts, result.Expr)
-	}
-	literal(len(kd.Params))
-	return strings.Join(parts, " + ")
+	res, err := kd.expr(func(p paramData) string { return p.Name + suffix })
+	return res.Expr, err
 }
 
 // =============================================================================
@@ -663,18 +650,18 @@ var tmplFuncs = template.FuncMap{
 		}
 		return "prefix"
 	},
-	"skBetweenStartExpr": func(kd keyData) string { return buildSKBoundExpr(kd, "Start") },
-	"skBetweenEndExpr":   func(kd keyData) string { return buildSKBoundExpr(kd, "End") },
-	"skBoundExpr":        func(kd keyData) string { return buildSKBoundExpr(kd, "") },
+	"skBetweenStartExpr": func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "Start") },
+	"skBetweenEndExpr":   func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "End") },
+	"skBoundExpr":        func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "") },
 	// skFromCondition is the sort key condition of GreaterThanOrEqual. When
 	// every sort key of the entity begins with literal text, it ends at the
 	// last sort key that begins with that text, so the query does not read
 	// the items of other entities that sort after them.
 	"skFromCondition": func(kd keyData) string {
 		if !kd.HasRangePrefix() {
-			return fmt.Sprintf("ddbsdk.GreaterThanOrEqual(%s)", buildSKBoundExpr(kd, ""))
+			return fmt.Sprintf("ddbsdk.GreaterThanOrEqual(%s)", kd.FormatExpr)
 		}
-		return fmt.Sprintf("ddbsdk.Between(%s, %q)", buildSKBoundExpr(kd, ""), kd.LiteralPrefix+lastRune)
+		return fmt.Sprintf("ddbsdk.Between(%s, %q)", kd.FormatExpr, kd.LiteralPrefix+lastRune)
 	},
 	// skUpToCondition is the sort key condition of LessThanOrEqual. When
 	// every sort key of the entity begins with literal text, it starts at
@@ -682,9 +669,9 @@ var tmplFuncs = template.FuncMap{
 	// that sort before them.
 	"skUpToCondition": func(kd keyData) string {
 		if !kd.HasRangePrefix() {
-			return fmt.Sprintf("ddbsdk.LessThanOrEqual(%s)", buildSKBoundExpr(kd, ""))
+			return fmt.Sprintf("ddbsdk.LessThanOrEqual(%s)", kd.FormatExpr)
 		}
-		return fmt.Sprintf("ddbsdk.Between(%q, %s)", kd.LiteralPrefix, buildSKBoundExpr(kd, ""))
+		return fmt.Sprintf("ddbsdk.Between(%q, %s)", kd.LiteralPrefix, kd.FormatExpr)
 	},
 	// rangeDoc explains, as comment lines, that a range condition stays
 	// inside the sort keys of the entity. It is empty when it does not.

@@ -94,13 +94,21 @@ func TestConstantSortKeyHasNoRangePrefix(t *testing.T) {
 // literal text between its fields.
 func TestBetweenBoundsKeepTheLiteralText(t *testing.T) {
 	kd := rangeTestKey(t, val.Fmt("ORDER#{id}#LINE#{line}"))
-	if got, want := buildSKBoundExpr(kd, "Start"), `"ORDER#" + idStart + "#LINE#" + lineStart`; got != want {
+	bound := func(suffix string) string {
+		t.Helper()
+		expr, err := buildSKBoundExpr(kd, suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return expr
+	}
+	if got, want := bound("Start"), `"ORDER#" + idStart + "#LINE#" + lineStart`; got != want {
 		t.Errorf("start bound:\n got %s\nwant %s", got, want)
 	}
-	if got, want := buildSKBoundExpr(kd, "End"), `"ORDER#" + idEnd + "#LINE#" + lineEnd`; got != want {
+	if got, want := bound("End"), `"ORDER#" + idEnd + "#LINE#" + lineEnd`; got != want {
 		t.Errorf("end bound:\n got %s\nwant %s", got, want)
 	}
-	if got := buildSKBoundExpr(kd, ""); got != kd.FormatExpr {
+	if got := bound(""); got != kd.FormatExpr {
 		t.Errorf("a bound without a suffix is %s, want the key itself, %s", got, kd.FormatExpr)
 	}
 }
