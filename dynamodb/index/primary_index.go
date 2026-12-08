@@ -28,10 +28,11 @@ type PrimaryIndex[E any] struct {
 	// the items of this entity are in, with the keys they have there.
 	//
 	// DynamoDB puts every item that has the key attributes of a GSI in
-	// that GSI. So declare a GSI here also when the entity fills its key
-	// attributes itself, in fields of its own: the code generator fails on
-	// an entity that stores the key attributes of a GSI it does not
-	// declare. [val.FromField] takes a key from a field as it is.
+	// that GSI. The code generator fails on an entity that stores the key
+	// attributes of a GSI in fields of its own without declaring the GSI
+	// here. Declare it with the keys as the entity builds them. The
+	// generated puts then write them, and the entity no longer needs the
+	// fields. [val.FromField] keeps a field as the key.
 	Secondary []SecondaryIndex
 
 	// Discriminator, when set, marks the items of this entity with an

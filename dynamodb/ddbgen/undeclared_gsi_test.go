@@ -153,7 +153,7 @@ func TestCheckUndeclaredGSIs(t *testing.T) {
 			},
 			wantErr: []string{
 				`gsiTestAuditLog stores "gsi1pk" and "gsi1sk", the key attributes of GSI "GSI1" of table "app"`,
-				`Partition: val.FromField("gsi1pk"), Sort: val.FromField("gsi1sk").Ptr()`,
+				`To keep a field as the key, use val.FromField, such as val.FromField("gsi1pk").`,
 			},
 		},
 		{
@@ -182,7 +182,7 @@ func TestCheckUndeclaredGSIs(t *testing.T) {
 			},
 			wantErr: []string{
 				`gsiTestDocument stores "owner", the partition key attribute of GSI "ByOwner" of table "app"`,
-				`index.SecondaryIndex{GSI: ..., Partition: val.FromField("owner")}`,
+				`such as val.FromField("owner")`,
 			},
 		},
 		{
