@@ -435,7 +435,9 @@ func (c *holdingWriteClient) BatchWriteItem(ctx context.Context, in *dynamodb.Ba
 	unprocessed := map[string][]types.WriteRequest{}
 	for name, reqs := range in.RequestItems {
 		n := min(c.held, len(reqs))
-		unprocessed[name] = reqs[:n]
+		if n > 0 {
+			unprocessed[name] = reqs[:n]
+		}
 		if len(reqs) > n {
 			send[name] = reqs[n:]
 		}
