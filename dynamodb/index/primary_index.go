@@ -24,7 +24,14 @@ type PrimaryIndex[E any] struct {
 	PartitionKey val.ValDef
 	// SortKey is the value definition for the sort key (nil if no sort key)
 	SortKey *val.ValDef
-	// Secondary are the Global Secondary Indexes associated with this table
+	// Secondary are the Global Secondary Indexes (GSIs) of the table that
+	// the items of this entity are in, with the keys they have there.
+	//
+	// DynamoDB puts every item that has the key attributes of a GSI in
+	// that GSI. So declare a GSI here also when the entity fills its key
+	// attributes itself, in fields of its own: the code generator fails on
+	// an entity that stores the key attributes of a GSI it does not
+	// declare. [val.FromField] takes a key from a field as it is.
 	Secondary []SecondaryIndex
 
 	// Discriminator, when set, marks the items of this entity with an
