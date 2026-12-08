@@ -2,6 +2,7 @@ package ddbsdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -552,6 +553,24 @@ func TestBatcher_ExecAll_ChunksAreNotRetries(t *testing.T) {
 	}
 	if res.Retries != 0 {
 		t.Errorf("Retries = %d after a batch that DynamoDB wrote in full, want 0", res.Retries)
+	}
+}
+
+// A cancelled context stops ExecAll between requests, also when the client
+// does not look at the context.
+func TestBatcher_ExecAll_StopsBetweenChunksWhenContextIsCancelled(t *testing.T) {
+	c := &holdingWriteClient{ReadWriteClient: NewMemoryClient(batchTestTable).awsddb}
+	db := NewClient(c)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	batch := db.NewWriteBatch(WithMaxRetries(1), noBackoff)
+	addPuts(batch, batchTestTable, 60)
+	if err := batch.ExecAll(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got error %v, want %v", err, context.Canceled)
+	}
+	if !slices.Equal(c.sizes, []int{25}) {
+		t.Errorf("request sizes %v, want [25]", c.sizes)
 	}
 }
 
