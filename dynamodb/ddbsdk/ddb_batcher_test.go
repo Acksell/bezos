@@ -409,12 +409,14 @@ var batchTestTable2 = table.TableDefinition{
 }
 
 // holdingWriteClient records the number of writes of each BatchWriteItem
-// request. For the first rounds requests it sends back the first held
-// writes of each table unprocessed.
+// request. For the first rounds requests, and for the requests numbered in
+// holdOn (the first request is 0), it sends back the first held writes of
+// each table unprocessed.
 type holdingWriteClient struct {
 	ddbiface.ReadWriteClient
 	held   int
 	rounds int
+	holdOn []int
 	sizes  []int
 }
 
@@ -423,11 +425,11 @@ func (c *holdingWriteClient) BatchWriteItem(ctx context.Context, in *dynamodb.Ba
 	for _, reqs := range in.RequestItems {
 		size += len(reqs)
 	}
+	request := len(c.sizes)
 	c.sizes = append(c.sizes, size)
-	if c.rounds == 0 {
+	if request >= c.rounds && !slices.Contains(c.holdOn, request) {
 		return c.ReadWriteClient.BatchWriteItem(ctx, in, optFns...)
 	}
-	c.rounds--
 	send := map[string][]types.WriteRequest{}
 	unprocessed := map[string][]types.WriteRequest{}
 	for name, reqs := range in.RequestItems {
@@ -609,6 +611,53 @@ func TestBatcher_ExecAll_GivesUpAfterMaxRetries(t *testing.T) {
 	// The first request and 2 retries.
 	if !slices.Equal(c.sizes, []int{10, 2, 2}) {
 		t.Errorf("request sizes %v, want [10 2 2]", c.sizes)
+	}
+}
+
+// WithMaxRetries limits the retries in a row. A request that DynamoDB wrote
+// in full starts the count and the backoff again, so a long batch does not
+// fail on retries that are far apart.
+func TestBatcher_ExecAll_AFullyWrittenRequestStartsTheRetryCountAgain(t *testing.T) {
+	// Requests 0, 2 and 4 each leave 5 writes unprocessed.
+	c := &holdingWriteClient{ReadWriteClient: NewMemoryClient(batchTestTable).awsddb, held: 5, holdOn: []int{0, 2, 4}}
+	db := NewClient(c)
+
+	var attempts []int
+	batch := db.NewWriteBatch(WithMaxRetries(1), WithCustomBackoff(func(attempt int) time.Duration {
+		attempts = append(attempts, attempt)
+		return 0
+	}))
+	addPuts(batch, batchTestTable, 100)
+	if err := batch.ExecAll(context.Background()); err != nil {
+		t.Fatalf("ExecAll with 3 retries that are not in a row and 1 retry allowed: %v", err)
+	}
+	if !slices.Equal(c.sizes, []int{25, 25, 25, 25, 10, 5}) {
+		t.Errorf("request sizes %v, want [25 25 25 25 10 5]", c.sizes)
+	}
+	if !slices.Equal(attempts, []int{0, 0, 0}) {
+		t.Errorf("backoff was asked for attempts %v, want [0 0 0]", attempts)
+	}
+	if n := countItems(t, db, batchTestTable, 100); n != 100 {
+		t.Errorf("%d items written, want 100", n)
+	}
+}
+
+// Retries in a row are counted together, also when each one leaves other
+// writes unprocessed.
+func TestBatcher_ExecAll_GivesUpAfterMaxRetriesInARow(t *testing.T) {
+	// Request 0 is written in full; every request from 1 on leaves writes.
+	c := &holdingWriteClient{ReadWriteClient: NewMemoryClient(batchTestTable).awsddb, held: 5, holdOn: []int{1, 2, 3, 4, 5, 6}}
+	db := NewClient(c)
+
+	batch := db.NewWriteBatch(WithMaxRetries(2), noBackoff)
+	addPuts(batch, batchTestTable, 100)
+	err := batch.ExecAll(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "max retries (2) exceeded") {
+		t.Fatalf("got error %v, want max retries (2) exceeded", err)
+	}
+	// Request 0, then the request that left writes and its 2 retries.
+	if len(c.sizes) != 4 {
+		t.Errorf("%d requests %v, want 4", len(c.sizes), c.sizes)
 	}
 }
 
