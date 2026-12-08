@@ -3,6 +3,7 @@ package ddbsdk
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
@@ -316,12 +317,13 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	// Get the appropriate key definitions (GSI or primary table)
 	keyDef := q.queryDef.Table.KeyDefinitions
 	if q.queryDef.IndexName != nil {
-		for _, gsi := range q.queryDef.Table.GSIs {
-			if gsi.Name == *q.queryDef.IndexName {
-				keyDef = gsi.KeyDefinitions
-				break
-			}
+		i := slices.IndexFunc(q.queryDef.Table.GSIs, func(gsi table.GSIDefinition) bool {
+			return gsi.Name == *q.queryDef.IndexName
+		})
+		if i < 0 {
+			return nil, fmt.Errorf("table %q has no index %q", q.queryDef.Table.Name, *q.queryDef.IndexName)
 		}
+		keyDef = q.queryDef.Table.GSIs[i].KeyDefinitions
 	}
 
 	pkName := keyDef.PartitionKey.Name

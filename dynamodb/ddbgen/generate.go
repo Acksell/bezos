@@ -74,6 +74,9 @@ func Generate(opts GenerateOptions) error {
 		}
 		indexInfos = append(indexInfos, info)
 	}
+	if err := checkTableDefinitions(indexInfos); err != nil {
+		return err
+	}
 
 	warnings, err := checkKeyOverlaps(indexInfos)
 	for _, w := range warnings {
@@ -206,6 +209,7 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	return indexInfo{
 		VarName:      entityName + "Index",
 		EntityType:   entityName,
+		Table:        tbl,
 		TableName:    tbl.Name,
 		PKDefName:    tbl.KeyDefinitions.PartitionKey.Name,
 		SKDefName:    tbl.KeyDefinitions.SortKey.Name,
