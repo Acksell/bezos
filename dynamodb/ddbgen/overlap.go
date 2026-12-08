@@ -38,10 +38,10 @@ func checkUndeclaredGSIs(infos []indexInfo) error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("entities whose items are in a GSI that their index does not declare:\n  %s\n\n"+
+	return fmt.Errorf("entities whose items are in a GSI that their PrimaryIndex does not declare:\n  %s\n\n"+
 		"DynamoDB puts every item that has the key attributes of a GSI in that GSI, where the queries of other entities can read it.\n"+
 		"Fix each entity in one of these ways:\n"+
-		"  1. Declare the GSI in Secondary of its index, and say how its keys there are built, as PartitionKey and SortKey do for the table:\n"+
+		"  1. Declare the GSI in Secondary of its PrimaryIndex, and say how its keys there are built, as PartitionKey and SortKey do for the table:\n"+
 		"       index.SecondaryIndex{GSI: ..., Partition: val.Fmt(\"EMAIL#{email}\"), Sort: val.Fmt(\"USER#{id}\").Ptr()}\n"+
 		"     The generated puts then write those keys, so the entity no longer needs fields for them.\n"+
 		"     To keep a field as the key, use val.FromField, such as val.FromField(%q).\n"+
