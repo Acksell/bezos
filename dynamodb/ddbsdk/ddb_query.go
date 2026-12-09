@@ -321,7 +321,7 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 			return gsi.Name == *q.queryDef.IndexName
 		})
 		if i < 0 {
-			return nil, fmt.Errorf("table %q has no index %q", q.queryDef.Table.Name, *q.queryDef.IndexName)
+			return nil, fmt.Errorf("table %q has no GSI %q", q.queryDef.Table.Name, *q.queryDef.IndexName)
 		}
 		keyDef = q.queryDef.Table.GSIs[i].KeyDefinitions
 	}

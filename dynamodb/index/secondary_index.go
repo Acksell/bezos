@@ -18,8 +18,7 @@ import (
 //	    Sort:      val.Fmt("USER#{id}").Ptr(),
 //	}
 type SecondaryIndex struct {
-	// GSI is one of the GSIs of the table of the index, such as
-	// UserTable.GSIs[0]. [PrimaryIndex.Validate] fails for any other.
+	// GSI is the GSI definition from the table (contains Name and KeyDefinitions)
 	GSI table.GSIDefinition
 	// Partition defines how to derive the GSI partition key value
 	Partition val.ValDef
