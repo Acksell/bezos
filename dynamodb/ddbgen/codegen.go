@@ -328,6 +328,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		if !ok {
 			return keyData{}, fmt.Errorf("%w %q", errNoField, part.Value)
 		}
+		// TODO(ai-review): a field named q, idx or like an imported package gives generated code that does not compile. https://github.com/Acksell/bezos/pull/23#discussion_r4859504397
 		pName := part.ParamName()
 		pType := goParamType(field.Type)
 		if pType == "time.Time" {

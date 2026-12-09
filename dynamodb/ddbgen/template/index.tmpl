@@ -344,8 +344,7 @@ func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{$final}} {
 }
 {{- else}}
 func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{.Next}} {
-	skPrefix := {{.NextPrefix}}
-	return {{.Next}}{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
+	return {{.Next}}{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith({{.NextPrefix}})), skPrefix: {{.NextPrefix}}}
 }
 {{- end}}
 

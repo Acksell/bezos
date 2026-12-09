@@ -299,6 +299,28 @@ func TestFieldNamedWithALetterOutsideASCII(t *testing.T) {
 	}
 }
 
+// A field named skPrefix, like the field of a query type that holds the sort
+// key set so far, gets an Equals method whose body declares no local of
+// that name. Such a local would not compile next to the param.
+func TestFieldNamedSkPrefix(t *testing.T) {
+	idx := rangeTestIndex("Order", val.Fmt("BUILD#{skPrefix}#ID#{id}"))
+	idx.Fields = append(idx.Fields, fieldInfo{Name: "SKPrefix", Tag: "skPrefix", Type: "string"})
+	code, err := generateCode("example", []indexInfo{idx})
+	if err != nil {
+		t.Fatalf("generateCode: %v", err)
+	}
+	src := string(code)
+	want := `func (q OrderPrimaryQuery) SkPrefixEquals(skPrefix string) OrderPrimarySkPrefixQuery {
+	return OrderPrimarySkPrefixQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith("BUILD#" + skPrefix + "#ID#")), skPrefix: "BUILD#" + skPrefix + "#ID#"}
+}`
+	if !strings.Contains(src, want) {
+		t.Errorf("the generated code lacks\n%s", want)
+	}
+	if strings.Contains(src, "skPrefix :=") {
+		t.Errorf("the generated code declares a local named skPrefix")
+	}
+}
+
 // lastRune must sort after every other character in UTF-8 bytes, which is
 // how DynamoDB orders strings.
 func TestLastRuneSortsAfterEveryCharacter(t *testing.T) {

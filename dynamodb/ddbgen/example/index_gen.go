@@ -354,8 +354,7 @@ func (idx *DeliveryIndexUtil) Partition(tenantID string) DeliveryPrimaryQuery {
 // The returned query reads every sort key with that region. Its methods narrow
 // it by day.
 func (q DeliveryPrimaryQuery) RegionEquals(region string) DeliveryPrimaryRegionQuery {
-	skPrefix := "DELIVERY#" + region + "#DAY#"
-	return DeliveryPrimaryRegionQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
+	return DeliveryPrimaryRegionQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith("DELIVERY#" + region + "#DAY#")), skPrefix: "DELIVERY#" + region + "#DAY#"}
 }
 
 // RegionBeginsWith reads the sort keys whose region begins with prefix. It
@@ -443,8 +442,7 @@ func (q DeliveryPrimaryRegionQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 // The returned query reads every sort key with that region and day. Its methods
 // narrow it by id.
 func (q DeliveryPrimaryRegionQuery) DayEquals(day time.Time) DeliveryPrimaryDayQuery {
-	skPrefix := q.skPrefix + day.Format("2006-01-02") + "#ID#"
-	return DeliveryPrimaryDayQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
+	return DeliveryPrimaryDayQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(q.skPrefix + day.Format("2006-01-02") + "#ID#")), skPrefix: q.skPrefix + day.Format("2006-01-02") + "#ID#"}
 }
 
 // DayBeginsWith reads the sort keys whose day begins with prefix. It returns
@@ -633,8 +631,7 @@ func (idx DeliveryIndexByDayUtil) Partition(tenantID string, day time.Time) Deli
 // The returned query reads every sort key with that region. Its methods narrow
 // it by id.
 func (q DeliveryByDayQuery) RegionEquals(region string) DeliveryByDayRegionQuery {
-	skPrefix := "REGION#" + region + "#ID#"
-	return DeliveryByDayRegionQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
+	return DeliveryByDayRegionQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith("REGION#" + region + "#ID#")), skPrefix: "REGION#" + region + "#ID#"}
 }
 
 // RegionBeginsWith reads the sort keys whose region begins with prefix. It
