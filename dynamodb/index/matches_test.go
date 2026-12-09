@@ -1,6 +1,8 @@
 package index
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/index/val"
@@ -44,6 +46,34 @@ func TestPatternFits(t *testing.T) {
 		{"{a}{b}", "anything", true},
 		{"{a}#{b}", "no separator", false},
 		{"EVENT#{ts:unixnano:%020d}", "EVENT#00000000001700000000", true},
+		// A field fits any text, also text its format never writes.
+		{"EVENT#{ts:unixnano:%020d}", "EVENT#yesterday", true},
+		{"DAY#{day:2006-01-02}#ID#{id}", "DAY#2026-12-09#ID#d1", true},
+		{"DAY#{day:2006-01-02}#ID#{id}", "DAY#2026-12-09", false},
+		{"USER#{user.id}", "USER#7", true},
+		// The text before the first field and the text after the last one
+		// do not share characters of the key.
+		{"A{x}A", "A", false},
+		{"A{x}A", "AA", true},
+		{"A{x}A", "AAA", true},
+		{"AB{x}BA", "ABA", false},
+		{"AB{x}BA", "ABBA", true},
+		// Neither does the text between fields.
+		{"{a}#X#{b}#X#{c}", "1#X#2#X#3", true},
+		{"{a}#X#{b}#X#{c}", "1#X#X#3", false},
+		{"{a}#X#{b}#X#{c}", "#X##X#", true},
+		{"{a}#{b}#{c}", "##", true},
+		{"{a}#{b}#{c}", "#", false},
+		{"{a}#{b}#{c}", "a#b#c#d", true},
+		{"A#{x}#A#{y}", "A#A#", false},
+		{"A#{x}#A#{y}", "A##A#", true},
+		// Keys with characters of several bytes, line breaks and braces.
+		{"KUND#{id}", "KUND#åäö", true},
+		{"ÅR#{year}#DAG#{day}", "ÅR#2026#DAG#343", true},
+		{"ÅR#{year}", "AR#2026", false},
+		{"{id}#é", "7#e", false},
+		{"NOTE#{id}#END", "NOTE#line one\nline two#END", true},
+		{"USER#{id}", "USER#{id}", true},
 	}
 	for _, tt := range tests {
 		spec := val.Fmt(tt.pattern).Format
@@ -53,7 +83,56 @@ func TestPatternFits(t *testing.T) {
 	}
 }
 
+// sequences returns every way to write up to max of the given pieces in a
+// row, the empty one first.
+func sequences(pieces []string, max int) []string {
+	all := []string{""}
+	last := []string{""}
+	for range max {
+		var next []string
+		for _, s := range last {
+			for _, p := range pieces {
+				next = append(next, s+p)
+			}
+		}
+		all = append(all, next...)
+		last = next
+	}
+	return all
+}
+
+// Every pattern of up to five pieces, against every key of up to seven
+// characters. A regular expression with ".*" for each field says what the
+// answer is.
+func TestPatternFitsAgreesWithARegularExpression(t *testing.T) {
+	patterns := sequences([]string{"A", "#", "{f}"}, 5)[1:]
+	keys := sequences([]string{"A", "#", "B"}, 7)
+	for _, pattern := range patterns {
+		parts := val.Fmt(pattern).Format.Parts
+		var expr strings.Builder
+		expr.WriteString("(?s)^")
+		for _, part := range parts {
+			if part.IsLiteral {
+				expr.WriteString(regexp.QuoteMeta(part.Value))
+			} else {
+				expr.WriteString(".*")
+			}
+		}
+		expr.WriteString("$")
+		re := regexp.MustCompile(expr.String())
+		for _, key := range keys {
+			if got, want := patternFits(parts, key), re.MatchString(key); got != want {
+				t.Fatalf("patternFits(%q, %q) = %v, want %v", pattern, key, got, want)
+			}
+		}
+	}
+}
+
 type matchEntity struct{}
+
+type matchKind string
+
+type matchVersion int
 
 func TestPrimaryIndexMatches(t *testing.T) {
 	tbl := func(skKind table.KeyKind) table.TableDefinition {
@@ -133,6 +212,49 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		Discriminator: &Discriminator{Attribute: "meta.info.kind", Equals: "archived"},
 	}
 
+	settings := PrimaryIndex[matchEntity]{
+		Table:        tbl(table.KeyKindS),
+		PartitionKey: val.String("SETTINGS"),
+		SortKey:      val.Fmt("{name}").Ptr(),
+	}
+	negative := PrimaryIndex[matchEntity]{
+		Table:        tbl(table.KeyKindN),
+		PartitionKey: val.Fmt("USER#{id}"),
+		SortKey:      val.Number(-1.5).Ptr(),
+	}
+	binaryAsText := PrimaryIndex[matchEntity]{
+		Table:        tbl(table.KeyKindB),
+		PartitionKey: val.Fmt("world"),
+		SortKey:      &val.ValDef{Const: &val.ConstValue{Kind: val.SpecKindB, Value: "SGVsbG8="}}, // "Hello"
+	}
+	binaryNotBase64 := PrimaryIndex[matchEntity]{
+		Table:        tbl(table.KeyKindB),
+		PartitionKey: val.Fmt("world"),
+		SortKey:      &val.ValDef{Const: &val.ConstValue{Kind: val.SpecKindB, Value: "not base64"}},
+	}
+	binaryFromField := PrimaryIndex[matchEntity]{
+		Table:        tbl(table.KeyKindB),
+		PartitionKey: val.Fmt("world"),
+		SortKey:      val.FromField("hash").Ptr(),
+	}
+	session := PrimaryIndex[matchEntity]{
+		Table:         tbl(""),
+		PartitionKey:  val.Fmt("{id}"),
+		Discriminator: &Discriminator{Attribute: "type", Equals: "session"},
+	}
+	namedKind := PrimaryIndex[matchEntity]{
+		Table:         tbl(table.KeyKindS),
+		PartitionKey:  val.Fmt("{id}"),
+		SortKey:       val.Fmt("{created}").Ptr(),
+		Discriminator: &Discriminator{Attribute: "type", Equals: matchKind("post")},
+	}
+	namedVersion := PrimaryIndex[matchEntity]{
+		Table:         tbl(table.KeyKindS),
+		PartitionKey:  val.Fmt("{id}"),
+		SortKey:       val.Fmt("{created}").Ptr(),
+		Discriminator: &Discriminator{Attribute: "kind", Equals: matchVersion(7)},
+	}
+
 	tests := []struct {
 		name string
 		idx  PrimaryIndex[matchEntity]
@@ -146,6 +268,11 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		{"partition key missing", order, item("sk", s("ORDER#7")), false},
 		{"sort key of another type", order, item("pk", s("TENANT#t1"), "sk", n("7")), false},
 		{"empty item", order, item(), false},
+		{"no item", order, nil, false},
+		{"partition key of another type", order, item("pk", n("1"), "sk", s("ORDER#7")), false},
+		{"partition key that is null", order, item("pk", &types.AttributeValueMemberNULL{Value: true}, "sk", s("ORDER#7")), false},
+		{"keys under other attribute names", order, item("PK", s("TENANT#t1"), "SK", s("ORDER#7")), false},
+		{"more attributes than the keys", order, item("pk", s("TENANT#t1"), "sk", s("ORDER#7"), "amount", n("5"), "type", s("note")), true},
 
 		{"constant pattern", profile, item("pk", s("USER#7"), "sk", s("PROFILE")), true},
 		{"constant pattern, longer key", profile, item("pk", s("USER#7"), "sk", s("PROFILE#2")), false},
@@ -158,11 +285,25 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		{"binary constant", binary, item("pk", s("world"), "sk", b("Hello")), true},
 		{"binary constant, other bytes", binary, item("pk", s("world"), "sk", b("hello")), false},
 		{"binary constant, a string", binary, item("pk", s("world"), "sk", s("Hello")), false},
+		{"binary constant given as base64 text", binaryAsText, item("pk", s("world"), "sk", b("Hello")), true},
+		{"binary constant given as base64 text, other bytes", binaryAsText, item("pk", s("world"), "sk", b("SGVsbG8=")), false},
+		{"binary constant given as text that is not base64", binaryNotBase64, item("pk", s("world"), "sk", b("not base64")), false},
+		{"string constant as the partition key", settings, item("pk", s("SETTINGS"), "sk", s("theme")), true},
+		{"string constant as the partition key, longer key", settings, item("pk", s("SETTINGS#2"), "sk", s("theme")), false},
+		{"number constant, with a fraction of zero", numbered, item("pk", s("USER#7"), "sk", n("100.0")), true},
+		{"number constant, the negative number", numbered, item("pk", s("USER#7"), "sk", n("-100")), false},
+		{"number constant, not a number", numbered, item("pk", s("USER#7"), "sk", n("")), false},
+		{"negative number constant with a fraction", negative, item("pk", s("USER#7"), "sk", n("-1.5")), true},
+		{"negative number constant with a fraction, other notation", negative, item("pk", s("USER#7"), "sk", n("-15e-1")), true},
+		{"negative number constant with a fraction, rounded", negative, item("pk", s("USER#7"), "sk", n("-1")), false},
 
 		{"keys copied from fields fit anything", fromField, item("pk", s("x"), "sk", n("3")), true},
 		{"keys copied from fields still need the attributes", fromField, item("pk", s("x")), false},
+		{"binary key copied from a field", binaryFromField, item("pk", s("world"), "sk", b("\x00\xff")), true},
 		{"no sort key pattern fits any sort key", noSortPattern, item("pk", s("USER#7"), "sk", s("whatever")), true},
 		{"table without a sort key", noSortKey, item("pk", s("USER#7")), true},
+		{"table without a sort key, item with an attribute named like one", noSortKey, item("pk", s("USER#7"), "sk", n("3")), true},
+		{"table without a sort key, other partition key", noSortKey, item("pk", s("ORDER#7")), false},
 
 		{"discriminator held", post, item("pk", s("p1"), "sk", s("2026"), "type", s("post")), true},
 		{"discriminator of another entity", post, item("pk", s("p1"), "sk", s("2026"), "type", s("comment")), false},
@@ -172,11 +313,26 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		{"number discriminator", versioned, item("pk", s("p1"), "sk", s("2026"), "kind", n("7")), true},
 		{"number discriminator, as a string", versioned, item("pk", s("p1"), "sk", s("2026"), "kind", s("7")), false},
 		{"number discriminator, other number", versioned, item("pk", s("p1"), "sk", s("2026"), "kind", n("8")), false},
+		{"number discriminator, other notation", versioned, item("pk", s("p1"), "sk", s("2026"), "kind", n("7.0")), true},
+		{"discriminator that is a bool", post, item("pk", s("p1"), "sk", s("2026"), "type", &types.AttributeValueMemberBOOL{Value: true}), false},
+		{"discriminator that is null", post, item("pk", s("p1"), "sk", s("2026"), "type", &types.AttributeValueMemberNULL{Value: true}), false},
+		{"discriminator with other letter case", post, item("pk", s("p1"), "sk", s("2026"), "type", s("Post")), false},
+		{"discriminator on a table without a sort key", session, item("pk", s("s1"), "type", s("session")), true},
+		{"discriminator on a table without a sort key, missing", session, item("pk", s("s1")), false},
+		{"discriminator of a named string type", namedKind, item("pk", s("p1"), "sk", s("2026"), "type", s("post")), true},
+		{"discriminator of a named string type, other value", namedKind, item("pk", s("p1"), "sk", s("2026"), "type", s("comment")), false},
+		{"discriminator of a named integer type", namedVersion, item("pk", s("p1"), "sk", s("2026"), "kind", n("7")), true},
+		{"discriminator of a named integer type, other number", namedVersion, item("pk", s("p1"), "sk", s("2026"), "kind", n("8")), false},
 		{"nested discriminator", archived, item("pk", s("p1"), "sk", s("2026"),
 			"meta", nested("info", map[string]types.AttributeValue{"kind": s("archived")})), true},
 		{"nested discriminator, other value", archived, item("pk", s("p1"), "sk", s("2026"),
 			"meta", nested("info", map[string]types.AttributeValue{"kind": s("tagged")})), false},
 		{"nested discriminator, not a map on the way", archived, item("pk", s("p1"), "sk", s("2026"), "meta", s("archived")), false},
+		{"nested discriminator, nothing on the way", archived, item("pk", s("p1"), "sk", s("2026")), false},
+		{"nested discriminator, one map short", archived, item("pk", s("p1"), "sk", s("2026"),
+			"meta", &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{"kind": s("archived")}}), false},
+		{"nested discriminator, a map where the value should be", archived, item("pk", s("p1"), "sk", s("2026"),
+			"meta", nested("info", map[string]types.AttributeValue{"kind": &types.AttributeValueMemberM{}})), false},
 		{"nested discriminator, at the top instead", archived, item("pk", s("p1"), "sk", s("2026"), "kind", s("archived")), false},
 	}
 	for _, tt := range tests {
