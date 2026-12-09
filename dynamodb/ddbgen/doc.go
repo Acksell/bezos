@@ -31,18 +31,17 @@
 // # Queries
 //
 // The generated Partition method queries one partition of an index. Further
-// methods narrow the query by sort key. Their names begin with SK, for sort
-// key. Then comes the field in the sort key, here orderID in
-// "ORDER#{orderID}":
+// methods narrow the query by sort key. They are named after the field in
+// the sort key, here orderID in "ORDER#{orderID}":
 //
 //	orders := OrderIndex.Partition(tenantID)  // begins_with(sk, "ORDER#")
-//	orders.SKOrderID("b")                     // sk = "ORDER#b"
-//	orders.SKOrderIDBeginsWith("2026-")       // begins_with(sk, "ORDER#2026-")
-//	orders.SKOrderIDBetween("b", "d")         // sk BETWEEN "ORDER#b" AND "ORDER#d"
-//	orders.SKOrderIDGreaterThanOrEqual("b")   // sk BETWEEN "ORDER#b" AND "ORDER#\U0010FFFF"
-//	orders.SKOrderIDGreaterThan("b")          // the same, without "ORDER#b"
-//	orders.SKOrderIDLessThanOrEqual("d")      // sk BETWEEN "ORDER#" AND "ORDER#d"
-//	orders.SKOrderIDLessThan("d")             // the same, without "ORDER#d"
+//	orders.SetOrderID("b")                    // sk = "ORDER#b"
+//	orders.OrderIDBeginsWith("2026-")         // begins_with(sk, "ORDER#2026-")
+//	orders.OrderIDBetween("b", "d")           // sk BETWEEN "ORDER#b" AND "ORDER#d"
+//	orders.OrderIDGreaterThanOrEqual("b")     // sk BETWEEN "ORDER#b" AND "ORDER#\U0010FFFF"
+//	orders.OrderIDGreaterThan("b")            // the same, without "ORDER#b"
+//	orders.OrderIDLessThanOrEqual("d")        // sk BETWEEN "ORDER#" AND "ORDER#d"
+//	orders.OrderIDLessThan("d")               // the same, without "ORDER#d"
 //
 // A partition can hold items of several entities. When every sort key of an
 // entity begins with the same text, such as "ORDER#", all its queries read
@@ -70,13 +69,13 @@
 //
 // A sort key can hold several fields, such as region, day and id in
 // "DELIVERY#{region}#DAY#{day}#ID#{id}". Its queries set the fields one at a
-// time, from the first. The method named after a field sets it, and returns
+// time, from the first. A method such as SetRegion sets a field, and returns
 // a query with the methods of the next field:
 //
 //	deliveries := DeliveryIndex.Partition(tenantID)
-//	deliveries.SKRegion("north")                           // begins_with(sk, "DELIVERY#north#DAY#")
-//	deliveries.SKRegion("north").SKDay(monday)             // begins_with(sk, "DELIVERY#north#DAY#2026-12-07#ID#")
-//	deliveries.SKRegion("north").SKDay(monday).SKId("d1")  // sk = "DELIVERY#north#DAY#2026-12-07#ID#d1"
+//	deliveries.SetRegion("north")                              // begins_with(sk, "DELIVERY#north#DAY#")
+//	deliveries.SetRegion("north").SetDay(monday)               // begins_with(sk, "DELIVERY#north#DAY#2026-12-07#ID#")
+//	deliveries.SetRegion("north").SetDay(monday).SetId("d1")   // sk = "DELIVERY#north#DAY#2026-12-07#ID#d1"
 //
 // A query with only its first fields set reads every sort key with those
 // fields. The fields after them can be anything.
@@ -85,15 +84,15 @@
 // field. The fields set before it still apply, and the fields after it can
 // be anything:
 //
-//	deliveries.SKRegionBeginsWith("n")                         // every region that begins with "n"
-//	deliveries.SKRegion("north").SKDayGreaterThan(monday)      // the region north, after monday
-//	deliveries.SKRegion("north").SKDayBetween(monday, friday)  // the region north, monday to friday
+//	deliveries.RegionBeginsWith("n")                           // every region that begins with "n"
+//	deliveries.SetRegion("north").DayGreaterThan(monday)       // the region north, after monday
+//	deliveries.SetRegion("north").DayBetween(monday, friday)   // the region north, monday to friday
 //
 // Such a method ends the query. No later field can be set after it, because
 // DynamoDB takes one sort key condition per query.
 //
 // A field is set only after every field before it. So
-// DeliveryIndex.Partition(tenantID).SKDay(monday) does not compile: the
+// DeliveryIndex.Partition(tenantID).SetDay(monday) does not compile: the
 // deliveries of one day are not next to each other in the partition, and no
 // sort key condition reads them.
 //
@@ -103,5 +102,5 @@
 // that sorts before the text that follows the field in the sort key. Before
 // "#" sort the space, "!" and the double quote. So in the sort key above,
 // the region "north east" sorts before the region "north", and
-// SKRegionGreaterThan("north") does not return it.
+// RegionGreaterThan("north") does not return it.
 package ddbgen

@@ -34,11 +34,12 @@ type sortKeyStep struct {
 	Entity string
 	GSI    bool
 
-	// Name is the name of the method that sets the field, and begins the
-	// names of the other methods of the step: "SKOrderID". See
-	// sortKeyMethodPrefix.
-	Name  string
-	Param paramData
+	// Name begins the names of the methods that compare the field. It is
+	// the field's param with a capital: "OrderID" for OrderIDBetween.
+	Name string
+	// Setter is the name of the method that sets the field: "SetOrderID".
+	Setter string
+	Param  paramData
 	// set and later are the names of the fields before and after this one.
 	set   []string
 	later []string
@@ -95,11 +96,12 @@ func concat(terms ...goTerm) string {
 	return joinExprParts(exprs)
 }
 
-// sortKeyMethodPrefix begins the name of every method of a step. It says at
-// the call site that the method sets the sort key. It also keeps the method
-// of a field named Build or Projection apart from the methods every
-// generated query has.
-const sortKeyMethodPrefix = "SK"
+// setterPrefix begins the name of the method that sets a field. Without it
+// that method would be named after the field alone, and the method of a
+// field named Build or Projection would be one of the methods every
+// generated query has. The other methods of a field end in what they
+// compare with, such as Between, so they need no prefix.
+const setterPrefix = "Set"
 
 // sortKeySteps are the steps of the sort key kd of a query. typePrefix
 // begins the names of its generated types: "OrderPrimary" gives
@@ -152,7 +154,8 @@ func sortKeySteps(kd *keyData, typePrefix, entity, gsi string, discriminated, am
 			finalDoc: "QueryDef",
 			Entity:   entity,
 			GSI:      gsi != "",
-			Name:     sortKeyMethodPrefix + capitalize(p.Name),
+			Name:     capitalize(p.Name),
+			Setter:   setterPrefix + capitalize(p.Name),
 			Param:    p,
 			set:      names[:i],
 			later:    names[i+1:],
@@ -257,10 +260,10 @@ func (s sortKeyStep) Doc(method string) (string, error) {
 	if method == "" {
 		set := listDoc(append(slices.Clip(s.set), n))
 		if s.Last {
-			first = fmt.Sprintf("%s sets the %s of the sort key and returns the final %s.", s.Name, n, s.finalDoc)
+			first = fmt.Sprintf("%s sets the %s of the sort key and returns the final %s.", s.Setter, n, s.finalDoc)
 			rest = append(rest, fmt.Sprintf("The query reads only the sort key with that %s.", set))
 		} else {
-			first = fmt.Sprintf("%s sets the %s of the sort key.", s.Name, n)
+			first = fmt.Sprintf("%s sets the %s of the sort key.", s.Setter, n)
 			rest = append(rest, fmt.Sprintf("The returned query reads every sort key with that %s. Its methods narrow it by %s.", set, s.later[0]))
 		}
 		return commentLines(first) + "\n//\n" + commentLines(strings.Join(rest, " ")), nil

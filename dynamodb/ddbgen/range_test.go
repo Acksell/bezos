@@ -162,7 +162,7 @@ func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
 		want            stepConditions
 	}{
 		{
-			step: id, typ: "OrderPrimaryQuery", name: "SKId", next: "OrderPrimaryIdQuery", first: true,
+			step: id, typ: "OrderPrimaryQuery", name: "Id", next: "OrderPrimaryIdQuery", first: true,
 			nextPrefix: `"ORDER#" + id + "#LINE#"`,
 			want: stepConditions{
 				beginsWith: `ddbsdk.BeginsWith("ORDER#" + prefix)`,
@@ -174,7 +174,7 @@ func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
 			},
 		},
 		{
-			step: line, typ: "OrderPrimaryIdQuery", name: "SKLine", next: "OrderPrimaryLineQuery",
+			step: line, typ: "OrderPrimaryIdQuery", name: "Line", next: "OrderPrimaryLineQuery",
 			nextPrefix: `q.skPrefix + line + "#AT#"`,
 			want: stepConditions{
 				beginsWith: `ddbsdk.BeginsWith(q.skPrefix + prefix)`,
@@ -186,7 +186,7 @@ func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
 			},
 		},
 		{
-			step: at, typ: "OrderPrimaryLineQuery", name: "SKAt", last: true,
+			step: at, typ: "OrderPrimaryLineQuery", name: "At", last: true,
 			want: stepConditions{
 				equals:     `ddbsdk.Equals(q.skPrefix + at.Format("2006-01-02") + "#END")`,
 				beginsWith: `ddbsdk.BeginsWith(q.skPrefix + prefix)`,
@@ -200,7 +200,7 @@ func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := tc.step
-			if s.Type != tc.typ || s.Name != tc.name || s.Next != tc.next || s.First != tc.first || s.Last != tc.last {
+			if s.Type != tc.typ || s.Name != tc.name || s.Setter != "Set"+tc.name || s.Next != tc.next || s.First != tc.first || s.Last != tc.last {
 				t.Errorf("the step is %+v", s)
 			}
 			if s.NextPrefix != tc.nextPrefix {
@@ -255,16 +255,18 @@ func TestConstantSortKeyHasNoSteps(t *testing.T) {
 	}
 }
 
-// The name of every method of a step begins with "SK". So the method of a
-// field named like a method every query has, such as Build, is not that
-// method.
+// The method that sets a field begins with "Set". So the methods of a field
+// named like a method every query has, such as Build, are not that method.
 func TestFieldNamedLikeAQueryMethod(t *testing.T) {
 	steps := rangeTestSteps(t, val.Fmt("BUILD#{build}"))
 	if len(steps) != 1 {
 		t.Fatalf("got %d steps, want 1", len(steps))
 	}
-	if got := steps[0].Name; got != "SKBuild" {
-		t.Errorf("the method that sets the field is %s, want SKBuild", got)
+	if got := steps[0].Setter; got != "SetBuild" {
+		t.Errorf("the method that sets the field is %s, want SetBuild", got)
+	}
+	if got := steps[0].Name; got != "Build" {
+		t.Errorf("the other methods begin with %s, want Build", got)
 	}
 }
 
@@ -313,8 +315,8 @@ func TestRangeMethodsOfTheGeneratedCode(t *testing.T) {
 	src := string(code)
 
 	for _, entity := range []string{"Order", "Plain"} {
-		for _, method := range []string{"", "BeginsWith", "Between", "GreaterThan", "GreaterThanOrEqual", "LessThan", "LessThanOrEqual"} {
-			if decl := "func (q " + entity + "PrimaryQuery) SKId" + method + "("; !strings.Contains(src, decl) {
+		for _, method := range []string{"SetId", "IdBeginsWith", "IdBetween", "IdGreaterThan", "IdGreaterThanOrEqual", "IdLessThan", "IdLessThanOrEqual"} {
+			if decl := "func (q " + entity + "PrimaryQuery) " + method + "("; !strings.Contains(src, decl) {
 				t.Errorf("the generated code lacks %s", decl)
 			}
 		}
