@@ -34,13 +34,11 @@ type sortKeyStep struct {
 	Entity string
 	GSI    bool
 
-	// Name begins the names of the methods of the step. It is the field's
-	// param with a capital: "OrderID".
-	Name string
-	// Equals is the name of the method that sets the field. It is Name,
-	// unless the query already has a method of that name.
-	Equals string
-	Param  paramData
+	// Name is the name of the method that sets the field, and begins the
+	// names of the other methods of the step: "SKOrderID". See
+	// sortKeyMethodPrefix.
+	Name  string
+	Param paramData
 	// set and later are the names of the fields before and after this one.
 	set   []string
 	later []string
@@ -97,13 +95,11 @@ func concat(terms ...goTerm) string {
 	return joinExprParts(exprs)
 }
 
-// queryMethods are the methods every generated query has. A field of that
-// name cannot give its name to the method that sets it.
-var queryMethods = map[string]bool{
-	"Build":                     true,
-	"BuildEventuallyConsistent": true,
-	"Projection":                true,
-}
+// sortKeyMethodPrefix begins the name of every method of a step. It says at
+// the call site that the method sets the sort key. It also keeps the method
+// of a field named Build or Projection apart from the methods every
+// generated query has.
+const sortKeyMethodPrefix = "SK"
 
 // sortKeySteps are the steps of the sort key kd of a query. typePrefix
 // begins the names of its generated types: "OrderPrimary" gives
@@ -156,7 +152,7 @@ func sortKeySteps(kd *keyData, typePrefix, entity, gsi string, discriminated, am
 			finalDoc: "QueryDef",
 			Entity:   entity,
 			GSI:      gsi != "",
-			Name:     capitalize(p.Name),
+			Name:     sortKeyMethodPrefix + capitalize(p.Name),
 			Param:    p,
 			set:      names[:i],
 			later:    names[i+1:],
@@ -165,10 +161,6 @@ func sortKeySteps(kd *keyData, typePrefix, entity, gsi string, discriminated, am
 			step.indexDoc = "the " + gsi + " GSI"
 			step.QueryDef = "ddbsdk.GSIQueryDef"
 			step.finalDoc = "query"
-		}
-		step.Equals = step.Name
-		if queryMethods[step.Name] {
-			step.Equals += "Equals"
 		}
 		if !step.Last {
 			step.Next = stepType(i + 1)
@@ -265,10 +257,10 @@ func (s sortKeyStep) Doc(method string) (string, error) {
 	if method == "" {
 		set := listDoc(append(slices.Clip(s.set), n))
 		if s.Last {
-			first = fmt.Sprintf("%s sets the %s of the sort key and returns the final %s.", s.Equals, n, s.finalDoc)
+			first = fmt.Sprintf("%s sets the %s of the sort key and returns the final %s.", s.Name, n, s.finalDoc)
 			rest = append(rest, fmt.Sprintf("The query reads only the sort key with that %s.", set))
 		} else {
-			first = fmt.Sprintf("%s sets the %s of the sort key.", s.Equals, n)
+			first = fmt.Sprintf("%s sets the %s of the sort key.", s.Name, n)
 			rest = append(rest, fmt.Sprintf("The returned query reads every sort key with that %s. Its methods narrow it by %s.", set, s.later[0]))
 		}
 		return commentLines(first) + "\n//\n" + commentLines(strings.Join(rest, " ")), nil

@@ -44,7 +44,7 @@ type DynamoKeyValue interface {
 //
 // For example, using code generated from ddbgen:
 //
-//	q := OrderIndex.Partition("t1").OrderIDBeginsWith("2026-")
+//	q := OrderIndex.Partition("t1").SKOrderIDBeginsWith("2026-")
 //	db.NewQuery(q).Descending().PageSize(20)
 //
 // The type parameter T is what each item of the result is decoded into.
