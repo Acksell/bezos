@@ -77,7 +77,7 @@ func TestQueryReturnsEntities(t *testing.T) {
 	db := seed(t)
 	ctx := context.Background()
 
-	res, err := db.NewQuery(OrderIndex.Partition("t1").OrderIDBeginsWith("2026")).QueryAll(ctx)
+	res, err := db.NewQuery(OrderIndex.Partition("t1").SKBeginsWith("2026")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("query failed: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestProjectedQuery(t *testing.T) {
 	}
 
 	// After a sort key condition, too.
-	res, err = db.NewQuery(OrderIndex.Partition("t1").OrderIDBeginsWith("2026").Projection[OrderAmount]()).QueryAll(ctx)
+	res, err = db.NewQuery(OrderIndex.Partition("t1").SKBeginsWith("2026").Projection[OrderAmount]()).QueryAll(ctx)
 	if err != nil || len(res.Items) != 2 {
 		t.Fatalf("got %+v, %v, want the two amounts of 2026", res, err)
 	}

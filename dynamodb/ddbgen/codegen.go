@@ -285,10 +285,9 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		pName := vd.FromField
 		pType := goParamType(field.Type)
 		kd := keyData{
-			Params:        []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
-			parts:         []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
-			FieldRefNames: []string{pName},
-			UsesTime:      pType == "time.Time",
+			Params:   []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
+			parts:    []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
+			UsesTime: pType == "time.Time",
 		}
 		if err := kd.setExprs(); err != nil {
 			return keyData{}, err
@@ -339,7 +338,6 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 			Name: pName, Type: pType, FieldType: field.Type, Field: field.Name,
 			Formats: part.Formats, PrintfSpec: part.PrintfSpec,
 		})
-		kd.FieldRefNames = append(kd.FieldRefNames, pName)
 		if isSortKey {
 			if w := sortKeyWarning(part, field.Type, entityType); w != "" {
 				fmt.Fprint(os.Stderr, w)
@@ -632,16 +630,6 @@ var tmplFuncs = template.FuncMap{
 			args = append(args, p.Name)
 		}
 		return strings.Join(args, ", ")
-	},
-	"skPrefix": func(kd keyData) string {
-		if len(kd.FieldRefNames) == 1 {
-			name := kd.FieldRefNames[0]
-			if len(name) == 0 {
-				return "SK"
-			}
-			return strings.ToUpper(name[:1]) + name[1:]
-		}
-		return "SK"
 	},
 	"skEqualsFormatExpr": func(kd keyData) string { return kd.FormatExpr },
 	"skBeginsWithExpr": func(kd keyData) string {

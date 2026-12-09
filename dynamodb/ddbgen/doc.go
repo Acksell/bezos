@@ -30,18 +30,18 @@
 //
 // # Queries
 //
-// The generated Partition method queries one partition of an index. Further
-// methods narrow the query by sort key. They are named after the field in
-// the sort key, here orderID in "ORDER#{orderID}":
+// The generated Partition method queries one partition of an index. The SK
+// methods narrow the query by sort key. They take the fields of the sort
+// key, here orderID in "ORDER#{orderID}":
 //
-//	orders := OrderIndex.Partition(tenantID)  // begins_with(sk, "ORDER#")
-//	orders.OrderIDEquals("b")                 // sk = "ORDER#b"
-//	orders.OrderIDBeginsWith("2026-")         // begins_with(sk, "ORDER#2026-")
-//	orders.OrderIDBetween("b", "d")           // sk BETWEEN "ORDER#b" AND "ORDER#d"
-//	orders.OrderIDGreaterThanOrEqual("b")     // sk BETWEEN "ORDER#b" AND "ORDER#\U0010FFFF"
-//	orders.OrderIDGreaterThan("b")            // the same, without "ORDER#b"
-//	orders.OrderIDLessThanOrEqual("d")        // sk BETWEEN "ORDER#" AND "ORDER#d"
-//	orders.OrderIDLessThan("d")               // the same, without "ORDER#d"
+//	orders := OrderIndex.Partition(tenantID) // begins_with(sk, "ORDER#")
+//	orders.SKEquals("b")                     // sk = "ORDER#b"
+//	orders.SKBeginsWith("2026-")             // begins_with(sk, "ORDER#2026-")
+//	orders.SKBetween("b", "d")               // sk BETWEEN "ORDER#b" AND "ORDER#d"
+//	orders.SKGreaterThanOrEqual("b")         // sk BETWEEN "ORDER#b" AND "ORDER#\U0010FFFF"
+//	orders.SKGreaterThan("b")                // the same, without "ORDER#b"
+//	orders.SKLessThanOrEqual("d")            // sk BETWEEN "ORDER#" AND "ORDER#d"
+//	orders.SKLessThan("d")                   // the same, without "ORDER#d"
 //
 // A partition can hold items of several entities. When every sort key of an
 // entity begins with the same text, such as "ORDER#", all its queries read

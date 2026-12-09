@@ -44,12 +44,12 @@ type DynamoKeyValue interface {
 //
 // For example, using code generated from ddbgen:
 //
-//	q := UserIndex.Partition("Ninja123").ProfileBeginsWith("")
+//	q := OrderIndex.Partition("t1").SKBeginsWith("2026-")
 //	db.NewQuery(q).Descending().PageSize(20)
 //
 // The type parameter T is what each item of the result is decoded into.
 // Generated code sets it to the entity of the index, so the query above
-// returns users. A query built by hand with [PartitionQuery] has T =
+// returns orders. A query built by hand with [PartitionQuery] has T =
 // map[string]types.AttributeValue and returns the raw items.
 //
 // A QueryBuilder can be read with strong consistency, so both

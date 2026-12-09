@@ -216,55 +216,55 @@ func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$
 	}
 }
 {{if and $idx.HasSortKey (not $idx.SortKey.IsConstant)}}
-// {{skPrefix $idx.SortKey}}Equals adds a sort key equals condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}Equals({{skEqualsParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// SKEquals adds a sort key equals condition and returns the final QueryDef.
+func (q {{$idx.Name}}PrimaryQuery) SKEquals({{skEqualsParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.Equals({{skEqualsFormatExpr $idx.SortKey}}))
 }
 
-// {{skPrefix $idx.SortKey}}BeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}BeginsWith({{skBeginsWithParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// SKBeginsWith adds a sort key begins_with condition and returns the final QueryDef.
+func (q {{$idx.Name}}PrimaryQuery) SKBeginsWith({{skBeginsWithParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith({{skBeginsWithExpr $idx.SortKey}}))
 }
 
-// {{skPrefix $idx.SortKey}}Between adds a sort key between condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}Between({{skBetweenParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+// SKBetween adds a sort key between condition and returns the final QueryDef.
+func (q {{$idx.Name}}PrimaryQuery) SKBetween({{skBetweenParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $idx.SortKey}}, {{skBetweenEndExpr $idx.SortKey}}))
 }
 
 
-// {{skPrefix $idx.SortKey}}GreaterThan adds a sort key > condition and returns the final QueryDef.
+// SKGreaterThan adds a sort key > condition and returns the final QueryDef.
 {{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}PrimaryQuery) SKGreaterThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skAfterCondition $idx.SortKey}})
 }
 
-// {{skPrefix $idx.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
+// SKGreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
 {{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}PrimaryQuery) SKGreaterThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skFromCondition $idx.SortKey}})
 }
 
-// {{skPrefix $idx.SortKey}}LessThan adds a sort key < condition and returns the final QueryDef.
+// SKLessThan adds a sort key < condition and returns the final QueryDef.
 {{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}PrimaryQuery) SKLessThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skBeforeCondition $idx.SortKey}})
 }
 
-// {{skPrefix $idx.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
+// SKLessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
 {{- with rangeDoc $idx.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}PrimaryQuery) SKLessThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skUpToCondition $idx.SortKey}})
 }
 {{end}}
@@ -327,55 +327,55 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 	}
 }
 {{if and $gsi.HasSortKey (not $gsi.SortKey.IsConstant)}}
-// {{skPrefix $gsi.SortKey}}Equals adds a sort key equals condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Equals({{skEqualsParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+// SKEquals adds a sort key equals condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKEquals({{skEqualsParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.Equals({{skEqualsFormatExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}BeginsWith adds a sort key begins_with condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}BeginsWith({{skBeginsWithParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+// SKBeginsWith adds a sort key begins_with condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKBeginsWith({{skBeginsWithParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.BeginsWith({{skBeginsWithExpr $gsi.SortKey}}))
 }
 
-// {{skPrefix $gsi.SortKey}}Between adds a sort key between condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Between({{skBetweenParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+// SKBetween adds a sort key between condition and returns the final query.
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKBetween({{skBetweenParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $gsi.SortKey}}, {{skBetweenEndExpr $gsi.SortKey}}))
 }
 
 
-// {{skPrefix $gsi.SortKey}}GreaterThan adds a sort key > condition and returns the final query.
+// SKGreaterThan adds a sort key > condition and returns the final query.
 {{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKGreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skAfterCondition $gsi.SortKey}})
 }
 
-// {{skPrefix $gsi.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final query.
+// SKGreaterThanOrEqual adds a sort key >= condition and returns the final query.
 {{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKGreaterThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skFromCondition $gsi.SortKey}})
 }
 
-// {{skPrefix $gsi.SortKey}}LessThan adds a sort key < condition and returns the final query.
+// SKLessThan adds a sort key < condition and returns the final query.
 {{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKLessThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skBeforeCondition $gsi.SortKey}})
 }
 
-// {{skPrefix $gsi.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final query.
+// SKLessThanOrEqual adds a sort key <= condition and returns the final query.
 {{- with rangeDoc $gsi.SortKey $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
 //
 {{.}}
 {{- end}}
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
+func (q {{$idx.Name}}{{$gsi.Name}}Query) SKLessThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
 	return q.qd.WithSKCondition({{skUpToCondition $gsi.SortKey}})
 }
 {{end}}

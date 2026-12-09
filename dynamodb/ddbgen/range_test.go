@@ -180,7 +180,7 @@ func TestRangeMethodsOfTheGeneratedCode(t *testing.T) {
 
 	for _, entity := range []string{"Order", "Plain"} {
 		for _, method := range []string{"Equals", "BeginsWith", "Between", "GreaterThan", "GreaterThanOrEqual", "LessThan", "LessThanOrEqual"} {
-			if decl := "func (q " + entity + "PrimaryQuery) Id" + method + "("; !strings.Contains(src, decl) {
+			if decl := "func (q " + entity + "PrimaryQuery) SK" + method + "("; !strings.Contains(src, decl) {
 				t.Errorf("the generated code lacks %s", decl)
 			}
 		}
