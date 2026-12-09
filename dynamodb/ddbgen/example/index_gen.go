@@ -2486,6 +2486,453 @@ func (q TaggedPrimaryQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Tagged]
 }
 
 // =============================================================================
+// Membership Index Wrapper
+// =============================================================================
+
+// MembershipIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type MembershipIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Membership]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *MembershipIndexUtil) Definition() *index.PrimaryIndex[Membership] {
+	idx.o.Do(func() { idx.pi = indices.Get[Membership]() })
+	return idx.pi
+}
+
+// MembershipIndex is the typed wrapper for Membership operations.
+var MembershipIndex MembershipIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *MembershipIndexUtil) PrimaryKey(userID string, groupID string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "USER#" + userID,
+			SortKey:      "GROUP#" + groupID,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Membership entity.
+func (idx *MembershipIndexUtil) PrimaryKeyFrom(e *Membership) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "USER#" + e.UserID,
+			SortKey:      "GROUP#" + e.GroupID,
+		},
+	}
+}
+
+// GSIKeysFrom creates all GSI keys from a Membership entity.
+func (idx *MembershipIndexUtil) GSIKeysFrom(e *Membership) []table.PrimaryKey {
+	return []table.PrimaryKey{
+		{
+			Definition: idx.Definition().Secondary[0].KeyDefinition(),
+			Values: table.PrimaryKeyValues{
+				PartitionKey: "GROUP#" + e.GroupID,
+				SortKey:      "USER#" + e.UserID,
+			},
+		},
+		{
+			Definition: idx.Definition().Secondary[1].KeyDefinition(),
+			Values: table.PrimaryKeyValues{
+				PartitionKey: "ROLE#" + e.Role,
+				SortKey:      "GROUP#" + e.GroupID,
+			},
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+func (idx *MembershipIndexUtil) UnsafePut(e *Membership) *ddbsdk.Put {
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
+}
+
+// Get describes the lookup of one Membership by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *MembershipIndexUtil) Get(userID string, groupID string) ddbsdk.GetDef[Membership] {
+	return ddbsdk.NewGet[Membership](idx.Definition().Table, idx.PrimaryKey(userID, groupID))
+}
+
+// Decode decodes a raw item into Membership. It decodes any item,
+// whatever entity it holds.
+func (idx *MembershipIndexUtil) Decode(item map[string]types.AttributeValue) (Membership, error) {
+	return ddbsdk.Decode[Membership](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Membership, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := MembershipIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *MembershipIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Membership, error) {
+	return ddbsdk.DecodeMany[Membership](items)
+}
+
+// Delete creates a Delete operation.
+func (idx *MembershipIndexUtil) Delete(userID string, groupID string) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(userID, groupID))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *MembershipIndexUtil) UnsafeUpdate(userID string, groupID string) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(userID, groupID))
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *MembershipIndexUtil) EnsureExists(userID string, groupID string) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(userID, groupID),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// InvertedKey creates a key for querying the Inverted GSI.
+func (idx *MembershipIndexUtil) InvertedKey(groupID string, userID string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Secondary[0].KeyDefinition(),
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "GROUP#" + groupID,
+			SortKey:      "USER#" + userID,
+		},
+	}
+}
+
+// ByRoleKey creates a key for querying the ByRole GSI.
+func (idx *MembershipIndexUtil) ByRoleKey(role string, groupID string) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Secondary[1].KeyDefinition(),
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "ROLE#" + role,
+			SortKey:      "GROUP#" + groupID,
+		},
+	}
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// MembershipPrimaryQuery is a query builder for the primary index.
+type MembershipPrimaryQuery struct {
+	idx *MembershipIndexUtil
+	qd  ddbsdk.QueryDef[Membership]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q MembershipPrimaryQuery) Build() ddbsdk.QueryDef[Membership] { return q.qd }
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q MembershipPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Membership] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Membership] = MembershipPrimaryQuery{}
+
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Membership; see ddbsdk.QueryDef.Projection.
+func (q MembershipPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query reads only sort keys that begin with "GROUP#", which every
+// Membership sort key does, so items of other entities stored in the same
+// partition are not returned.
+func (idx *MembershipIndexUtil) Partition(userID string) MembershipPrimaryQuery {
+	return MembershipPrimaryQuery{
+		idx: idx,
+		qd: ddbsdk.PartitionQueryOf[Membership](idx.Definition().Table, "USER#"+userID).
+			WithSKCondition(ddbsdk.BeginsWith("GROUP#")),
+	}
+}
+
+// GroupIDEquals sets the groupID of the sort key and returns the final
+// QueryDef.
+//
+// The query reads only the sort key with that groupID.
+func (q MembershipPrimaryQuery) GroupIDEquals(groupID string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Equals("GROUP#" + groupID))
+}
+
+// GroupIDBeginsWith reads the sort keys whose groupID begins with prefix. It
+// returns the final QueryDef.
+func (q MembershipPrimaryQuery) GroupIDBeginsWith(prefix string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith("GROUP#" + prefix))
+}
+
+// GroupIDBetween reads the sort keys whose groupID is from groupIDStart to
+// groupIDEnd, both included. It returns the final QueryDef.
+func (q MembershipPrimaryQuery) GroupIDBetween(groupIDStart, groupIDEnd string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("GROUP#"+groupIDStart, "GROUP#"+groupIDEnd))
+}
+
+// GroupIDGreaterThan reads the sort keys whose groupID sorts after the given
+// one. It returns the final QueryDef.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipPrimaryQuery) GroupIDGreaterThan(groupID string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BetweenExcludingStart("GROUP#"+groupID, "GROUP#\U0010ffff"))
+}
+
+// GroupIDGreaterThanOrEqual reads the sort keys whose groupID is the given one
+// or sorts after it. It returns the final QueryDef.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipPrimaryQuery) GroupIDGreaterThanOrEqual(groupID string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("GROUP#"+groupID, "GROUP#\U0010ffff"))
+}
+
+// GroupIDLessThan reads the sort keys whose groupID sorts before the given one.
+// It returns the final QueryDef.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipPrimaryQuery) GroupIDLessThan(groupID string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BetweenExcludingEnd("GROUP#", "GROUP#"+groupID))
+}
+
+// GroupIDLessThanOrEqual reads the sort keys whose groupID is the given one or
+// sorts before it. It returns the final QueryDef.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipPrimaryQuery) GroupIDLessThanOrEqual(groupID string) ddbsdk.QueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("GROUP#", "GROUP#"+groupID))
+}
+
+// -------------------------------------------------------------------------
+// MembershipIndexInverted - Query-only GSI Wrapper
+// -------------------------------------------------------------------------
+
+// MembershipIndexInvertedUtil is the type of [MembershipIndexInverted].
+type MembershipIndexInvertedUtil struct {
+	primary *MembershipIndexUtil
+}
+
+// MembershipIndexInverted queries the Inverted GSI of Membership.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(MembershipIndexInverted.Partition(...))
+//
+// client.NewQuery does not compile with them.
+var MembershipIndexInverted = MembershipIndexInvertedUtil{primary: &MembershipIndex}
+
+// MembershipInvertedQuery is a query builder for the Inverted GSI.
+type MembershipInvertedQuery struct {
+	idx *MembershipIndexInvertedUtil
+	qd  ddbsdk.GSIQueryDef[Membership]
+}
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q MembershipInvertedQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Membership] {
+	return q.qd.BuildEventuallyConsistent()
+}
+
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Membership] = MembershipInvertedQuery{}
+
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Membership; see ddbsdk.QueryDef.Projection.
+func (q MembershipInvertedQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
+// Partition creates a query for the given partition key on the Inverted GSI.
+//
+// The query reads only sort keys that begin with "USER#", which every
+// Membership sort key does, so items of other entities stored in the same
+// partition are not returned.
+func (idx MembershipIndexInvertedUtil) Partition(groupID string) MembershipInvertedQuery {
+	return MembershipInvertedQuery{
+		idx: &idx,
+		qd: ddbsdk.PartitionQueryOf[Membership](idx.primary.Definition().Table, "GROUP#"+groupID).
+			OnIndex("Inverted").
+			WithSKCondition(ddbsdk.BeginsWith("USER#")),
+	}
+}
+
+// UserIDEquals sets the userID of the sort key and returns the final query.
+//
+// The query reads only the sort key with that userID.
+func (q MembershipInvertedQuery) UserIDEquals(userID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + userID))
+}
+
+// UserIDBeginsWith reads the sort keys whose userID begins with prefix. It
+// returns the final query.
+func (q MembershipInvertedQuery) UserIDBeginsWith(prefix string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith("USER#" + prefix))
+}
+
+// UserIDBetween reads the sort keys whose userID is from userIDStart to
+// userIDEnd, both included. It returns the final query.
+func (q MembershipInvertedQuery) UserIDBetween(userIDStart, userIDEnd string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+userIDStart, "USER#"+userIDEnd))
+}
+
+// UserIDGreaterThan reads the sort keys whose userID sorts after the given one.
+// It returns the final query.
+//
+// The query still reads only sort keys that begin with "USER#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipInvertedQuery) UserIDGreaterThan(userID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BetweenExcludingStart("USER#"+userID, "USER#\U0010ffff"))
+}
+
+// UserIDGreaterThanOrEqual reads the sort keys whose userID is the given one or
+// sorts after it. It returns the final query.
+//
+// The query still reads only sort keys that begin with "USER#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipInvertedQuery) UserIDGreaterThanOrEqual(userID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("USER#"+userID, "USER#\U0010ffff"))
+}
+
+// UserIDLessThan reads the sort keys whose userID sorts before the given one.
+// It returns the final query.
+//
+// The query still reads only sort keys that begin with "USER#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipInvertedQuery) UserIDLessThan(userID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BetweenExcludingEnd("USER#", "USER#"+userID))
+}
+
+// UserIDLessThanOrEqual reads the sort keys whose userID is the given one or
+// sorts before it. It returns the final query.
+//
+// The query still reads only sort keys that begin with "USER#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipInvertedQuery) UserIDLessThanOrEqual(userID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("USER#", "USER#"+userID))
+}
+
+// -------------------------------------------------------------------------
+// MembershipIndexByRole - Query-only GSI Wrapper
+// -------------------------------------------------------------------------
+
+// MembershipIndexByRoleUtil is the type of [MembershipIndexByRole].
+type MembershipIndexByRoleUtil struct {
+	primary *MembershipIndexUtil
+}
+
+// MembershipIndexByRole queries the ByRole GSI of Membership.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(MembershipIndexByRole.Partition(...))
+//
+// client.NewQuery does not compile with them.
+var MembershipIndexByRole = MembershipIndexByRoleUtil{primary: &MembershipIndex}
+
+// MembershipByRoleQuery is a query builder for the ByRole GSI.
+type MembershipByRoleQuery struct {
+	idx *MembershipIndexByRoleUtil
+	qd  ddbsdk.GSIQueryDef[Membership]
+}
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q MembershipByRoleQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Membership] {
+	return q.qd.BuildEventuallyConsistent()
+}
+
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Membership] = MembershipByRoleQuery{}
+
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Membership; see ddbsdk.QueryDef.Projection.
+func (q MembershipByRoleQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
+// Partition creates a query for the given partition key on the ByRole GSI.
+//
+// The query reads only sort keys that begin with "GROUP#", which every
+// Membership sort key does, so items of other entities stored in the same
+// partition are not returned.
+func (idx MembershipIndexByRoleUtil) Partition(role string) MembershipByRoleQuery {
+	return MembershipByRoleQuery{
+		idx: &idx,
+		qd: ddbsdk.PartitionQueryOf[Membership](idx.primary.Definition().Table, "ROLE#"+role).
+			OnIndex("ByRole").
+			WithSKCondition(ddbsdk.BeginsWith("GROUP#")),
+	}
+}
+
+// GroupIDEquals sets the groupID of the sort key and returns the final query.
+//
+// The query reads only the sort key with that groupID.
+func (q MembershipByRoleQuery) GroupIDEquals(groupID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Equals("GROUP#" + groupID))
+}
+
+// GroupIDBeginsWith reads the sort keys whose groupID begins with prefix. It
+// returns the final query.
+func (q MembershipByRoleQuery) GroupIDBeginsWith(prefix string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BeginsWith("GROUP#" + prefix))
+}
+
+// GroupIDBetween reads the sort keys whose groupID is from groupIDStart to
+// groupIDEnd, both included. It returns the final query.
+func (q MembershipByRoleQuery) GroupIDBetween(groupIDStart, groupIDEnd string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("GROUP#"+groupIDStart, "GROUP#"+groupIDEnd))
+}
+
+// GroupIDGreaterThan reads the sort keys whose groupID sorts after the given
+// one. It returns the final query.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipByRoleQuery) GroupIDGreaterThan(groupID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BetweenExcludingStart("GROUP#"+groupID, "GROUP#\U0010ffff"))
+}
+
+// GroupIDGreaterThanOrEqual reads the sort keys whose groupID is the given one
+// or sorts after it. It returns the final query.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipByRoleQuery) GroupIDGreaterThanOrEqual(groupID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("GROUP#"+groupID, "GROUP#\U0010ffff"))
+}
+
+// GroupIDLessThan reads the sort keys whose groupID sorts before the given one.
+// It returns the final query.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipByRoleQuery) GroupIDLessThan(groupID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.BetweenExcludingEnd("GROUP#", "GROUP#"+groupID))
+}
+
+// GroupIDLessThanOrEqual reads the sort keys whose groupID is the given one or
+// sorts before it. It returns the final query.
+//
+// The query still reads only sort keys that begin with "GROUP#", so items of
+// other entities stored in the same partition are not returned.
+func (q MembershipByRoleQuery) GroupIDLessThanOrEqual(groupID string) ddbsdk.GSIQueryDef[Membership] {
+	return q.qd.WithSKCondition(ddbsdk.Between("GROUP#", "GROUP#"+groupID))
+}
+
+// =============================================================================
 // User Index Wrapper
 // =============================================================================
 

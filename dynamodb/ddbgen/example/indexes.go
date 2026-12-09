@@ -273,3 +273,49 @@ var _ = indices.Add(index.PrimaryIndex[Tagged]{
 	SortKey:       val.Fmt("TAGGED#{id}").Ptr(),
 	Discriminator: &index.Discriminator{Attribute: "labels.kind", Equals: "tagged"},
 })
+
+// MemberTable holds the memberships of users in groups. Its GSIs use key
+// attributes of the table as their own keys.
+//
+// Inverted has the table's sort key as its partition key, and the table's
+// partition key as its sort key. The table lists the groups of a user, and
+// Inverted lists the users of a group.
+//
+// ByRole has a partition key of its own, and the table's sort key as its
+// sort key. It lists the memberships of one role, in the order of their
+// groups.
+var MemberTable = table.TableDefinition{
+	Name: "members",
+	KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	},
+	GSIs: []table.GSIDefinition{
+		{
+			Name: "Inverted",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+			},
+		},
+		{
+			Name: "ByRole",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+			},
+		},
+	},
+}
+
+// The PrimaryIndex says how "pk" and "sk" are built. So Inverted, which has
+// no other key, gives no pattern, and ByRole gives one for "gsi1pk" only.
+var _ = indices.Add(index.PrimaryIndex[Membership]{
+	Table:        MemberTable,
+	PartitionKey: val.Fmt("USER#{userID}"),
+	SortKey:      val.Fmt("GROUP#{groupID}").Ptr(),
+	Secondary: []index.SecondaryIndex{
+		{GSI: MemberTable.GSIs[0]},
+		{GSI: MemberTable.GSIs[1], Partition: val.Fmt("ROLE#{role}")},
+	},
+})

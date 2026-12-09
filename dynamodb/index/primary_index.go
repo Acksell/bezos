@@ -96,9 +96,84 @@ func (pi *PrimaryIndex[E]) Validate() error {
 		if err := gsi.Validate(); err != nil {
 			return fmt.Errorf("GSI %q: %w", gsi.Name(), err)
 		}
+		if err := pi.checkSecondaryKeys(gsi); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// SecondaryKeys returns how this entity builds the partition key and the
+// sort key of the GSI of si. A key of the GSI that is a key attribute of
+// the table is built as PartitionKey or SortKey says. Any other key is
+// built as si says.
+func (pi *PrimaryIndex[E]) SecondaryKeys(si SecondaryIndex) (partition val.ValDef, sort *val.ValDef) {
+	partition, sort = si.Partition, si.Sort
+	if of, _, ok := pi.tableKey(si.GSI.KeyDefinitions.PartitionKey.Name); ok {
+		partition = val.ValDef{}
+		if of != nil {
+			partition = *of
+		}
+	}
+	if of, _, ok := pi.tableKey(si.GSI.KeyDefinitions.SortKey.Name); ok {
+		sort = of
+	}
+	return partition, sort
+}
+
+// tableKey reports whether attribute is a key attribute of the table. If
+// it is, tableKey returns the pattern of the PrimaryIndex for it, and the
+// field of the PrimaryIndex that holds the pattern.
+func (pi *PrimaryIndex[E]) tableKey(attribute string) (pattern *val.ValDef, field string, ok bool) {
+	keys := pi.Table.KeyDefinitions
+	switch {
+	case attribute == "":
+		return nil, "", false
+	case attribute == keys.PartitionKey.Name:
+		return &pi.PartitionKey, "PartitionKey", true
+	case attribute == keys.SortKey.Name:
+		return pi.SortKey, "SortKey", true
+	}
+	return nil, "", false
+}
+
+// checkSecondaryKeys checks the patterns of si: one for each key of the
+// GSI that is not a key attribute of the table, and none for a key that
+// is.
+func (pi *PrimaryIndex[E]) checkSecondaryKeys(si SecondaryIndex) error {
+	keys := si.GSI.KeyDefinitions
+	if err := pi.checkSharedKey(si, keys.PartitionKey.Name, "partition key", "Partition", si.Partition.HasValueSource()); err != nil {
+		return err
+	}
+	if err := pi.checkSharedKey(si, keys.SortKey.Name, "sort key", "Sort", si.Sort != nil && si.Sort.HasValueSource()); err != nil {
+		return err
+	}
+	if partition, _ := pi.SecondaryKeys(si); !partition.HasValueSource() {
+		if _, field, ok := pi.tableKey(keys.PartitionKey.Name); ok {
+			return fmt.Errorf("GSI %q uses the table's sort key %q as its partition key, and the PrimaryIndex does not say how %q is built. Set %s on the PrimaryIndex.",
+				si.Name(), keys.PartitionKey.Name, keys.PartitionKey.Name, field)
+		}
+		return fmt.Errorf("GSI %q: partition key value source (Fmt, FromField, or Const) is required for GSI %q", si.Name(), si.Name())
+	}
+	return nil
+}
+
+// checkSharedKey fails when si gives a pattern for a key of its GSI that
+// is a key attribute of the table. attribute is the name of the key, role
+// is "partition key" or "sort key", and field is the field of si that
+// holds the pattern.
+func (pi *PrimaryIndex[E]) checkSharedKey(si SecondaryIndex, attribute, role, field string, hasPattern bool) error {
+	_, tableField, ok := pi.tableKey(attribute)
+	if !ok || !hasPattern {
+		return nil
+	}
+	tableRole := "partition key"
+	if tableField == "SortKey" {
+		tableRole = "sort key"
+	}
+	return fmt.Errorf("GSI %q uses the table's %s %q as its %s.\nThe PrimaryIndex already says how %q is built, in %s. Remove %s from the GSI.",
+		si.Name(), tableRole, attribute, role, attribute, tableField, field)
 }
 
 // isKeyAttribute reports whether name is a key attribute of the table or of
