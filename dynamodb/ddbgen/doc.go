@@ -53,7 +53,9 @@
 // sort key that begins with "ORDER#". DynamoDB orders strings by their UTF-8
 // bytes, and U+10FFFF is the last character there is, so "ORDER#\U0010FFFF"
 // is the last one. An id that itself begins with U+10FFFF and goes on is
-// past it, and GreaterThanOrEqual does not return it.
+// past it, and GreaterThanOrEqual does not return it. Passed to GreaterThan
+// or GreaterThanOrEqual, an id that begins with U+10FFFF can give a BETWEEN
+// that starts after it ends, and DynamoDB rejects such a query.
 //
 // BETWEEN includes both its bounds. So GreaterThan and LessThan send the
 // same BETWEEN, and the item at the bound is left out of the result; see
