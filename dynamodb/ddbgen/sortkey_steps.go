@@ -34,12 +34,12 @@ type sortKeyStep struct {
 	Entity string
 	GSI    bool
 
-	// Name begins the names of the methods that compare the field. It is
-	// the field's param with a capital: "OrderID" for OrderIDBetween.
-	Name string
-	// Setter is the name of the method that sets the field: "SetOrderID".
-	Setter string
-	Param  paramData
+	// Name begins the names of the methods of the step. It is the field's
+	// param with a capital: "OrderID" for OrderIDEquals and OrderIDBetween.
+	// Every method ends in what it compares with, so no field name gives a
+	// method that every generated query already has, such as Build.
+	Name  string
+	Param paramData
 	// set and later are the names of the fields before and after this one.
 	set   []string
 	later []string
@@ -96,13 +96,6 @@ func concat(terms ...goTerm) string {
 	return joinExprParts(exprs)
 }
 
-// setterPrefix begins the name of the method that sets a field. Without it
-// that method would be named after the field alone, and the method of a
-// field named Build or Projection would be one of the methods every
-// generated query has. The other methods of a field end in what they
-// compare with, such as Between, so they need no prefix.
-const setterPrefix = "Set"
-
 // sortKeySteps are the steps of the sort key kd of a query. typePrefix
 // begins the names of its generated types: "OrderPrimary" gives
 // OrderPrimaryQuery for the first step. A key without fields has no steps.
@@ -155,7 +148,6 @@ func sortKeySteps(kd *keyData, typePrefix, entity, gsi string, discriminated, am
 			Entity:   entity,
 			GSI:      gsi != "",
 			Name:     capitalize(p.Name),
-			Setter:   setterPrefix + capitalize(p.Name),
 			Param:    p,
 			set:      names[:i],
 			later:    names[i+1:],
@@ -249,21 +241,20 @@ func (s sortKeyStep) TypeDoc() string {
 }
 
 // Doc is the comment of a method of the step, as comment lines. method is
-// what follows Name in the name of the method, and empty for the method
-// that sets the field.
+// what follows Name in the name of the method.
 func (s sortKeyStep) Doc(method string) (string, error) {
 	n := s.Param.Name
 	// first says what the method does. rest are the sentences of a second
 	// paragraph, on the other fields of the sort key.
 	var first string
 	var rest []string
-	if method == "" {
+	if method == "Equals" {
 		set := listDoc(append(slices.Clip(s.set), n))
 		if s.Last {
-			first = fmt.Sprintf("%s sets the %s of the sort key and returns the final %s.", s.Setter, n, s.finalDoc)
+			first = fmt.Sprintf("%sEquals sets the %s of the sort key and returns the final %s.", s.Name, n, s.finalDoc)
 			rest = append(rest, fmt.Sprintf("The query reads only the sort key with that %s.", set))
 		} else {
-			first = fmt.Sprintf("%s sets the %s of the sort key.", s.Setter, n)
+			first = fmt.Sprintf("%sEquals sets the %s of the sort key.", s.Name, n)
 			rest = append(rest, fmt.Sprintf("The returned query reads every sort key with that %s. Its methods narrow it by %s.", set, s.later[0]))
 		}
 		return commentLines(first) + "\n//\n" + commentLines(strings.Join(rest, " ")), nil

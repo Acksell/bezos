@@ -221,7 +221,7 @@ func TestBetweenReadsOnlyItsEntity(t *testing.T) {
 func TestEqualsAndBeginsWithReadOnlyTheirEntity(t *testing.T) {
 	db := seedRanges(t)
 
-	got := queryOrderIDs(t, db, OrderIndex.Partition("t1").SetOrderID("b"))
+	got := queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDEquals("b"))
 	wantIDs(t, "equals b", got, []string{"b"})
 
 	got = queryOrderIDs(t, db, OrderIndex.Partition("t1").OrderIDBeginsWith(""))
@@ -452,6 +452,6 @@ func TestRangesOnAGlobalSecondaryIndexReadOnlyTheirEntity(t *testing.T) {
 	wantIDs(t, "after b", ids(shared.IdGreaterThan("b")), []string{"c", "d"})
 	wantIDs(t, "before c", ids(shared.IdLessThan("c")), []string{"a", "b"})
 	wantIDs(t, "between b and c", ids(shared.IdBetween("b", "c")), []string{"b", "c"})
-	wantIDs(t, "equals b", ids(shared.SetId("b")), []string{"b"})
+	wantIDs(t, "equals b", ids(shared.IdEquals("b")), []string{"b"})
 	wantIDs(t, "begins with nothing", ids(shared.IdBeginsWith("")), []string{"a", "b", "c", "d"})
 }

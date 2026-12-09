@@ -51,7 +51,7 @@ func main() {
 	// A GSI can only be read eventually consistently, so only
 	// EventuallyConsistent().NewQuery takes its queries.
 	users, err := db.EventuallyConsistent().NewQuery(
-		UserIndexGSI1.Partition("admin@example.com").SetId(user.UserID),
+		UserIndexGSI1.Partition("admin@example.com").IdEquals(user.UserID),
 	).Descending().PageSize(20).QueryAll(ctx)
 	if err != nil {
 		panic(fmt.Sprintf("failed to query: %v", err))

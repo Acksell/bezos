@@ -35,7 +35,7 @@
 // the sort key, here orderID in "ORDER#{orderID}":
 //
 //	orders := OrderIndex.Partition(tenantID)  // begins_with(sk, "ORDER#")
-//	orders.SetOrderID("b")                    // sk = "ORDER#b"
+//	orders.OrderIDEquals("b")                 // sk = "ORDER#b"
 //	orders.OrderIDBeginsWith("2026-")         // begins_with(sk, "ORDER#2026-")
 //	orders.OrderIDBetween("b", "d")           // sk BETWEEN "ORDER#b" AND "ORDER#d"
 //	orders.OrderIDGreaterThanOrEqual("b")     // sk BETWEEN "ORDER#b" AND "ORDER#\U0010FFFF"
@@ -69,13 +69,13 @@
 //
 // A sort key can hold several fields, such as region, day and id in
 // "DELIVERY#{region}#DAY#{day}#ID#{id}". Its queries set the fields one at a
-// time, from the first. A method such as SetRegion sets a field, and returns
-// a query with the methods of the next field:
+// time, from the first. A method such as RegionEquals sets a field, and
+// returns a query with the methods of the next field:
 //
 //	deliveries := DeliveryIndex.Partition(tenantID)
-//	deliveries.SetRegion("north")                              // begins_with(sk, "DELIVERY#north#DAY#")
-//	deliveries.SetRegion("north").SetDay(monday)               // begins_with(sk, "DELIVERY#north#DAY#2026-12-07#ID#")
-//	deliveries.SetRegion("north").SetDay(monday).SetId("d1")   // sk = "DELIVERY#north#DAY#2026-12-07#ID#d1"
+//	deliveries.RegionEquals("north")                                   // begins_with(sk, "DELIVERY#north#DAY#")
+//	deliveries.RegionEquals("north").DayEquals(monday)                 // begins_with(sk, "DELIVERY#north#DAY#2026-12-07#ID#")
+//	deliveries.RegionEquals("north").DayEquals(monday).IdEquals("d1")  // sk = "DELIVERY#north#DAY#2026-12-07#ID#d1"
 //
 // A query with only its first fields set reads every sort key with those
 // fields. The fields after them can be anything.
@@ -84,15 +84,15 @@
 // field. The fields set before it still apply, and the fields after it can
 // be anything:
 //
-//	deliveries.RegionBeginsWith("n")                           // every region that begins with "n"
-//	deliveries.SetRegion("north").DayGreaterThan(monday)       // the region north, after monday
-//	deliveries.SetRegion("north").DayBetween(monday, friday)   // the region north, monday to friday
+//	deliveries.RegionBeginsWith("n")                              // every region that begins with "n"
+//	deliveries.RegionEquals("north").DayGreaterThan(monday)       // the region north, after monday
+//	deliveries.RegionEquals("north").DayBetween(monday, friday)   // the region north, monday to friday
 //
 // Such a method ends the query. No later field can be set after it, because
 // DynamoDB takes one sort key condition per query.
 //
 // A field is set only after every field before it. So
-// DeliveryIndex.Partition(tenantID).SetDay(monday) does not compile: the
+// DeliveryIndex.Partition(tenantID).DayEquals(monday) does not compile: the
 // deliveries of one day are not next to each other in the partition, and no
 // sort key condition reads them.
 //

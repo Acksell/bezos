@@ -87,9 +87,9 @@ var _ = indices.Add(index.PrimaryIndex[Order]{
 // Its sort key is built from several fields. The generated queries set them
 // one at a time, from the first:
 //
-//	DeliveryIndex.Partition(tenantID).SetRegion("north")
-//	DeliveryIndex.Partition(tenantID).SetRegion("north").DayBetween(monday, friday)
-//	DeliveryIndex.Partition(tenantID).SetRegion("north").SetDay(monday).SetId("d1")
+//	DeliveryIndex.Partition(tenantID).RegionEquals("north")
+//	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayBetween(monday, friday)
+//	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayEquals(monday).IdEquals("d1")
 var _ = indices.Add(index.PrimaryIndex[Delivery]{
 	Table:        OrderTable,
 	PartitionKey: val.Fmt("TENANT#{tenantID}"),

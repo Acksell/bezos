@@ -200,7 +200,7 @@ func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := tc.step
-			if s.Type != tc.typ || s.Name != tc.name || s.Setter != "Set"+tc.name || s.Next != tc.next || s.First != tc.first || s.Last != tc.last {
+			if s.Type != tc.typ || s.Name != tc.name || s.Next != tc.next || s.First != tc.first || s.Last != tc.last {
 				t.Errorf("the step is %+v", s)
 			}
 			if s.NextPrefix != tc.nextPrefix {
@@ -255,18 +255,26 @@ func TestConstantSortKeyHasNoSteps(t *testing.T) {
 	}
 }
 
-// The method that sets a field begins with "Set". So the methods of a field
-// named like a method every query has, such as Build, are not that method.
+// Every method of a step ends in what it compares with. So the methods of a
+// field named like a method every query has, such as Build, are not that
+// method.
 func TestFieldNamedLikeAQueryMethod(t *testing.T) {
-	steps := rangeTestSteps(t, val.Fmt("BUILD#{build}"))
-	if len(steps) != 1 {
-		t.Fatalf("got %d steps, want 1", len(steps))
+	code, err := generateCode("example", []indexInfo{rangeTestIndex("Order", val.Fmt("BUILD#{id}#{build}"))})
+	if err != nil {
+		t.Fatalf("generateCode: %v", err)
 	}
-	if got := steps[0].Setter; got != "SetBuild" {
-		t.Errorf("the method that sets the field is %s, want SetBuild", got)
+	src := string(code)
+	for _, decl := range []string{
+		"func (q OrderPrimaryIdQuery) BuildEquals(",
+		"func (q OrderPrimaryIdQuery) BuildBetween(",
+		"func (q OrderPrimaryIdQuery) Build() ",
+	} {
+		if !strings.Contains(src, decl) {
+			t.Errorf("the generated code lacks %s", decl)
+		}
 	}
-	if got := steps[0].Name; got != "Build" {
-		t.Errorf("the other methods begin with %s, want Build", got)
+	if strings.Contains(src, "func (q OrderPrimaryIdQuery) Build(build") {
+		t.Errorf("the generated code names the method that sets the field Build, like the method every query has")
 	}
 }
 
@@ -298,6 +306,7 @@ func rangeTestIndex(entity string, sortKey val.ValDef) indexInfo {
 		Fields: []fieldInfo{
 			{Name: "Tenant", Tag: "tenant", Type: "string"},
 			{Name: "ID", Tag: "id", Type: "string"},
+			{Name: "Build", Tag: "build", Type: "string"},
 		},
 	}
 }
@@ -315,7 +324,7 @@ func TestRangeMethodsOfTheGeneratedCode(t *testing.T) {
 	src := string(code)
 
 	for _, entity := range []string{"Order", "Plain"} {
-		for _, method := range []string{"SetId", "IdBeginsWith", "IdBetween", "IdGreaterThan", "IdGreaterThanOrEqual", "IdLessThan", "IdLessThanOrEqual"} {
+		for _, method := range []string{"IdEquals", "IdBeginsWith", "IdBetween", "IdGreaterThan", "IdGreaterThanOrEqual", "IdLessThan", "IdLessThanOrEqual"} {
 			if decl := "func (q " + entity + "PrimaryQuery) " + method + "("; !strings.Contains(src, decl) {
 				t.Errorf("the generated code lacks %s", decl)
 			}

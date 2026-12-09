@@ -337,13 +337,13 @@ func (q {{.Type}}) Projection[P any]() {{.QueryDef}}[P] {
 	return q.qd.Projection[P]()
 }
 {{end}}
-{{.Doc ""}}
+{{.Doc "Equals"}}
 {{- if .Last}}
-func (q {{.Type}}) {{.Setter}}({{$p.Name}} {{$p.Type}}) {{$final}} {
+func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{$final}} {
 	return q.qd.WithSKCondition({{.EqualsCond}})
 }
 {{- else}}
-func (q {{.Type}}) {{.Setter}}({{$p.Name}} {{$p.Type}}) {{.Next}} {
+func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{.Next}} {
 	skPrefix := {{.NextPrefix}}
 	return {{.Next}}{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
 }

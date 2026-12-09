@@ -134,7 +134,7 @@ func TestQueriesOnTheFirstFieldOfASortKey(t *testing.T) {
 
 	for _, b := range regionBounds {
 		name := fmt.Sprintf("region %q", b)
-		checkDeliveries(t, db, all, name+" set", tenant.SetRegion(b), func(d Delivery) bool { return d.Region == b })
+		checkDeliveries(t, db, all, name+" set", tenant.RegionEquals(b), func(d Delivery) bool { return d.Region == b })
 		checkDeliveries(t, db, all, name+" as prefix", tenant.RegionBeginsWith(b), func(d Delivery) bool { return strings.HasPrefix(d.Region, b) })
 		checkDeliveries(t, db, all, "after "+name, tenant.RegionGreaterThan(b), func(d Delivery) bool { return d.Region > b })
 		checkDeliveries(t, db, all, "from "+name, tenant.RegionGreaterThanOrEqual(b), func(d Delivery) bool { return d.Region >= b })
@@ -155,12 +155,12 @@ func TestQueriesOnAMiddleFieldOfASortKey(t *testing.T) {
 	db, all := seedDeliveries(t)
 
 	for _, region := range []string{"n", "north", "zzz"} {
-		inRegion := DeliveryIndex.Partition("t1").SetRegion(region)
+		inRegion := DeliveryIndex.Partition("t1").RegionEquals(region)
 		for _, b := range dayBounds {
 			name := fmt.Sprintf("region %q, day %s", region, dayText(b))
 			text := dayText(b)
 			day := func(d Delivery) string { return dayText(d.Day) }
-			checkDeliveries(t, db, all, name+" set", inRegion.SetDay(b), func(d Delivery) bool { return d.Region == region && day(d) == text })
+			checkDeliveries(t, db, all, name+" set", inRegion.DayEquals(b), func(d Delivery) bool { return d.Region == region && day(d) == text })
 			checkDeliveries(t, db, all, "after "+name, inRegion.DayGreaterThan(b), func(d Delivery) bool { return d.Region == region && day(d) > text })
 			checkDeliveries(t, db, all, "from "+name, inRegion.DayGreaterThanOrEqual(b), func(d Delivery) bool { return d.Region == region && day(d) >= text })
 			checkDeliveries(t, db, all, "before "+name, inRegion.DayLessThan(b), func(d Delivery) bool { return d.Region == region && day(d) < text })
@@ -186,11 +186,11 @@ func TestQueriesOnTheLastFieldOfASortKey(t *testing.T) {
 
 	for _, region := range []string{"n", "north"} {
 		for _, day := range []time.Time{december(8), december(10)} {
-			onDay := DeliveryIndex.Partition("t1").SetRegion(region).SetDay(day)
+			onDay := DeliveryIndex.Partition("t1").RegionEquals(region).DayEquals(day)
 			set := func(d Delivery) bool { return d.Region == region && d.Day.Equal(day) }
 			for _, b := range idBounds {
 				name := fmt.Sprintf("region %q, day %s, id %q", region, dayText(day), b)
-				checkDeliveries(t, db, all, name+" set", onDay.SetId(b), func(d Delivery) bool { return set(d) && d.DeliveryID == b })
+				checkDeliveries(t, db, all, name+" set", onDay.IdEquals(b), func(d Delivery) bool { return set(d) && d.DeliveryID == b })
 				checkDeliveries(t, db, all, name+" as prefix", onDay.IdBeginsWith(b), func(d Delivery) bool { return set(d) && strings.HasPrefix(d.DeliveryID, b) })
 				checkDeliveries(t, db, all, "after "+name, onDay.IdGreaterThan(b), func(d Delivery) bool { return set(d) && d.DeliveryID > b })
 				checkDeliveries(t, db, all, "from "+name, onDay.IdGreaterThanOrEqual(b), func(d Delivery) bool { return set(d) && d.DeliveryID >= b })
@@ -212,7 +212,7 @@ func TestQueriesOnTheLastFieldOfASortKey(t *testing.T) {
 func TestFieldRangesKeepTheirBoundsOverPages(t *testing.T) {
 	db, all := seedDeliveries(t)
 	ctx := context.Background()
-	north := DeliveryIndex.Partition("t1").SetRegion("north")
+	north := DeliveryIndex.Partition("t1").RegionEquals("north")
 
 	for _, tc := range []struct {
 		name string
@@ -224,10 +224,10 @@ func TestFieldRangesKeepTheirBoundsOverPages(t *testing.T) {
 		{"north, days after the 7th", north.DayGreaterThan(december(7)), func(d Delivery) bool { return d.Region == "north" && d.Day.After(december(7)) }},
 		{"north, days up to the 8th", north.DayLessThanOrEqual(december(8)), func(d Delivery) bool { return d.Region == "north" && !d.Day.After(december(8)) }},
 		// The page that reads the delivery at the bound holds one item fewer.
-		{"north, the 8th, ids after d1", north.SetDay(december(8)).IdGreaterThan("d1"), func(d Delivery) bool {
+		{"north, the 8th, ids after d1", north.DayEquals(december(8)).IdGreaterThan("d1"), func(d Delivery) bool {
 			return d.Region == "north" && d.Day.Equal(december(8)) && d.DeliveryID > "d1"
 		}},
-		{"north, the 8th, ids before d2", north.SetDay(december(8)).IdLessThan("d2"), func(d Delivery) bool {
+		{"north, the 8th, ids before d2", north.DayEquals(december(8)).IdLessThan("d2"), func(d Delivery) bool {
 			return d.Region == "north" && d.Day.Equal(december(8)) && d.DeliveryID < "d2"
 		}},
 	} {
@@ -293,7 +293,7 @@ func TestQueriesOnTheFieldsOfAGSISortKey(t *testing.T) {
 	check("partition", onDay, func(Delivery) bool { return true })
 	for _, b := range regionBounds {
 		name := fmt.Sprintf("region %q", b)
-		check(name+" set", onDay.SetRegion(b), func(d Delivery) bool { return d.Region == b })
+		check(name+" set", onDay.RegionEquals(b), func(d Delivery) bool { return d.Region == b })
 		check(name+" as prefix", onDay.RegionBeginsWith(b), func(d Delivery) bool { return strings.HasPrefix(d.Region, b) })
 		check("after "+name, onDay.RegionGreaterThan(b), func(d Delivery) bool { return d.Region > b })
 		check("from "+name, onDay.RegionGreaterThanOrEqual(b), func(d Delivery) bool { return d.Region >= b })
@@ -302,10 +302,10 @@ func TestQueriesOnTheFieldsOfAGSISortKey(t *testing.T) {
 	}
 	check("regions n1 to north", onDay.RegionBetween("n1", "north"), func(d Delivery) bool { return d.Region >= "n1" && d.Region <= "north" })
 
-	north := onDay.SetRegion("north")
+	north := onDay.RegionEquals("north")
 	for _, b := range idBounds {
 		name := fmt.Sprintf("north, id %q", b)
-		check(name+" set", north.SetId(b), func(d Delivery) bool { return d.Region == "north" && d.DeliveryID == b })
+		check(name+" set", north.IdEquals(b), func(d Delivery) bool { return d.Region == "north" && d.DeliveryID == b })
 		check(name+" as prefix", north.IdBeginsWith(b), func(d Delivery) bool { return d.Region == "north" && strings.HasPrefix(d.DeliveryID, b) })
 		check("after "+name, north.IdGreaterThan(b), func(d Delivery) bool { return d.Region == "north" && d.DeliveryID > b })
 		check("from "+name, north.IdGreaterThanOrEqual(b), func(d Delivery) bool { return d.Region == "north" && d.DeliveryID >= b })
@@ -345,5 +345,5 @@ func TestFieldRangesFollowTheOrderOfTheSortKeys(t *testing.T) {
 	wantIDs(t, "partition", regions(tenant), []string{"north east", "north"})
 	wantIDs(t, "after north", regions(tenant.RegionGreaterThan("north")), []string{})
 	wantIDs(t, "before north", regions(tenant.RegionLessThan("north")), []string{"north east"})
-	wantIDs(t, "north", regions(tenant.SetRegion("north")), []string{"north"})
+	wantIDs(t, "north", regions(tenant.RegionEquals("north")), []string{"north"})
 }

@@ -142,10 +142,11 @@ func (idx *OrderIndexUtil) Partition(tenantID string) OrderPrimaryQuery {
 	}
 }
 
-// SetOrderID sets the orderID of the sort key and returns the final QueryDef.
+// OrderIDEquals sets the orderID of the sort key and returns the final
+// QueryDef.
 //
 // The query reads only the sort key with that orderID.
-func (q OrderPrimaryQuery) SetOrderID(orderID string) ddbsdk.QueryDef[Order] {
+func (q OrderPrimaryQuery) OrderIDEquals(orderID string) ddbsdk.QueryDef[Order] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("ORDER#" + orderID))
 }
 
@@ -348,11 +349,11 @@ func (idx *DeliveryIndexUtil) Partition(tenantID string) DeliveryPrimaryQuery {
 	}
 }
 
-// SetRegion sets the region of the sort key.
+// RegionEquals sets the region of the sort key.
 //
 // The returned query reads every sort key with that region. Its methods narrow
 // it by day.
-func (q DeliveryPrimaryQuery) SetRegion(region string) DeliveryPrimaryRegionQuery {
+func (q DeliveryPrimaryQuery) RegionEquals(region string) DeliveryPrimaryRegionQuery {
 	skPrefix := "DELIVERY#" + region + "#DAY#"
 	return DeliveryPrimaryRegionQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
 }
@@ -437,11 +438,11 @@ func (q DeliveryPrimaryRegionQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 	return q.qd.Projection[P]()
 }
 
-// SetDay sets the day of the sort key.
+// DayEquals sets the day of the sort key.
 //
 // The returned query reads every sort key with that region and day. Its methods
 // narrow it by id.
-func (q DeliveryPrimaryRegionQuery) SetDay(day time.Time) DeliveryPrimaryDayQuery {
+func (q DeliveryPrimaryRegionQuery) DayEquals(day time.Time) DeliveryPrimaryDayQuery {
 	skPrefix := q.skPrefix + day.Format("2006-01-02") + "#ID#"
 	return DeliveryPrimaryDayQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
 }
@@ -516,10 +517,10 @@ func (q DeliveryPrimaryDayQuery) Projection[P any]() ddbsdk.QueryDef[P] {
 	return q.qd.Projection[P]()
 }
 
-// SetId sets the id of the sort key and returns the final QueryDef.
+// IdEquals sets the id of the sort key and returns the final QueryDef.
 //
 // The query reads only the sort key with that region, day and id.
-func (q DeliveryPrimaryDayQuery) SetId(id string) ddbsdk.QueryDef[Delivery] {
+func (q DeliveryPrimaryDayQuery) IdEquals(id string) ddbsdk.QueryDef[Delivery] {
 	return q.qd.WithSKCondition(ddbsdk.Equals(q.skPrefix + id))
 }
 
@@ -627,11 +628,11 @@ func (idx DeliveryIndexByDayUtil) Partition(tenantID string, day time.Time) Deli
 	}
 }
 
-// SetRegion sets the region of the sort key.
+// RegionEquals sets the region of the sort key.
 //
 // The returned query reads every sort key with that region. Its methods narrow
 // it by id.
-func (q DeliveryByDayQuery) SetRegion(region string) DeliveryByDayRegionQuery {
+func (q DeliveryByDayQuery) RegionEquals(region string) DeliveryByDayRegionQuery {
 	skPrefix := "REGION#" + region + "#ID#"
 	return DeliveryByDayRegionQuery{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith(skPrefix)), skPrefix: skPrefix}
 }
@@ -714,10 +715,10 @@ func (q DeliveryByDayRegionQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
 	return q.qd.Projection[P]()
 }
 
-// SetId sets the id of the sort key and returns the final query.
+// IdEquals sets the id of the sort key and returns the final query.
 //
 // The query reads only the sort key with that region and id.
-func (q DeliveryByDayRegionQuery) SetId(id string) ddbsdk.GSIQueryDef[Delivery] {
+func (q DeliveryByDayRegionQuery) IdEquals(id string) ddbsdk.GSIQueryDef[Delivery] {
 	return q.qd.WithSKCondition(ddbsdk.Equals(q.skPrefix + id))
 }
 
@@ -896,11 +897,11 @@ func (idx *MessageIndexUtil) Partition(chatID string) MessagePrimaryQuery {
 	}
 }
 
-// SetSequenceNum sets the sequenceNum of the sort key and returns the final
+// SequenceNumEquals sets the sequenceNum of the sort key and returns the final
 // QueryDef.
 //
 // The query reads only the sort key with that sequenceNum.
-func (q MessagePrimaryQuery) SetSequenceNum(sequenceNum int64) ddbsdk.QueryDef[Message] {
+func (q MessagePrimaryQuery) SequenceNumEquals(sequenceNum int64) ddbsdk.QueryDef[Message] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("MSG#" + strconv.FormatInt(sequenceNum, 10)))
 }
 
@@ -1080,11 +1081,11 @@ func (idx *EventIndexUtil) Partition(eventID string) EventPrimaryQuery {
 	}
 }
 
-// SetTimestamp sets the timestamp of the sort key and returns the final
+// TimestampEquals sets the timestamp of the sort key and returns the final
 // QueryDef.
 //
 // The query reads only the sort key with that timestamp.
-func (q EventPrimaryQuery) SetTimestamp(timestamp time.Time) ddbsdk.QueryDef[Event] {
+func (q EventPrimaryQuery) TimestampEquals(timestamp time.Time) ddbsdk.QueryDef[Event] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("EVENT#" + fmt.Sprintf("%020d", timestamp.UnixNano())))
 }
 
@@ -1344,10 +1345,10 @@ func (idx RandomEntityIndexGSI1Util) Partition() RandomEntityGSI1Query {
 	}
 }
 
-// SetId sets the id of the sort key and returns the final query.
+// IdEquals sets the id of the sort key and returns the final query.
 //
 // The query reads only the sort key with that id.
-func (q RandomEntityGSI1Query) SetId(id string) ddbsdk.GSIQueryDef[RandomEntity] {
+func (q RandomEntityGSI1Query) IdEquals(id string) ddbsdk.GSIQueryDef[RandomEntity] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("SAME#" + id))
 }
 
@@ -1613,10 +1614,10 @@ func (idx PostIndexByAuthorUtil) Partition(author string) PostByAuthorQuery {
 	}
 }
 
-// SetId sets the id of the sort key and returns the final query.
+// IdEquals sets the id of the sort key and returns the final query.
 //
 // The query reads only the sort key with that id.
-func (q PostByAuthorQuery) SetId(id string) ddbsdk.GSIQueryDef[Post] {
+func (q PostByAuthorQuery) IdEquals(id string) ddbsdk.GSIQueryDef[Post] {
 	return q.qd.WithSKCondition(ddbsdk.Equals(id))
 }
 
@@ -1870,10 +1871,10 @@ func (idx CommentIndexByAuthorUtil) Partition(author string) CommentByAuthorQuer
 	}
 }
 
-// SetId sets the id of the sort key and returns the final query.
+// IdEquals sets the id of the sort key and returns the final query.
 //
 // The query reads only the sort key with that id.
-func (q CommentByAuthorQuery) SetId(id string) ddbsdk.GSIQueryDef[Comment] {
+func (q CommentByAuthorQuery) IdEquals(id string) ddbsdk.GSIQueryDef[Comment] {
 	return q.qd.WithSKCondition(ddbsdk.Equals(id))
 }
 
@@ -2042,10 +2043,10 @@ func (idx *BookmarkIndexUtil) Partition(userID string) BookmarkPrimaryQuery {
 	}
 }
 
-// SetUrl sets the url of the sort key and returns the final QueryDef.
+// UrlEquals sets the url of the sort key and returns the final QueryDef.
 //
 // The query reads only the sort key with that url.
-func (q BookmarkPrimaryQuery) SetUrl(url string) ddbsdk.QueryDef[Bookmark] {
+func (q BookmarkPrimaryQuery) UrlEquals(url string) ddbsdk.QueryDef[Bookmark] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("URL#" + url))
 }
 
@@ -2237,10 +2238,10 @@ func (idx *ArchivedIndexUtil) Partition(owner string) ArchivedPrimaryQuery {
 	}
 }
 
-// SetId sets the id of the sort key and returns the final QueryDef.
+// IdEquals sets the id of the sort key and returns the final QueryDef.
 //
 // The query reads only the sort key with that id.
-func (q ArchivedPrimaryQuery) SetId(id string) ddbsdk.QueryDef[Archived] {
+func (q ArchivedPrimaryQuery) IdEquals(id string) ddbsdk.QueryDef[Archived] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("ARCHIVED#" + id))
 }
 
@@ -2432,10 +2433,10 @@ func (idx *TaggedIndexUtil) Partition(owner string) TaggedPrimaryQuery {
 	}
 }
 
-// SetId sets the id of the sort key and returns the final QueryDef.
+// IdEquals sets the id of the sort key and returns the final QueryDef.
 //
 // The query reads only the sort key with that id.
-func (q TaggedPrimaryQuery) SetId(id string) ddbsdk.QueryDef[Tagged] {
+func (q TaggedPrimaryQuery) IdEquals(id string) ddbsdk.QueryDef[Tagged] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("TAGGED#" + id))
 }
 
@@ -2718,10 +2719,10 @@ func (idx UserIndexGSI1Util) Partition(email string) UserGSI1Query {
 	}
 }
 
-// SetId sets the id of the sort key and returns the final query.
+// IdEquals sets the id of the sort key and returns the final query.
 //
 // The query reads only the sort key with that id.
-func (q UserGSI1Query) SetId(id string) ddbsdk.GSIQueryDef[User] {
+func (q UserGSI1Query) IdEquals(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + id))
 }
 
@@ -2829,10 +2830,10 @@ func (idx UserIndexGSI2Util) Partition(name string) UserGSI2Query {
 	}
 }
 
-// SetId sets the id of the sort key and returns the final query.
+// IdEquals sets the id of the sort key and returns the final query.
 //
 // The query reads only the sort key with that id.
-func (q UserGSI2Query) SetId(id string) ddbsdk.GSIQueryDef[User] {
+func (q UserGSI2Query) IdEquals(id string) ddbsdk.GSIQueryDef[User] {
 	return q.qd.WithSKCondition(ddbsdk.Equals("USER#" + id))
 }
 
