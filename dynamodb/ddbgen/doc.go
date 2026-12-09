@@ -62,8 +62,9 @@
 //
 // A sort key that does not begin with fixed text, such as "{id}", has
 // nothing to stay inside. Its methods send the condition as it is. Its
-// queries can read every item of the partition, so ddb gen fails when
-// another entity shares the partition, and says how to tell the two apart.
+// queries can read every item of the partition. So ddb gen fails when
+// another entity shares the partition and nothing tells the two apart. Its
+// error says how to tell them apart.
 //
 // # Sort keys with several fields
 //

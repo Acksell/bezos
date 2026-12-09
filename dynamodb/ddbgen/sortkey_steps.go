@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // sortKeyStep is the template data of the query methods of one field of a
@@ -299,10 +301,11 @@ func (s sortKeyStep) Doc(method string) (string, error) {
 
 // capitalize is s with a capital first letter.
 func capitalize(s string) string {
-	if s == "" {
+	first, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(first)) + s[size:]
 }
 
 // listDoc names the fields in a comment: "region", "region and day",

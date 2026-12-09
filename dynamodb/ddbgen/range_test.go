@@ -278,6 +278,27 @@ func TestFieldNamedLikeAQueryMethod(t *testing.T) {
 	}
 }
 
+// A field whose name begins with a letter outside ASCII gets methods that
+// begin with its capital letter.
+func TestFieldNamedWithALetterOutsideASCII(t *testing.T) {
+	idx := rangeTestIndex("Order", val.Fmt("YEAR#{år}#ID#{id}"))
+	idx.Fields = append(idx.Fields, fieldInfo{Name: "Year", Tag: "år", Type: "string"})
+	code, err := generateCode("example", []indexInfo{idx})
+	if err != nil {
+		t.Fatalf("generateCode: %v", err)
+	}
+	src := string(code)
+	for _, decl := range []string{
+		"func (q OrderPrimaryQuery) ÅrEquals(",
+		"func (q OrderPrimaryQuery) ÅrBetween(",
+		"func (q OrderPrimaryÅrQuery) IdEquals(",
+	} {
+		if !strings.Contains(src, decl) {
+			t.Errorf("the generated code lacks %s", decl)
+		}
+	}
+}
+
 // lastRune must sort after every other character in UTF-8 bytes, which is
 // how DynamoDB orders strings.
 func TestLastRuneSortsAfterEveryCharacter(t *testing.T) {
