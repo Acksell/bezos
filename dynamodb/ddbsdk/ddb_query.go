@@ -403,9 +403,13 @@ func withoutSortKeys(items []map[string]types.AttributeValue, skName string, exc
 	}
 	keys := make([]comparableKeyValue, len(excluded))
 	for i, v := range excluded {
-		av, err := attributevalue.Marshal(v)
-		if err != nil {
-			return nil, fmt.Errorf("sort key condition: %w", err)
+		// An attribute value is used as it is, as expression.Value does.
+		av, ok := v.(types.AttributeValue)
+		var err error
+		if !ok {
+			if av, err = attributevalue.Marshal(v); err != nil {
+				return nil, fmt.Errorf("sort key condition: %w", err)
+			}
 		}
 		if keys[i], err = comparableKeyValueOf(av); err != nil {
 			return nil, fmt.Errorf("sort key condition: %w", err)

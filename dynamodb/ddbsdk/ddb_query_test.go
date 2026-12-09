@@ -624,6 +624,36 @@ type numberedEntry struct {
 
 func (e *numberedEntry) IsValid() error { return nil }
 
+// Ends given as attribute values work as they do in Between.
+func TestQuery_BetweenWithoutAnEnd_AttributeValues(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
+	seedDays(t, db, "01", "02", "03", "04", "05")
+	s := func(v string) types.AttributeValue { return &types.AttributeValueMemberS{Value: v} }
+
+	tests := []struct {
+		name string
+		cond SortKeyCondition
+		want []string
+	}{
+		{"both ends", Between(s("02"), s("04")), []string{"02", "03", "04"}},
+		{"without the start", BetweenExcludingStart(s("02"), s("04")), []string{"03", "04"}},
+		{"without the end", BetweenExcludingEnd(s("02"), s("04")), []string{"02", "03"}},
+		{"without both", BetweenExclusive(s("02"), s("04")), []string{"03"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			qd := PartitionQueryOf[testEntity](queryTestTable, "user#1").WithSKCondition(tt.cond)
+			res, err := db.NewQuery(qd).QueryAll(context.Background())
+			if err != nil {
+				t.Fatalf("QueryAll failed: %v", err)
+			}
+			if got := sortKeysOf(res.Items); !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // Numbers are compared by value.
 func TestQuery_BetweenWithoutAnEnd_NumberSortKey(t *testing.T) {
 	numbered := table.TableDefinition{
