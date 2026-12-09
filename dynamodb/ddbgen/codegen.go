@@ -285,10 +285,9 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		pName := vd.FromField
 		pType := goParamType(field.Type)
 		kd := keyData{
-			Params:        []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
-			parts:         []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
-			FieldRefNames: []string{pName},
-			UsesTime:      pType == "time.Time",
+			Params:   []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
+			parts:    []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
+			UsesTime: pType == "time.Time",
 		}
 		if err := kd.setExprs(); err != nil {
 			return keyData{}, err
@@ -339,7 +338,6 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 			Name: pName, Type: pType, FieldType: field.Type, Field: field.Name,
 			Formats: part.Formats, PrintfSpec: part.PrintfSpec,
 		})
-		kd.FieldRefNames = append(kd.FieldRefNames, pName)
 		if isSortKey {
 			if w := sortKeyWarning(part, field.Type, entityType); w != "" {
 				fmt.Fprint(os.Stderr, w)
@@ -352,10 +350,20 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 	return kd, nil
 }
 
+// fieldExpr is the Go expression of the text a field part of the key puts
+// into it. value is the Go expression of the value of the field. Everything
+// that builds a key of the entity, or a part of one, goes through it: the
+// key functions, the key of an entity, and the sort key conditions.
+func (kd keyData) fieldExpr(part keyPart, value string) (conversionResult, error) {
+	res, err := generateConversionExpr(*part.spec, value, kd.Params[part.param].FieldType)
+	if err != nil {
+		return conversionResult{}, fmt.Errorf("field %q: %w", part.spec.Value, err)
+	}
+	return res, nil
+}
+
 // expr is the Go expression that builds the key from its parts. name gives
-// the Go expression of the value of each param. Everything that builds a
-// key of the entity goes through it: the key functions, the key of an
-// entity, and the bounds of range conditions.
+// the Go expression of the value of each param.
 func (kd keyData) expr(name func(p paramData) string) (conversionResult, error) {
 	var out conversionResult
 	var exprs []string
@@ -364,10 +372,9 @@ func (kd keyData) expr(name func(p paramData) string) (conversionResult, error) 
 			exprs = append(exprs, fmt.Sprintf("%q", part.literal))
 			continue
 		}
-		p := kd.Params[part.param]
-		res, err := generateConversionExpr(*part.spec, name(p), p.FieldType)
+		res, err := kd.fieldExpr(part, name(kd.Params[part.param]))
 		if err != nil {
-			return conversionResult{}, fmt.Errorf("field %q: %w", part.spec.Value, err)
+			return conversionResult{}, err
 		}
 		exprs = append(exprs, res.Expr)
 		out.UsesFmt = out.UsesFmt || res.UsesFmt
@@ -434,23 +441,6 @@ func otherEntitiesDoc(discriminated, ambiguous bool) string {
 // UTF-8 bytes, so prefix+lastRune sorts after every string that begins with
 // prefix and goes on with any other character.
 const lastRune = "\U0010FFFF"
-
-// HasRangePrefix reports whether every sort key built from kd begins with
-// the same literal text, and the rest varies. Range conditions on such a
-// key are kept inside that text.
-func (kd keyData) HasRangePrefix() bool {
-	return !kd.IsConstant && kd.LiteralPrefix != ""
-}
-
-// buildSKBoundExpr is the Go expression of a sort key built from the params
-// of kd, each named with suffix: the bound of a range condition.
-func buildSKBoundExpr(kd keyData, suffix string) (string, error) {
-	if len(kd.Params) == 0 {
-		return kd.FormatExpr, nil
-	}
-	res, err := kd.expr(func(p paramData) string { return p.Name + suffix })
-	return res.Expr, err
-}
 
 // =============================================================================
 // Import detection
@@ -633,92 +623,8 @@ var tmplFuncs = template.FuncMap{
 		}
 		return strings.Join(args, ", ")
 	},
-	"skPrefix": func(kd keyData) string {
-		if len(kd.FieldRefNames) == 1 {
-			name := kd.FieldRefNames[0]
-			if len(name) == 0 {
-				return "SK"
-			}
-			return strings.ToUpper(name[:1]) + name[1:]
-		}
-		return "SK"
-	},
-	"skEqualsFormatExpr": func(kd keyData) string { return kd.FormatExpr },
-	"skBeginsWithExpr": func(kd keyData) string {
-		if kd.LiteralPrefix != "" {
-			return fmt.Sprintf("%q + prefix", kd.LiteralPrefix)
-		}
-		return "prefix"
-	},
-	"skBetweenStartExpr": func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "Start") },
-	"skBetweenEndExpr":   func(kd keyData) (string, error) { return buildSKBoundExpr(kd, "End") },
-	// skFromCondition is the sort key condition of GreaterThanOrEqual. When
-	// every sort key of the entity begins with literal text, it ends at the
-	// last sort key that begins with that text, so the query does not read
-	// the items of other entities that sort after them.
-	"skFromCondition": func(kd keyData) string {
-		if !kd.HasRangePrefix() {
-			return fmt.Sprintf("ddbsdk.GreaterThanOrEqual(%s)", kd.FormatExpr)
-		}
-		return fmt.Sprintf("ddbsdk.Between(%s, %q)", kd.FormatExpr, kd.LiteralPrefix+lastRune)
-	},
-	// skUpToCondition is the sort key condition of LessThanOrEqual. When
-	// every sort key of the entity begins with literal text, it starts at
-	// that text, so the query does not read the items of other entities
-	// that sort before them.
-	"skUpToCondition": func(kd keyData) string {
-		if !kd.HasRangePrefix() {
-			return fmt.Sprintf("ddbsdk.LessThanOrEqual(%s)", kd.FormatExpr)
-		}
-		return fmt.Sprintf("ddbsdk.Between(%q, %s)", kd.LiteralPrefix, kd.FormatExpr)
-	},
-	// skAfterCondition is the sort key condition of GreaterThan. It is
-	// skFromCondition without the item at the bound itself: DynamoDB has no
-	// condition for that inside a prefix, so the SDK leaves the item out.
-	"skAfterCondition": func(kd keyData) string {
-		if !kd.HasRangePrefix() {
-			return fmt.Sprintf("ddbsdk.GreaterThan(%s)", kd.FormatExpr)
-		}
-		return fmt.Sprintf("ddbsdk.BetweenExcludingStart(%s, %q)", kd.FormatExpr, kd.LiteralPrefix+lastRune)
-	},
-	// skBeforeCondition is the sort key condition of LessThan: skUpToCondition
-	// without the item at the bound itself.
-	"skBeforeCondition": func(kd keyData) string {
-		if !kd.HasRangePrefix() {
-			return fmt.Sprintf("ddbsdk.LessThan(%s)", kd.FormatExpr)
-		}
-		return fmt.Sprintf("ddbsdk.BetweenExcludingEnd(%q, %s)", kd.LiteralPrefix, kd.FormatExpr)
-	},
-	// rangeDoc explains, as comment lines, that a range condition stays
-	// inside the sort keys of the entity. It is empty when it does not.
-	"rangeDoc": func(kd keyData, discriminated, ambiguous bool) string {
-		if !kd.HasRangePrefix() {
-			return ""
-		}
-		return commentLines(fmt.Sprintf("The query still reads only sort keys that begin with %q, %s", kd.LiteralPrefix, otherEntitiesDoc(discriminated, ambiguous)))
-	},
-	"skBeginsWithParams": func(kd keyData) string { return "prefix string" },
-	"skEqualsParams": func(kd keyData) string {
-		var parts []string
-		for _, p := range kd.Params {
-			parts = append(parts, fmt.Sprintf("%s %s", p.Name, p.Type))
-		}
-		return strings.Join(parts, ", ")
-	},
-	"skBetweenParams": func(kd keyData) string {
-		var parts []string
-		for _, p := range kd.Params {
-			parts = append(parts, fmt.Sprintf("%sStart %s, %sEnd %s", p.Name, p.Type, p.Name, p.Type))
-		}
-		return strings.Join(parts, ", ")
-	},
-	"skSingleValueParams": func(kd keyData) string {
-		var parts []string
-		for _, p := range kd.Params {
-			parts = append(parts, fmt.Sprintf("%s %s", p.Name, p.Type))
-		}
-		return strings.Join(parts, ", ")
-	},
+	// sortKeySteps are the query methods of a sort key, one step per field.
+	"sortKeySteps": sortKeySteps,
 }
 
 // generateCode transforms index info into Go source code using the index template.

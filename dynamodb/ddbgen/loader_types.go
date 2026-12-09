@@ -96,11 +96,10 @@ type keyData struct {
 	LiteralPrefix    string
 	// parts are the pieces the key is built from, in order. It is nil for
 	// a constant key.
-	parts         []keyPart
-	FieldRefNames []string
-	UsesFmt       bool
-	UsesStrconv   bool
-	UsesTime      bool
+	parts       []keyPart
+	UsesFmt     bool
+	UsesStrconv bool
+	UsesTime    bool
 }
 
 // keyPart is one piece of a key that is built from fields: literal text,

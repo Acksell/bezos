@@ -10,8 +10,10 @@ import (
 func rangeTestKey(t *testing.T, vd val.ValDef) keyData {
 	t.Helper()
 	fields := map[string]fieldInfo{
-		"id":   {Name: "ID", Tag: "id", Type: "string"},
-		"line": {Name: "Line", Tag: "line", Type: "string"},
+		"id":    {Name: "ID", Tag: "id", Type: "string"},
+		"line":  {Name: "Line", Tag: "line", Type: "string"},
+		"at":    {Name: "At", Tag: "at", Type: "time.Time"},
+		"build": {Name: "Build", Tag: "build", Type: "string"},
 	}
 	kd, err := buildKeyData(vd, fields, false, "Order")
 	if err != nil {
@@ -20,117 +22,251 @@ func rangeTestKey(t *testing.T, vd val.ValDef) keyData {
 	return kd
 }
 
-// The conditions of the range methods stay inside the literal text every
-// sort key of the entity begins with. GreaterThan and LessThan read the
-// same range as GreaterThanOrEqual and LessThanOrEqual, without the item at
-// the bound.
-func TestRangeConditionsOfASortKey(t *testing.T) {
-	from := tmplFuncs["skFromCondition"].(func(keyData) string)
-	upTo := tmplFuncs["skUpToCondition"].(func(keyData) string)
-	after := tmplFuncs["skAfterCondition"].(func(keyData) string)
-	before := tmplFuncs["skBeforeCondition"].(func(keyData) string)
+func rangeTestSteps(t *testing.T, vd val.ValDef) []sortKeyStep {
+	t.Helper()
+	kd := rangeTestKey(t, vd)
+	steps, err := sortKeySteps(&kd, "OrderPrimary", "Order", "", false, false)
+	if err != nil {
+		t.Fatalf("sortKeySteps: %v", err)
+	}
+	return steps
+}
 
+// stepConditions are the sort key conditions of the methods of one step.
+type stepConditions struct {
+	equals, beginsWith, between string
+	from, upTo, after, before   string
+}
+
+func conditionsOf(s sortKeyStep) stepConditions {
+	return stepConditions{
+		equals:     s.EqualsCond,
+		beginsWith: s.BeginsWithCond,
+		between:    s.BetweenCond,
+		from:       s.GreaterThanOrEqualCond,
+		upTo:       s.LessThanOrEqualCond,
+		after:      s.GreaterThanCond,
+		before:     s.LessThanCond,
+	}
+}
+
+// The conditions of a sort key with one field stay inside the literal text
+// every sort key of the entity begins with. GreaterThan and LessThan read
+// the same range as GreaterThanOrEqual and LessThanOrEqual, without the
+// item at the bound. A sort key that begins with no literal text has
+// nothing to stay inside, and its conditions are sent as they are.
+func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		key           val.ValDef
-		prefixed      bool
-		from, upTo    string
-		after, before string
+		name string
+		key  val.ValDef
+		want stepConditions
 	}{
 		{
-			name:     "literal text, then a field",
-			key:      val.Fmt("ORDER#{id}"),
-			prefixed: true,
-			from:     `ddbsdk.Between("ORDER#" + id, "ORDER#\U0010ffff")`,
-			upTo:     `ddbsdk.Between("ORDER#", "ORDER#" + id)`,
-			after:    `ddbsdk.BetweenExcludingStart("ORDER#" + id, "ORDER#\U0010ffff")`,
-			before:   `ddbsdk.BetweenExcludingEnd("ORDER#", "ORDER#" + id)`,
+			name: "literal text, then a field",
+			key:  val.Fmt("ORDER#{id}"),
+			want: stepConditions{
+				equals:     `ddbsdk.Equals("ORDER#" + id)`,
+				beginsWith: `ddbsdk.BeginsWith("ORDER#" + prefix)`,
+				between:    `ddbsdk.Between("ORDER#" + idStart, "ORDER#" + idEnd)`,
+				from:       `ddbsdk.Between("ORDER#" + id, "ORDER#\U0010ffff")`,
+				upTo:       `ddbsdk.Between("ORDER#", "ORDER#" + id)`,
+				after:      `ddbsdk.BetweenExcludingStart("ORDER#" + id, "ORDER#\U0010ffff")`,
+				before:     `ddbsdk.BetweenExcludingEnd("ORDER#", "ORDER#" + id)`,
+			},
 		},
 		{
-			name:     "literal text between and after the fields",
-			key:      val.Fmt("ORDER#{id}#LINE#{line}#END"),
-			prefixed: true,
-			from:     `ddbsdk.Between("ORDER#" + id + "#LINE#" + line + "#END", "ORDER#\U0010ffff")`,
-			upTo:     `ddbsdk.Between("ORDER#", "ORDER#" + id + "#LINE#" + line + "#END")`,
-			after:    `ddbsdk.BetweenExcludingStart("ORDER#" + id + "#LINE#" + line + "#END", "ORDER#\U0010ffff")`,
-			before:   `ddbsdk.BetweenExcludingEnd("ORDER#", "ORDER#" + id + "#LINE#" + line + "#END")`,
+			name: "literal text before and after the field",
+			key:  val.Fmt("ORDER#{id}#END"),
+			want: stepConditions{
+				equals:     `ddbsdk.Equals("ORDER#" + id + "#END")`,
+				beginsWith: `ddbsdk.BeginsWith("ORDER#" + prefix)`,
+				between:    `ddbsdk.Between("ORDER#" + idStart + "#END", "ORDER#" + idEnd + "#END")`,
+				from:       `ddbsdk.Between("ORDER#" + id + "#END", "ORDER#\U0010ffff")`,
+				upTo:       `ddbsdk.Between("ORDER#", "ORDER#" + id + "#END")`,
+				after:      `ddbsdk.BetweenExcludingStart("ORDER#" + id + "#END", "ORDER#\U0010ffff")`,
+				before:     `ddbsdk.BetweenExcludingEnd("ORDER#", "ORDER#" + id + "#END")`,
+			},
 		},
 		{
-			name:   "a field, then literal text",
-			key:    val.Fmt("{id}#ORDER"),
-			from:   `ddbsdk.GreaterThanOrEqual(id + "#ORDER")`,
-			upTo:   `ddbsdk.LessThanOrEqual(id + "#ORDER")`,
-			after:  `ddbsdk.GreaterThan(id + "#ORDER")`,
-			before: `ddbsdk.LessThan(id + "#ORDER")`,
+			name: "a field, then literal text",
+			key:  val.Fmt("{id}#ORDER"),
+			want: stepConditions{
+				equals:     `ddbsdk.Equals(id + "#ORDER")`,
+				beginsWith: `ddbsdk.BeginsWith(prefix)`,
+				between:    `ddbsdk.Between(idStart + "#ORDER", idEnd + "#ORDER")`,
+				from:       `ddbsdk.GreaterThanOrEqual(id + "#ORDER")`,
+				upTo:       `ddbsdk.LessThanOrEqual(id + "#ORDER")`,
+				after:      `ddbsdk.GreaterThan(id + "#ORDER")`,
+				before:     `ddbsdk.LessThan(id + "#ORDER")`,
+			},
 		},
 		{
-			name:   "only a field",
-			key:    val.Fmt("{id}"),
-			from:   `ddbsdk.GreaterThanOrEqual(id)`,
-			upTo:   `ddbsdk.LessThanOrEqual(id)`,
-			after:  `ddbsdk.GreaterThan(id)`,
-			before: `ddbsdk.LessThan(id)`,
+			name: "only a field",
+			key:  val.Fmt("{id}"),
+			want: stepConditions{
+				equals:     `ddbsdk.Equals(id)`,
+				beginsWith: `ddbsdk.BeginsWith(prefix)`,
+				between:    `ddbsdk.Between(idStart, idEnd)`,
+				from:       `ddbsdk.GreaterThanOrEqual(id)`,
+				upTo:       `ddbsdk.LessThanOrEqual(id)`,
+				after:      `ddbsdk.GreaterThan(id)`,
+				before:     `ddbsdk.LessThan(id)`,
+			},
 		},
 		{
-			name:   "the field itself",
-			key:    val.FromField("id"),
-			from:   `ddbsdk.GreaterThanOrEqual(id)`,
-			upTo:   `ddbsdk.LessThanOrEqual(id)`,
-			after:  `ddbsdk.GreaterThan(id)`,
-			before: `ddbsdk.LessThan(id)`,
+			name: "the field itself",
+			key:  val.FromField("id"),
+			want: stepConditions{
+				equals:     `ddbsdk.Equals(id)`,
+				beginsWith: `ddbsdk.BeginsWith(prefix)`,
+				between:    `ddbsdk.Between(idStart, idEnd)`,
+				from:       `ddbsdk.GreaterThanOrEqual(id)`,
+				upTo:       `ddbsdk.LessThanOrEqual(id)`,
+				after:      `ddbsdk.GreaterThan(id)`,
+				before:     `ddbsdk.LessThan(id)`,
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			kd := rangeTestKey(t, tc.key)
-			if kd.HasRangePrefix() != tc.prefixed {
-				t.Errorf("HasRangePrefix() = %t, want %t", kd.HasRangePrefix(), tc.prefixed)
+			steps := rangeTestSteps(t, tc.key)
+			if len(steps) != 1 {
+				t.Fatalf("got %d steps, want 1", len(steps))
 			}
-			if got := from(kd); got != tc.from {
-				t.Errorf(">= condition:\n got %s\nwant %s", got, tc.from)
+			step := steps[0]
+			if !step.First || !step.Last || step.Type != "OrderPrimaryQuery" || step.Next != "" {
+				t.Errorf("the step is %+v, want the first and last one, on OrderPrimaryQuery", step)
 			}
-			if got := upTo(kd); got != tc.upTo {
-				t.Errorf("<= condition:\n got %s\nwant %s", got, tc.upTo)
-			}
-			if got := after(kd); got != tc.after {
-				t.Errorf("> condition:\n got %s\nwant %s", got, tc.after)
-			}
-			if got := before(kd); got != tc.before {
-				t.Errorf("< condition:\n got %s\nwant %s", got, tc.before)
+			if got := conditionsOf(step); got != tc.want {
+				t.Errorf("conditions:\n got %+v\nwant %+v", got, tc.want)
 			}
 		})
 	}
 }
 
-// A constant sort key has no range: it is the whole key, not the beginning
-// of one.
-func TestConstantSortKeyHasNoRangePrefix(t *testing.T) {
+// A sort key with several fields has one step per field. Setting a field
+// gives the sort key up to the next field. A range on a field stays inside
+// the fields set before it and leaves the fields after it open: its bounds
+// are the first and the last sort key a value of the field can have.
+func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
+	steps := rangeTestSteps(t, val.Fmt("ORDER#{id}#LINE#{line}#AT#{at:2006-01-02}#END"))
+	if len(steps) != 3 {
+		t.Fatalf("got %d steps, want 3", len(steps))
+	}
+
+	id, line, at := steps[0], steps[1], steps[2]
+	for _, tc := range []struct {
+		step            sortKeyStep
+		typ, name, next string
+		first, last     bool
+		nextPrefix      string
+		want            stepConditions
+	}{
+		{
+			step: id, typ: "OrderPrimaryQuery", name: "Id", next: "OrderPrimaryIdQuery", first: true,
+			nextPrefix: `"ORDER#" + id + "#LINE#"`,
+			want: stepConditions{
+				beginsWith: `ddbsdk.BeginsWith("ORDER#" + prefix)`,
+				between:    `ddbsdk.Between("ORDER#" + idStart, "ORDER#" + idEnd + "#LINE#\U0010ffff")`,
+				from:       `ddbsdk.Between("ORDER#" + id, "ORDER#\U0010ffff")`,
+				upTo:       `ddbsdk.Between("ORDER#", "ORDER#" + id + "#LINE#\U0010ffff")`,
+				after:      `ddbsdk.BetweenExcludingStart("ORDER#" + id + "#LINE#\U0010ffff", "ORDER#\U0010ffff")`,
+				before:     `ddbsdk.BetweenExcludingEnd("ORDER#", "ORDER#" + id + "#LINE#")`,
+			},
+		},
+		{
+			step: line, typ: "OrderPrimaryIdQuery", name: "Line", next: "OrderPrimaryLineQuery",
+			nextPrefix: `q.skPrefix + line + "#AT#"`,
+			want: stepConditions{
+				beginsWith: `ddbsdk.BeginsWith(q.skPrefix + prefix)`,
+				between:    `ddbsdk.Between(q.skPrefix + lineStart, q.skPrefix + lineEnd + "#AT#\U0010ffff")`,
+				from:       `ddbsdk.Between(q.skPrefix + line, q.skPrefix + "\U0010ffff")`,
+				upTo:       `ddbsdk.Between(q.skPrefix, q.skPrefix + line + "#AT#\U0010ffff")`,
+				after:      `ddbsdk.BetweenExcludingStart(q.skPrefix + line + "#AT#\U0010ffff", q.skPrefix + "\U0010ffff")`,
+				before:     `ddbsdk.BetweenExcludingEnd(q.skPrefix, q.skPrefix + line + "#AT#")`,
+			},
+		},
+		{
+			step: at, typ: "OrderPrimaryLineQuery", name: "At", last: true,
+			want: stepConditions{
+				equals:     `ddbsdk.Equals(q.skPrefix + at.Format("2006-01-02") + "#END")`,
+				beginsWith: `ddbsdk.BeginsWith(q.skPrefix + prefix)`,
+				between:    `ddbsdk.Between(q.skPrefix + atStart.Format("2006-01-02") + "#END", q.skPrefix + atEnd.Format("2006-01-02") + "#END")`,
+				from:       `ddbsdk.Between(q.skPrefix + at.Format("2006-01-02") + "#END", q.skPrefix + "\U0010ffff")`,
+				upTo:       `ddbsdk.Between(q.skPrefix, q.skPrefix + at.Format("2006-01-02") + "#END")`,
+				after:      `ddbsdk.BetweenExcludingStart(q.skPrefix + at.Format("2006-01-02") + "#END", q.skPrefix + "\U0010ffff")`,
+				before:     `ddbsdk.BetweenExcludingEnd(q.skPrefix, q.skPrefix + at.Format("2006-01-02") + "#END")`,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := tc.step
+			if s.Type != tc.typ || s.Name != tc.name || s.Equals != tc.name || s.Next != tc.next || s.First != tc.first || s.Last != tc.last {
+				t.Errorf("the step is %+v", s)
+			}
+			if s.NextPrefix != tc.nextPrefix {
+				t.Errorf("sort key up to the next field:\n got %s\nwant %s", s.NextPrefix, tc.nextPrefix)
+			}
+			if got := conditionsOf(s); got != tc.want {
+				t.Errorf("conditions:\n got %+v\nwant %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The first field of a sort key that begins with no literal text has
+// nothing to stay inside, so its ranges are sent as they are. A later field
+// stays inside the fields set before it.
+func TestConditionsOfASortKeyWithSeveralFieldsAndNoLiteralStart(t *testing.T) {
+	steps := rangeTestSteps(t, val.Fmt("{id}#{line}"))
+	if len(steps) != 2 {
+		t.Fatalf("got %d steps, want 2", len(steps))
+	}
+	want := stepConditions{
+		beginsWith: `ddbsdk.BeginsWith(prefix)`,
+		between:    `ddbsdk.Between(idStart, idEnd + "#\U0010ffff")`,
+		from:       `ddbsdk.GreaterThanOrEqual(id)`,
+		upTo:       `ddbsdk.LessThanOrEqual(id + "#\U0010ffff")`,
+		after:      `ddbsdk.GreaterThan(id + "#\U0010ffff")`,
+		before:     `ddbsdk.LessThan(id + "#")`,
+	}
+	if got := conditionsOf(steps[0]); got != want {
+		t.Errorf("conditions of the first field:\n got %+v\nwant %+v", got, want)
+	}
+	want = stepConditions{
+		equals:     `ddbsdk.Equals(q.skPrefix + line)`,
+		beginsWith: `ddbsdk.BeginsWith(q.skPrefix + prefix)`,
+		between:    `ddbsdk.Between(q.skPrefix + lineStart, q.skPrefix + lineEnd)`,
+		from:       `ddbsdk.Between(q.skPrefix + line, q.skPrefix + "\U0010ffff")`,
+		upTo:       `ddbsdk.Between(q.skPrefix, q.skPrefix + line)`,
+		after:      `ddbsdk.BetweenExcludingStart(q.skPrefix + line, q.skPrefix + "\U0010ffff")`,
+		before:     `ddbsdk.BetweenExcludingEnd(q.skPrefix, q.skPrefix + line)`,
+	}
+	if got := conditionsOf(steps[1]); got != want {
+		t.Errorf("conditions of the second field:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// A constant sort key has no fields to set, so no steps.
+func TestConstantSortKeyHasNoSteps(t *testing.T) {
 	for _, vd := range []val.ValDef{val.Fmt("PROFILE"), val.String("PROFILE")} {
-		if kd := rangeTestKey(t, vd); kd.HasRangePrefix() {
-			t.Errorf("HasRangePrefix() is true for the constant %q", kd.LiteralPrefix)
+		if steps := rangeTestSteps(t, vd); len(steps) != 0 {
+			t.Errorf("the constant sort key has %d steps, want none", len(steps))
 		}
 	}
 }
 
-// The bounds of a between condition are built like the key, with the
-// literal text between its fields.
-func TestBetweenBoundsKeepTheLiteralText(t *testing.T) {
-	kd := rangeTestKey(t, val.Fmt("ORDER#{id}#LINE#{line}"))
-	bound := func(suffix string) string {
-		t.Helper()
-		expr, err := buildSKBoundExpr(kd, suffix)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return expr
+// A field named like a method every query has cannot give that name to the
+// method that sets it. That method keeps "Equals" in its name.
+func TestFieldNamedLikeAQueryMethod(t *testing.T) {
+	steps := rangeTestSteps(t, val.Fmt("BUILD#{build}"))
+	if len(steps) != 1 {
+		t.Fatalf("got %d steps, want 1", len(steps))
 	}
-	if got, want := bound("Start"), `"ORDER#" + idStart + "#LINE#" + lineStart`; got != want {
-		t.Errorf("start bound:\n got %s\nwant %s", got, want)
+	if got := steps[0].Equals; got != "BuildEquals" {
+		t.Errorf("the method that sets the field is %s, want BuildEquals", got)
 	}
-	if got, want := bound("End"), `"ORDER#" + idEnd + "#LINE#" + lineEnd`; got != want {
-		t.Errorf("end bound:\n got %s\nwant %s", got, want)
-	}
-	if got := bound(""); got != kd.FormatExpr {
-		t.Errorf("a bound without a suffix is %s, want the key itself, %s", got, kd.FormatExpr)
+	if got := steps[0].Name; got != "Build" {
+		t.Errorf("the other methods begin with %s, want Build", got)
 	}
 }
 
@@ -179,7 +315,7 @@ func TestRangeMethodsOfTheGeneratedCode(t *testing.T) {
 	src := string(code)
 
 	for _, entity := range []string{"Order", "Plain"} {
-		for _, method := range []string{"Equals", "BeginsWith", "Between", "GreaterThan", "GreaterThanOrEqual", "LessThan", "LessThanOrEqual"} {
+		for _, method := range []string{"", "BeginsWith", "Between", "GreaterThan", "GreaterThanOrEqual", "LessThan", "LessThanOrEqual"} {
 			if decl := "func (q " + entity + "PrimaryQuery) Id" + method + "("; !strings.Contains(src, decl) {
 				t.Errorf("the generated code lacks %s", decl)
 			}
