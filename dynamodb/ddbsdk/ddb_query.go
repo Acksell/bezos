@@ -3,10 +3,12 @@ package ddbsdk
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
 	"github.com/acksell/bezos/dynamodb/table"
 
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	expression2 "github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	dynamodbv2 "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -42,12 +44,12 @@ type DynamoKeyValue interface {
 //
 // For example, using code generated from ddbgen:
 //
-//	q := UserIndex.Partition("Ninja123").ProfileBeginsWith("")
+//	q := OrderIndex.Partition("t1").OrderIDBeginsWith("2026-")
 //	db.NewQuery(q).Descending().PageSize(20)
 //
 // The type parameter T is what each item of the result is decoded into.
 // Generated code sets it to the entity of the index, so the query above
-// returns users. A query built by hand with [PartitionQuery] has T =
+// returns orders. A query built by hand with [PartitionQuery] has T =
 // map[string]types.AttributeValue and returns the raw items.
 //
 // A QueryBuilder can be read with strong consistency, so both
@@ -325,10 +327,15 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 	}
 
 	pkName := keyDef.PartitionKey.Name
+	skName := keyDef.SortKey.Name
+	sortKey := q.queryDef.SortKey
 	key := expression2.KeyEqual(expression2.Key(pkName), expression2.Value(q.queryDef.Partition))
-	if q.queryDef.SortKey != nil {
-		skName := keyDef.SortKey.Name
-		key = key.And(q.queryDef.SortKey(skName))
+	if sortKey.isSet() {
+		key = key.And(sortKey.keyCondition(skName))
+	}
+	if len(sortKey.excluded) > 0 && len(attrs) > 0 {
+		// The sort key says which items to leave out.
+		attrs = appendUnique(attrs, skName)
 	}
 	b = b.WithKeyCondition(key)
 
@@ -371,7 +378,11 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		return nil, fmt.Errorf("query failed: %w", err)
 	}
 
-	items, err := decodeItems[T](res.Items, q.queryDef.TagKey)
+	found, err := withoutSortKeys(res.Items, skName, sortKey.excluded)
+	if err != nil {
+		return nil, err
+	}
+	items, err := decodeItems[T](found, q.queryDef.TagKey)
 	if err != nil {
 		return nil, err
 	}
@@ -381,6 +392,34 @@ func (q *Querier[T]) Next(ctx context.Context) (*QueryResult[T], error) {
 		Items:  items,
 		IsDone: res.LastEvaluatedKey == nil,
 	}, nil
+}
+
+// withoutSortKeys returns the items whose sort key, the attribute skName, is
+// none of excluded: the ends that a range such as [BetweenExcludingStart]
+// leaves out.
+func withoutSortKeys(items []map[string]types.AttributeValue, skName string, excluded []any) ([]map[string]types.AttributeValue, error) {
+	if len(excluded) == 0 {
+		return items, nil
+	}
+	keys := make([]comparableKeyValue, len(excluded))
+	for i, v := range excluded {
+		// An attribute value is used as it is, as expression.Value does.
+		av, ok := v.(types.AttributeValue)
+		var err error
+		if !ok {
+			if av, err = attributevalue.Marshal(v); err != nil {
+				return nil, fmt.Errorf("sort key condition: %w", err)
+			}
+		}
+		if keys[i], err = comparableKeyValueOf(av); err != nil {
+			return nil, fmt.Errorf("sort key condition: %w", err)
+		}
+	}
+	return slices.DeleteFunc(items, func(item map[string]types.AttributeValue) bool {
+		return slices.ContainsFunc(keys, func(key comparableKeyValue) bool {
+			return isKeyValue(item[skName], key)
+		})
+	}), nil
 }
 
 // QueryAll fetches every remaining page of the query.

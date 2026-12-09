@@ -117,6 +117,55 @@ var queryCases = append([]testCase{
 		q := e.partition(t, tableMain)
 		require.Equal(t, []string{"1", "B", "a", "a ", "ab", "b"}, strs(e.queryAll(t, q), "sk"))
 	}},
+	{"string_sort_keys_order_by_utf8_bytes", func(t *testing.T, e *env) {
+		// Characters of 1, 2, 3 and 4 bytes. In UTF-16 units the 4-byte
+		// characters would sort before U+FFFF; in UTF-8 bytes they sort
+		// after it, and U+10FFFF is the last character there is.
+		e.seed(t, "p#\U0010FFFF", "p#😀", "p#\uffff", "p$", "p#é", "p#a", "p", "p#\U0010FFFFa", "p#\U0010FFFE", "p#Ａ")
+		want := []string{"p", "p#a", "p#é", "p#Ａ", "p#\uffff", "p#😀", "p#\U0010FFFE", "p#\U0010FFFF", "p#\U0010FFFFa", "p$"}
+		q := e.partition(t, tableMain)
+		require.Equal(t, want, strs(e.queryAll(t, q), "sk"))
+		q.ScanIndexForward = aws.Bool(false)
+		reverse(want)
+		require.Equal(t, want, strs(e.queryAll(t, q), "sk"))
+	}},
+	{"between_a_prefix_and_its_last_character", func(t *testing.T, e *env) {
+		// A range over the sort keys that begin with "p#": it starts at the
+		// prefix and ends at the prefix followed by U+10FFFF. A key that
+		// goes on after that character is past the end.
+		e.seed(t, "p", "p!", "p#", "p#a", "p#é", "p#Ａ", "p#\uffff", "p#😀", "p#\U0010FFFE", "p#\U0010FFFF", "p#\U0010FFFFa", "p$", "q#a")
+		for _, row := range []sortKeyRow{
+			{"", "sk BETWEEN :lo AND :hi", item{":lo": S("p#"), ":hi": S("p#\U0010FFFF")},
+				[]string{"p#", "p#a", "p#é", "p#Ａ", "p#\uffff", "p#😀", "p#\U0010FFFE", "p#\U0010FFFF"}},
+			{"", "sk BETWEEN :lo AND :hi", item{":lo": S("p#é"), ":hi": S("p#\U0010FFFF")},
+				[]string{"p#é", "p#Ａ", "p#\uffff", "p#😀", "p#\U0010FFFE", "p#\U0010FFFF"}},
+			{"", "sk BETWEEN :lo AND :hi", item{":lo": S("p#"), ":hi": S("p#Ａ")},
+				[]string{"p#", "p#a", "p#é", "p#Ａ"}},
+			{"", "begins_with(sk, :v)", item{":v": S("p#")},
+				[]string{"p#", "p#a", "p#é", "p#Ａ", "p#\uffff", "p#😀", "p#\U0010FFFE", "p#\U0010FFFF", "p#\U0010FFFFa"}},
+		} {
+			for _, forward := range []bool{true, false} {
+				q := e.partition(t, tableMain)
+				q.KeyConditionExpression = aws.String("pk = :pk AND " + row.cond)
+				q.ExpressionAttributeValues = merge(q.ExpressionAttributeValues, row.values)
+				q.ScanIndexForward = aws.Bool(forward)
+				want := append([]string{}, row.want...)
+				if !forward {
+					reverse(want)
+				}
+				require.Equal(t, want, strs(e.queryAll(t, q), "sk"), "%s %v forward=%t", row.cond, row.values, forward)
+			}
+		}
+	}},
+	{"string_sort_key_with_a_nul_character", func(t *testing.T, e *env) {
+		// "b\x00" is the first string after "b": nothing sorts between them.
+		e.seed(t, "b", "b\x00", "b\x00a", "ba", "a")
+		q := e.partition(t, tableMain)
+		require.Equal(t, []string{"a", "b", "b\x00", "b\x00a", "ba"}, strs(e.queryAll(t, q), "sk"))
+		q.KeyConditionExpression = aws.String("pk = :pk AND sk BETWEEN :lo AND :hi")
+		q.ExpressionAttributeValues = merge(q.ExpressionAttributeValues, item{":lo": S("b\x00"), ":hi": S("c")})
+		require.Equal(t, []string{"b\x00", "b\x00a", "ba"}, strs(e.queryAll(t, q), "sk"))
+	}},
 	{"number_sort_keys_order_numerically", func(t *testing.T, e *env) {
 		e.seedNumeric(t, "10", "9", "-1", "2.5", "-20", "0", "0.001", "1e3")
 		q := e.partition(t, tableNumeric)
