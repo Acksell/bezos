@@ -25,13 +25,30 @@ var (
 			PartitionKey: table.KeyDef{Name: "owner", Kind: table.KeyKindS},
 		},
 	}
+	// gsiTestByStatus shares its partition key attribute with the table.
+	gsiTestByStatus = table.GSIDefinition{
+		Name: "ByStatus",
+		KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+			SortKey:      table.KeyDef{Name: "status", Kind: table.KeyKindS},
+		},
+	}
+	// gsiTestInverted has only key attributes of the table, so it has every
+	// item of the table.
+	gsiTestInverted = table.GSIDefinition{
+		Name: "Inverted",
+		KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+			SortKey:      table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		},
+	}
 	gsiTestTable = table.TableDefinition{
 		Name: "app",
 		KeyDefinitions: table.PrimaryKeyDefinition{
 			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
 			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{gsiTestByEmail, gsiTestByOwner},
+		GSIs: []table.GSIDefinition{gsiTestByEmail, gsiTestByOwner, gsiTestByStatus, gsiTestInverted},
 	}
 	gsiTestOtherTable = table.TableDefinition{
 		Name: "other",
@@ -97,6 +114,13 @@ type gsiTestKeys struct {
 type gsiTestEmbedding struct {
 	gsiTestKeys
 	ID string `dynamodbav:"id"`
+}
+
+// gsiTestTicket stores the sort key attribute of ByStatus. The generated
+// puts write its partition key attribute, the one of the table.
+type gsiTestTicket struct {
+	ID     string `dynamodbav:"id"`
+	Status string `dynamodbav:"status"`
 }
 
 // gsiTestNotStored has the fields, but does not store them.
@@ -183,6 +207,22 @@ func TestCheckUndeclaredGSIs(t *testing.T) {
 			wantErr: []string{
 				`gsiTestDocument stores "owner", the partition key attribute of GSI "ByOwner" of table "app"`,
 				`such as val.FromField("owner")`,
+			},
+		},
+		{
+			name: "a key attribute of the table and one of its own",
+			infos: []indexInfo{
+				gsiTestInfo(t, gsiTestIndex[gsiTestTicket](gsiTestTable, "TICKET")),
+			},
+			wantErr: []string{
+				`gsiTestTicket stores "pk" and "status", the key attributes of GSI "ByStatus" of table "app"`,
+				`such as val.FromField("status")`,
+			},
+		},
+		{
+			name: "a GSI with only key attributes of the table",
+			infos: []indexInfo{
+				gsiTestInfo(t, gsiTestIndex[gsiTestUser](gsiTestTable, "USER")),
 			},
 		},
 		{

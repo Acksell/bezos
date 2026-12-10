@@ -65,7 +65,7 @@ func checkUndeclaredGSIs(infos []indexInfo) error {
 			problems = append(problems, fmt.Sprintf("%s stores %s, %s of %s",
 				info.EntityType, strings.Join(quoted, " and "), what, keyspace{Table: info.TableName, GSI: gsi.Name}))
 			if example == "" {
-				example = gsi.Attributes[0]
+				example = gsi.Field
 			}
 		}
 	}
