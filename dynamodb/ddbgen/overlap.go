@@ -39,29 +39,9 @@ func checkTableDefinitions(infos []indexInfo) error {
 }
 
 // sameTable reports whether a and b give a table the same key attributes,
-// GSIs and TTL attribute. The order of the GSIs does not count.
+// GSIs and TTL attribute.
 func sameTable(a, b table.TableDefinition) bool {
-	return a.TimeToLiveKey == b.TimeToLiveKey && sameKeys(a.KeyDefinitions, b.KeyDefinitions) &&
-		gsisIn(a.GSIs, b.GSIs) && gsisIn(b.GSIs, a.GSIs)
-}
-
-// gsisIn reports whether each GSI of a is in b, with the same key attributes.
-func gsisIn(a, b []table.GSIDefinition) bool {
-	for _, g := range a {
-		if !slices.ContainsFunc(b, func(h table.GSIDefinition) bool {
-			return h.Name == g.Name && sameKeys(h.KeyDefinitions, g.KeyDefinitions)
-		}) {
-			return false
-		}
-	}
-	return true
-}
-
-// sameKeys reports whether a and b have the same key attributes. The type
-// of a sort key that is not there does not count.
-func sameKeys(a, b table.PrimaryKeyDefinition) bool {
-	return a.PartitionKey == b.PartitionKey && a.SortKey.Name == b.SortKey.Name &&
-		(a.SortKey.Name == "" || a.SortKey.Kind == b.SortKey.Kind)
+	return a.KeyDefinitions == b.KeyDefinitions && a.TimeToLiveKey == b.TimeToLiveKey && slices.Equal(a.GSIs, b.GSIs)
 }
 
 // A keyspace is one set of keys in which items of different entities can

@@ -112,7 +112,7 @@ func (pi *PrimaryIndex[E]) checkGSIOfTable(g table.GSIDefinition) error {
 		if of.Name != g.Name {
 			continue
 		}
-		if !sameKeys(of.KeyDefinitions, g.KeyDefinitions) {
+		if of.KeyDefinitions != g.KeyDefinitions {
 			return fmt.Errorf("GSI %q: the secondary index has the key attributes %s, but the GSI of that name on table %q has %s",
 				g.Name, keyAttributes(g.KeyDefinitions), pi.Table.Name, keyAttributes(of.KeyDefinitions))
 		}
@@ -120,13 +120,6 @@ func (pi *PrimaryIndex[E]) checkGSIOfTable(g table.GSIDefinition) error {
 	}
 	return fmt.Errorf("GSI %q: table %q has no GSI of that name; a secondary index must use one of the GSIs of its table",
 		g.Name, pi.Table.Name)
-}
-
-// sameKeys reports whether a and b have the same key attributes. The type
-// of a sort key that is not there does not count.
-func sameKeys(a, b table.PrimaryKeyDefinition) bool {
-	return a.PartitionKey == b.PartitionKey && a.SortKey.Name == b.SortKey.Name &&
-		(a.SortKey.Name == "" || a.SortKey.Kind == b.SortKey.Kind)
 }
 
 // keyAttributes describes the key attributes of d, such as "gsi1pk (S)

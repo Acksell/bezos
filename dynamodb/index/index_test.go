@@ -273,8 +273,6 @@ func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 		GSIs: []table.GSIDefinition{gsi("GSI1", "gsi1pk", "gsi1sk"), gsi("ByOwner", "owner", "")},
 	}
 	numbered := gsi("GSI1", "gsi1pk", "gsi1sk")
-	unusedKind := gsi("ByOwner", "owner", "")
-	unusedKind.KeyDefinitions.SortKey.Kind = table.KeyKindN
 	numbered.KeyDefinitions.SortKey.Kind = table.KeyKindN
 
 	tests := []struct {
@@ -285,7 +283,6 @@ func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 		{"a GSI of the table", tbl.GSIs[0], ""},
 		{"another GSI of the table", tbl.GSIs[1], ""},
 		{"a copy of a GSI of the table", gsi("GSI1", "gsi1pk", "gsi1sk"), ""},
-		{"a type for a sort key the GSI does not have", unusedKind, ""},
 		{"a name the table does not have", gsi("GSI9", "gsi1pk", "gsi1sk"), `GSI "GSI9": table "app" has no GSI of that name`},
 		{"a name in other letters", gsi("gsi1", "gsi1pk", "gsi1sk"), `GSI "gsi1": table "app" has no GSI of that name`},
 		{"other key attributes", gsi("GSI1", "gsi2pk", "gsi2sk"),
