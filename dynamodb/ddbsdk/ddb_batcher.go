@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/acksell/bezos/dynamodb/ddbiface"
@@ -79,8 +81,13 @@ func (b *WriteBatch) AddAction(actions ...BatchAction) {
 	}
 }
 
-// ExecChunk sends the next batch of items (up to 25 per table).
-// Returns [ExecResult] with any remaining pending items for the next chunk.
+// maxBatchWrites is the number of writes DynamoDB accepts in one
+// BatchWriteItem request, counted over all its tables.
+const maxBatchWrites = 25
+
+// ExecChunk sends the next 25 writes (DynamoDB limit) in one request.
+// Returns [ExecResult] with the writes that are still pending: the ones that
+// did not fit in this request, and the ones DynamoDB left unprocessed.
 // Most callers should use [ExecAll] instead.
 func (b *WriteBatch) ExecChunk(ctx context.Context) (ExecResult, error) {
 	if len(b.errs) > 0 {
@@ -90,16 +97,19 @@ func (b *WriteBatch) ExecChunk(ctx context.Context) (ExecResult, error) {
 		return ExecResult{Retries: b.retries}, nil
 	}
 
-	// Chunk to 25 items per table (DynamoDB batch limit)
 	toBatch := make(map[string][]types.WriteRequest)
 	remaining := make(map[string][]types.WriteRequest)
 
-	for table, reqs := range b.pending {
-		if len(reqs) > 25 {
-			toBatch[table] = reqs[:25]
-			remaining[table] = reqs[25:]
-		} else {
-			toBatch[table] = reqs
+	room := maxBatchWrites
+	for _, table := range slices.Sorted(maps.Keys(b.pending)) {
+		reqs := b.pending[table]
+		n := min(room, len(reqs))
+		if n > 0 {
+			toBatch[table] = reqs[:n]
+			room -= n
+		}
+		if n < len(reqs) {
+			remaining[table] = reqs[n:]
 		}
 	}
 
@@ -119,7 +129,13 @@ func (b *WriteBatch) ExecChunk(ctx context.Context) (ExecResult, error) {
 		b.pending[table] = append(b.pending[table], reqs...)
 	}
 
-	b.retries++
+	// Only writes that DynamoDB left unprocessed have to be sent again. A
+	// request that it wrote in full ends the run of retries.
+	if countRequests(res.UnprocessedItems) > 0 {
+		b.retries++
+	} else {
+		b.retries = 0
+	}
 
 	return ExecResult{
 		Unprocessed: b.pending,
@@ -127,9 +143,16 @@ func (b *WriteBatch) ExecChunk(ctx context.Context) (ExecResult, error) {
 	}, nil
 }
 
-// ExecAll writes all pending items, chunking as needed and retrying until complete or limits exceeded.
-// At least one of [WithMaxRetries] or [WithTimeout] must be configured.
-// Uses exponential backoff by default (50ms, 100ms, 200ms, ...), override with [WithCustomBackoff].
+// ExecAll writes all pending items, 25 at a time (DynamoDB limit). It sends
+// again the writes that DynamoDB leaves unprocessed, until all are written
+// or a limit is reached. At least one of [WithMaxRetries] or [WithTimeout]
+// must be configured.
+//
+// A retry is a request after which DynamoDB left writes unprocessed. ExecAll
+// waits before sending those again, with exponential backoff by default
+// (up to 50ms, 100ms, 200ms, ...), override with [WithCustomBackoff]. It
+// does not wait after a request that DynamoDB wrote in full, and such a
+// request starts the count of retries and the backoff again.
 //
 // Example:
 //
@@ -157,14 +180,22 @@ func (b *WriteBatch) ExecAll(ctx context.Context) error {
 		if res.Done() {
 			return nil
 		}
-		if b.opts.maxRetries > 0 && res.Retries >= b.opts.maxRetries {
+		// Writes are left. Send no further request once the context is done.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if res.Retries == 0 {
+			// DynamoDB wrote the whole request: send the next one.
+			continue
+		}
+		if b.opts.maxRetries > 0 && res.Retries > b.opts.maxRetries {
 			return fmt.Errorf("max retries (%d) exceeded: %d items unprocessed", b.opts.maxRetries, countRequests(b.pending))
 		}
 		if b.opts.backoff != nil {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(b.opts.backoff(res.Retries)):
+			case <-time.After(b.opts.backoff(res.Retries - 1)):
 			}
 		}
 	}
@@ -224,8 +255,12 @@ func countRequests(m map[string][]types.WriteRequest) int {
 
 // ExecResult contains the result of a Write operation.
 type ExecResult struct {
+	// Unprocessed holds the writes that are still pending, by table.
 	Unprocessed map[string][]types.WriteRequest
-	Retries     int
+	// Retries is the number of requests in a row, up to the last one, after
+	// which DynamoDB left writes unprocessed. It is 0 when DynamoDB wrote
+	// the last request in full.
+	Retries int
 }
 
 // Done returns true if all items were successfully processed.
@@ -243,31 +278,35 @@ func (r ExecResult) Err() error {
 
 type BatchOption func(*batchOpts)
 
-// BackoffFunc returns the duration to wait before retry attempt n.
+// BackoffFunc returns the duration to wait before retry attempt n. The
+// first retry is attempt 0, and so is the first retry after a request that
+// DynamoDB wrote in full.
 type BackoffFunc func(attempt int) time.Duration
 
-// WithMaxRetries sets the maximum number of retry attempts for [ExecAll].
+// WithMaxRetries sets how many times in a row [WriteBatch.ExecAll] sends
+// unprocessed writes again before it gives up. A request that DynamoDB
+// writes in full starts the count again.
 func WithMaxRetries(n int) BatchOption {
 	return func(o *batchOpts) {
 		o.maxRetries = n
 	}
 }
 
-// WithTimeout sets a timeout for [ExecAndRetry].
+// WithTimeout sets a timeout for [WriteBatch.ExecAll].
 func WithTimeout(d time.Duration) BatchOption {
 	return func(o *batchOpts) {
 		o.timeout = d
 	}
 }
 
-// WithBackoff sets a custom backoff function for [ExecAndRetry].
+// WithCustomBackoff sets a custom backoff function for [WriteBatch.ExecAll].
 func WithCustomBackoff(fn BackoffFunc) BatchOption {
 	return func(o *batchOpts) {
 		o.backoff = fn
 	}
 }
 
-// WithExponentialBackoff sets exponential backoff for [ExecAndRetry].
+// WithExponentialBackoff sets exponential backoff for [WriteBatch.ExecAll].
 // See [ExponentialBackoff] for details.
 func WithExponentialBackoff(base time.Duration, multiplier float64, cap time.Duration) BatchOption {
 	return WithCustomBackoff(ExponentialBackoff(base, multiplier, cap))

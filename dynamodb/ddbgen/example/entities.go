@@ -32,6 +32,21 @@ func (o *Order) IsValid() error {
 	return nil
 }
 
+// Delivery is a delivery of a tenant. Its sort key holds the region, the day
+// and the ID of the delivery.
+type Delivery struct {
+	TenantID   string    `dynamodbav:"tenantID"`
+	Region     string    `dynamodbav:"region"`
+	Day        time.Time `dynamodbav:"day"`
+	DeliveryID string    `dynamodbav:"id"`
+	Parcels    int       `dynamodbav:"parcels"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (d *Delivery) IsValid() error {
+	return nil
+}
+
 // Message represents a chat message in a project's conversation history.
 type Message struct {
 	ChatID      string    `dynamodbav:"chatID"`

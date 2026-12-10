@@ -66,12 +66,41 @@ var OrderTable = table.TableDefinition{
 		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
 		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
 	},
+	GSIs: []table.GSIDefinition{
+		{
+			Name: "ByDay",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			},
+		},
+	},
 }
 
 var _ = indices.Add(index.PrimaryIndex[Order]{
 	Table:        OrderTable,
 	PartitionKey: val.Fmt("TENANT#{tenantID}"),
 	SortKey:      val.Fmt("ORDER#{orderID}").Ptr(),
+})
+
+// A delivery is stored in the partition of its tenant, next to the orders.
+// Its sort key is built from several fields. The generated queries set them
+// one at a time, from the first:
+//
+//	DeliveryIndex.Partition(tenantID).RegionEquals("north")
+//	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayBetween(monday, friday)
+//	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayEquals(monday).IdEquals("d1")
+var _ = indices.Add(index.PrimaryIndex[Delivery]{
+	Table:        OrderTable,
+	PartitionKey: val.Fmt("TENANT#{tenantID}"),
+	SortKey:      val.Fmt("DELIVERY#{region}#DAY#{day:2006-01-02}#ID#{id}").Ptr(),
+	Secondary: []index.SecondaryIndex{
+		{
+			GSI:       OrderTable.GSIs[0],
+			Partition: val.Fmt("TENANT#{tenantID}#DAY#{day:2006-01-02}"),
+			Sort:      val.Fmt("REGION#{region}#ID#{id}").Ptr(),
+		},
+	},
 })
 
 // MessageTable demonstrates using int64 fields in keys
