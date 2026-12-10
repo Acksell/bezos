@@ -62,7 +62,7 @@ func (c *throttlingClient) BatchGetItem(ctx context.Context, in *dynamodb.BatchG
 func putUsers(t *testing.T, db *Client, n int) []GetDef[testEntity] {
 	t.Helper()
 	ctx := context.Background()
-	w := db.NewWriteBatch(WithMaxRetries(n/25+1), noBackoff)
+	w := db.NewWriteBatch(WithMaxRetries(1), noBackoff)
 	var lookups []GetDef[testEntity]
 	for i := range n {
 		e := &testEntity{PK: fmt.Sprintf("user#%d", i), SK: "profile", Name: fmt.Sprintf("name %d", i)}

@@ -24,7 +24,15 @@ type PrimaryIndex[E any] struct {
 	PartitionKey val.ValDef
 	// SortKey is the value definition for the sort key (nil if no sort key)
 	SortKey *val.ValDef
-	// Secondary are the Global Secondary Indexes associated with this table
+	// Secondary are the Global Secondary Indexes (GSIs) of the table that
+	// the items of this entity are in, with the keys they have there.
+	//
+	// DynamoDB puts every item that has the key attributes of a GSI in
+	// that GSI. The code generator fails on an entity that stores the key
+	// attributes of a GSI in fields of its own without declaring the GSI
+	// here. Declare it with the keys as the entity builds them. The
+	// generated puts then write those keys, so the struct no longer needs
+	// fields for them. [val.FromField] keeps a field as the key.
 	Secondary []SecondaryIndex
 
 	// Discriminator, when set, marks the items of this entity with an
@@ -96,9 +104,40 @@ func (pi *PrimaryIndex[E]) Validate() error {
 		if err := gsi.Validate(); err != nil {
 			return fmt.Errorf("GSI %q: %w", gsi.Name(), err)
 		}
+		if err := pi.checkGSIOfTable(gsi.GSI); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// checkGSIOfTable checks that g is one of the GSIs of the table: a secondary
+// index of another GSI would write and query key attributes that the table
+// does not index.
+func (pi *PrimaryIndex[E]) checkGSIOfTable(g table.GSIDefinition) error {
+	for _, of := range pi.Table.GSIs {
+		if of.Name != g.Name {
+			continue
+		}
+		if of.KeyDefinitions != g.KeyDefinitions {
+			return fmt.Errorf("GSI %q: the secondary index has the key attributes %s, but the GSI of that name on table %q has %s",
+				g.Name, keyAttributes(g.KeyDefinitions), pi.Table.Name, keyAttributes(of.KeyDefinitions))
+		}
+		return nil
+	}
+	return fmt.Errorf("GSI %q: table %q has no GSI of that name; a secondary index must use one of the GSIs of its table",
+		g.Name, pi.Table.Name)
+}
+
+// keyAttributes describes the key attributes of d, such as "gsi1pk (S)
+// and gsi1sk (S)".
+func keyAttributes(d table.PrimaryKeyDefinition) string {
+	s := fmt.Sprintf("%s (%s)", d.PartitionKey.Name, d.PartitionKey.Kind)
+	if d.SortKey.Name != "" {
+		s += fmt.Sprintf(" and %s (%s)", d.SortKey.Name, d.SortKey.Kind)
+	}
+	return s
 }
 
 // isKeyAttribute reports whether name is a key attribute of the table or of
@@ -107,9 +146,6 @@ func (pi *PrimaryIndex[E]) isKeyAttribute(name string) bool {
 	defs := []table.PrimaryKeyDefinition{pi.Table.KeyDefinitions}
 	for _, gsi := range pi.Table.GSIs {
 		defs = append(defs, gsi.KeyDefinitions)
-	}
-	for _, si := range pi.Secondary {
-		defs = append(defs, si.GSI.KeyDefinitions)
 	}
 	for _, d := range defs {
 		if d.PartitionKey.Name == name || (d.SortKey.Name != "" && d.SortKey.Name == name) {

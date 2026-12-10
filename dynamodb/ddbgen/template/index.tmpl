@@ -215,43 +215,9 @@ func (idx *{{$idx.Name}}IndexUtil) Partition({{pkParams $idx.PartitionKey}}) {{$
 			WithTagKey(idx.Definition().TagKey){{end}},
 	}
 }
-{{if and $idx.HasSortKey (not $idx.SortKey.IsConstant)}}
-// {{skPrefix $idx.SortKey}}Equals adds a sort key equals condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}Equals({{skEqualsParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.Equals({{skEqualsFormatExpr $idx.SortKey}}))
-}
-
-// {{skPrefix $idx.SortKey}}BeginsWith adds a sort key begins_with condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}BeginsWith({{skBeginsWithParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.BeginsWith({{skBeginsWithExpr $idx.SortKey}}))
-}
-
-// {{skPrefix $idx.SortKey}}Between adds a sort key between condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}Between({{skBetweenParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $idx.SortKey}}, {{skBetweenEndExpr $idx.SortKey}}))
-}
-
-{{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
-// {{skPrefix $idx.SortKey}}GreaterThan adds a sort key > condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $idx.SortKey}}))
-}
-
-// {{skPrefix $idx.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}GreaterThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual({{skBoundExpr $idx.SortKey}}))
-}
-
-// {{skPrefix $idx.SortKey}}LessThan adds a sort key < condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThan({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan({{skBoundExpr $idx.SortKey}}))
-}
-
-// {{skPrefix $idx.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final QueryDef.
-func (q {{$idx.Name}}PrimaryQuery) {{skPrefix $idx.SortKey}}LessThanOrEqual({{skSingleValueParams $idx.SortKey}}) ddbsdk.QueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual({{skBoundExpr $idx.SortKey}}))
-}
-{{end}}
+{{range sortKeySteps $idx.SortKey (print $idx.Name "Primary") (resultType $idx) "" $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
+{{- template "sortKeyStep" .}}
+{{- end}}
 {{range $gsi := $idx.GSIs}}
 // -------------------------------------------------------------------------
 // {{$idx.Name}}Index{{$gsi.Name}} - Query-only GSI Wrapper
@@ -310,43 +276,9 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 			WithTagKey(idx.primary.Definition().TagKey){{end}},
 	}
 }
-{{if and $gsi.HasSortKey (not $gsi.SortKey.IsConstant)}}
-// {{skPrefix $gsi.SortKey}}Equals adds a sort key equals condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Equals({{skEqualsParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.Equals({{skEqualsFormatExpr $gsi.SortKey}}))
-}
-
-// {{skPrefix $gsi.SortKey}}BeginsWith adds a sort key begins_with condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}BeginsWith({{skBeginsWithParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.BeginsWith({{skBeginsWithExpr $gsi.SortKey}}))
-}
-
-// {{skPrefix $gsi.SortKey}}Between adds a sort key between condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}Between({{skBetweenParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.Between({{skBetweenStartExpr $gsi.SortKey}}, {{skBetweenEndExpr $gsi.SortKey}}))
-}
-
-{{/* TODO(ai-review): keep range conditions inside the entity's sort key prefix https://github.com/acksell/bezos/pull/13#discussion_r4817109918 */ -}}
-// {{skPrefix $gsi.SortKey}}GreaterThan adds a sort key > condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThan({{skBoundExpr $gsi.SortKey}}))
-}
-
-// {{skPrefix $gsi.SortKey}}GreaterThanOrEqual adds a sort key >= condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}GreaterThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual({{skBoundExpr $gsi.SortKey}}))
-}
-
-// {{skPrefix $gsi.SortKey}}LessThan adds a sort key < condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThan({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.LessThan({{skBoundExpr $gsi.SortKey}}))
-}
-
-// {{skPrefix $gsi.SortKey}}LessThanOrEqual adds a sort key <= condition and returns the final query.
-func (q {{$idx.Name}}{{$gsi.Name}}Query) {{skPrefix $gsi.SortKey}}LessThanOrEqual({{skSingleValueParams $gsi.SortKey}}) ddbsdk.GSIQueryDef[{{resultType $idx}}] {
-	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual({{skBoundExpr $gsi.SortKey}}))
-}
-{{end}}
+{{range sortKeySteps $gsi.SortKey (print $idx.Name $gsi.Name) (resultType $idx) $gsi.Name $idx.HasDiscriminator $idx.AllowAmbiguousKeys}}
+{{- template "sortKeyStep" .}}
+{{- end}}
 {{end}}
 {{end}}
 {{if .DecodeTables}}
@@ -399,5 +331,80 @@ func ddbgenMap[M ~map[K]V, K comparable, V any](m *M) M {
 // ddbgenSet points *p at a copy of v.
 func ddbgenSet[T any](p **T, v T) {
 	*p = &v
+}
+{{end}}
+
+{{- /* sortKeyStep is the query methods of one field of a sort key. */ -}}
+{{define "sortKeyStep"}}
+{{- $final := printf "%s[%s]" .QueryDef .Entity}}
+{{- $p := .Param}}
+{{- if not .First}}
+{{.TypeDoc}}
+type {{.Type}} struct {
+	qd       {{$final}}
+	skPrefix string
+}
+{{if .GSI}}
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder.
+func (q {{.Type}}) BuildEventuallyConsistent() ddbsdk.QueryDef[{{.Entity}}] {
+	return q.qd.BuildEventuallyConsistent()
+}
+
+var _ ddbsdk.EventuallyConsistentQueryBuilder[{{.Entity}}] = {{.Type}}{}
+{{else}}
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q {{.Type}}) Build() ddbsdk.QueryDef[{{.Entity}}] { return q.qd }
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q {{.Type}}) BuildEventuallyConsistent() ddbsdk.QueryDef[{{.Entity}}] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[{{.Entity}}] = {{.Type}}{}
+{{end}}
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of {{.Entity}}; see ddbsdk.QueryDef.Projection.
+func (q {{.Type}}) Projection[P any]() {{.QueryDef}}[P] {
+	return q.qd.Projection[P]()
+}
+{{end}}
+{{.Doc "Equals"}}
+{{- if .Last}}
+func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{$final}} {
+	return q.qd.WithSKCondition({{.EqualsCond}})
+}
+{{- else}}
+func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{.Next}} {
+	return {{.Next}}{qd: q.qd.WithSKCondition(ddbsdk.BeginsWith({{.NextPrefix}})), skPrefix: {{.NextPrefix}}}
+}
+{{- end}}
+
+{{.Doc "BeginsWith"}}
+func (q {{.Type}}) {{.Name}}BeginsWith(prefix string) {{$final}} {
+	return q.qd.WithSKCondition({{.BeginsWithCond}})
+}
+
+{{.Doc "Between"}}
+func (q {{.Type}}) {{.Name}}Between({{$p.Name}}Start, {{$p.Name}}End {{$p.Type}}) {{$final}} {
+	return q.qd.WithSKCondition({{.BetweenCond}})
+}
+
+{{.Doc "GreaterThan"}}
+func (q {{.Type}}) {{.Name}}GreaterThan({{$p.Name}} {{$p.Type}}) {{$final}} {
+	return q.qd.WithSKCondition({{.GreaterThanCond}})
+}
+
+{{.Doc "GreaterThanOrEqual"}}
+func (q {{.Type}}) {{.Name}}GreaterThanOrEqual({{$p.Name}} {{$p.Type}}) {{$final}} {
+	return q.qd.WithSKCondition({{.GreaterThanOrEqualCond}})
+}
+
+{{.Doc "LessThan"}}
+func (q {{.Type}}) {{.Name}}LessThan({{$p.Name}} {{$p.Type}}) {{$final}} {
+	return q.qd.WithSKCondition({{.LessThanCond}})
+}
+
+{{.Doc "LessThanOrEqual"}}
+func (q {{.Type}}) {{.Name}}LessThanOrEqual({{$p.Name}} {{$p.Type}}) {{$final}} {
+	return q.qd.WithSKCondition({{.LessThanOrEqualCond}})
 }
 {{end}}

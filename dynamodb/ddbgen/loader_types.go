@@ -3,6 +3,7 @@ package ddbgen
 import (
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // =============================================================================
@@ -12,16 +13,21 @@ import (
 // indexInfo holds the data extracted from a PrimaryIndex variable.
 // Used by code generation to build type-safe accessor functions.
 type indexInfo struct {
-	VarName      string
-	EntityType   string
+	VarName    string
+	EntityType string
+	// Table is the table definition of the index; TableName is its name.
+	Table        table.TableDefinition
 	TableName    string
 	PKDefName    string
 	SKDefName    string
 	PartitionKey val.ValDef
 	SortKey      *val.ValDef
 	GSIs         []gsiInfo
-	IsVersioned  bool
-	Fields       []fieldInfo
+	// UndeclaredGSIs are the GSIs of the table that the entity's items are
+	// in although the index does not declare them; see undeclaredGSI.
+	UndeclaredGSIs []undeclaredGSI
+	IsVersioned    bool
+	Fields         []fieldInfo
 
 	Discriminator *index.Discriminator
 	// DiscriminatorSet is the Go statement that sets the entity's field for
@@ -42,6 +48,21 @@ type gsiInfo struct {
 	PKPattern val.ValDef
 	SKDef     string
 	SKPattern *val.ValDef
+}
+
+// undeclaredGSI is a GSI of an entity's table that the entity's index does
+// not declare in Secondary, while the entity's items have the GSI's key
+// attributes: in fields of the entity's own, or as key attributes of the
+// table. DynamoDB puts every item that has the key attributes of a GSI in
+// that GSI, so the entity's items are in it.
+type undeclaredGSI struct {
+	Name string
+	// Attributes are the key attributes of the GSI: its partition key and,
+	// when it has one, its sort key.
+	Attributes []string
+	// Field is a key attribute of the GSI that the entity stores in a field
+	// of its own.
+	Field string
 }
 
 // fieldInfo holds metadata about an entity struct field.
@@ -106,16 +127,30 @@ type keyData struct {
 	EntityFormatExpr string
 	IsConstant       bool
 	LiteralPrefix    string
-	FieldRefNames    []string
-	UsesFmt          bool
-	UsesStrconv      bool
-	UsesTime         bool
+	// parts are the pieces the key is built from, in order. It is nil for
+	// a constant key.
+	parts       []keyPart
+	UsesFmt     bool
+	UsesStrconv bool
+	UsesTime    bool
+}
+
+// keyPart is one piece of a key that is built from fields: literal text,
+// or the value of a field.
+type keyPart struct {
+	literal string
+	// spec is the field reference of the pattern, nil for literal text.
+	spec *val.SpecPart
+	// param is the index of the field's param in keyData.Params.
+	param int
 }
 
 // paramData is one parameter in a key function signature.
 type paramData struct {
-	Name       string
-	Type       string
+	Name string
+	Type string
+	// Field is the name of the entity's Go field the param stands for.
+	Field      string
 	FieldType  string
 	Formats    []string
 	PrintfSpec string

@@ -4,11 +4,84 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
 )
+
+// checkTableDefinitions finds the tables that two indexes define in
+// different ways: under one name, with other key attributes, GSIs or TTL
+// attribute. The checks and the generated code go by the name of a table,
+// so they would take the two for one table.
+func checkTableDefinitions(infos []indexInfo) error {
+	first := map[string]indexInfo{}
+	var problems []string
+	for _, info := range infos {
+		other, ok := first[info.TableName]
+		if !ok {
+			first[info.TableName] = info
+			continue
+		}
+		if !sameTable(other.Table, info.Table) {
+			problems = append(problems, fmt.Sprintf("table %q: the indexes of %s and %s use table definitions of that name that differ",
+				info.TableName, other.EntityType, info.EntityType))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("tables that are defined in more than one way:\n  %s\n\n"+
+		"Use one table definition for all the entities of a table: the same key attributes, GSIs and TTL attribute.",
+		strings.Join(problems, "\n  "))
+}
+
+// sameTable reports whether a and b give a table the same key attributes,
+// GSIs and TTL attribute.
+func sameTable(a, b table.TableDefinition) bool {
+	return a.KeyDefinitions == b.KeyDefinitions && a.TimeToLiveKey == b.TimeToLiveKey && slices.Equal(a.GSIs, b.GSIs)
+}
+
+// checkUndeclaredGSIs finds the entities whose items are in a GSI that their
+// index does not declare: they store the key attributes of the GSI in fields
+// of their own. checkKeyOverlaps knows the keys of an entity in a GSI only
+// from its declaration, so it cannot tell whether the queries of other
+// entities on that GSI read those items.
+func checkUndeclaredGSIs(infos []indexInfo) error {
+	var problems []string
+	var example string
+	for _, info := range infos {
+		for _, gsi := range info.UndeclaredGSIs {
+			quoted := make([]string, len(gsi.Attributes))
+			for i, attr := range gsi.Attributes {
+				quoted[i] = fmt.Sprintf("%q", attr)
+			}
+			what := "the partition key attribute"
+			if len(gsi.Attributes) > 1 {
+				what = "the key attributes"
+			}
+			problems = append(problems, fmt.Sprintf("%s stores %s, %s of %s",
+				info.EntityType, strings.Join(quoted, " and "), what, keyspace{Table: info.TableName, GSI: gsi.Name}))
+			if example == "" {
+				example = gsi.Field
+			}
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("entities whose items are in a GSI that their PrimaryIndex does not declare:\n  %s\n\n"+
+		"DynamoDB puts every item that has the key attributes of a GSI in that GSI, where the queries of other entities can read it.\n"+
+		"Fix each entity in one of these ways:\n"+
+		"  1. If its items belong in the GSI, declare the GSI in Secondary of its PrimaryIndex, and say how its keys there are built, as PartitionKey and SortKey do for the table:\n"+
+		"       index.SecondaryIndex{GSI: ..., Partition: val.Fmt(\"EMAIL#{email}\"), Sort: val.Fmt(\"USER#{id}\").Ptr()}\n"+
+		"     The generated puts then write those keys. Remove the fields from the struct: a put overwrites what they hold.\n"+
+		"     To keep a field as the key, use val.FromField, such as val.FromField(%q).\n"+
+		"  2. If its items do not belong in the GSI, remove the fields from the struct, or store them under other attribute names",
+		strings.Join(problems, "\n  "), example)
+}
 
 // A keyspace is one set of keys in which items of different entities can
 // meet: the primary key of a table, or the key of one of its GSIs.
@@ -51,7 +124,6 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 	}
 	for _, info := range infos {
 		add(keyspace{Table: info.TableName}, tableKeyUser(info))
-		// TODO(ai-review): count entities that write a GSI's key attributes as plain fields, without Secondary. https://github.com/Acksell/bezos/pull/15#discussion_r4818175311
 		for _, gsi := range info.GSIs {
 			add(keyspace{Table: info.TableName, GSI: gsi.Name}, keyUser{
 				Entity:        info.EntityType,
