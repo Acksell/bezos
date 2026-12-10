@@ -20,11 +20,6 @@ import (
 // and "{id}" fits every string key. Only a discriminator tells the items of
 // such an entity from the items of others.
 //
-// Matches reads the item as DynamoDB returns it. So it does not matter which
-// program or language wrote the item. The item must hold its key attributes
-// and its discriminator. An item that was read with a projection that
-// leaves one of them out fits no entity.
-//
 // Text is compared exactly. Letter case counts. So does the way a character
 // is encoded: "é" as one code point is not "e" followed by a combining
 // accent. Numbers are compared by value, so 100, 100.0 and 1e2 are the same
@@ -40,23 +35,6 @@ func (pi *PrimaryIndex[E]) Matches(item map[string]types.AttributeValue) bool {
 	}
 	return pi.Discriminator == nil || pi.Discriminator.heldBy(item)
 }
-
-// What the functions below rely on in DynamoDB. Each point was checked
-// against real DynamoDB, with items written by generated puts and with items
-// written by hand in other notations.
-//
-//   - DynamoDB returns a string and binary data byte for byte as they were
-//     written. It does not change letter case or the encoding of a
-//     character.
-//   - DynamoDB returns a number in one form, whatever form it was written
-//     in: 1e2 and 100.0 come back as 100. The functions compare numbers by
-//     value, so they do not depend on that form. They compare every digit:
-//     a number of DynamoDB has up to 38 of them, more than a float64 holds.
-//   - A key attribute has the type its table defines. So the key of a string
-//     key attribute never arrives as a number.
-//   - A nested attribute is a value inside a map. The discriminator
-//     "meta.kind" is the attribute kind inside the map meta. An attribute
-//     whose own name is "meta.kind" is another attribute.
 
 // keyFits reports whether item has the key attribute def and its value fits
 // vd. Any value fits when vd is missing or copies a field.
