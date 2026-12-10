@@ -85,6 +85,9 @@ func sameNumber(a, b string) bool {
 
 // patternFits reports whether s can be built from parts: their literal
 // text in order, with any text, also none, in place of each field.
+//
+// No two literals in parts may be next to each other. The parser of key
+// patterns never builds such parts.
 func patternFits(parts []val.SpecPart, s string) bool {
 	// The literal text before the first field must begin s.
 	for len(parts) > 0 && parts[0].IsLiteral {

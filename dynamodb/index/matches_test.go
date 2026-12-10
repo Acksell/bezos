@@ -109,6 +109,12 @@ func TestPatternFitsAgreesWithARegularExpression(t *testing.T) {
 	keys := sequences([]string{"A", "#", "B"}, 7)
 	for _, pattern := range patterns {
 		parts := val.Fmt(pattern).Format.Parts
+		// patternFits relies on this.
+		for i := 1; i < len(parts); i++ {
+			if parts[i-1].IsLiteral && parts[i].IsLiteral {
+				t.Fatalf("val.Fmt(%q) has two literals next to each other", pattern)
+			}
+		}
 		var expr strings.Builder
 		expr.WriteString("(?s)^")
 		for _, part := range parts {
@@ -278,6 +284,8 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		{"constant pattern, longer key", profile, item("pk", s("USER#7"), "sk", s("PROFILE#2")), false},
 		{"string constant", constant, item("pk", s("USER#7"), "sk", s("SETTINGS")), true},
 		{"string constant, other value", constant, item("pk", s("USER#7"), "sk", s("PROFILE")), false},
+		{"string constant, the same text as bytes", constant, item("pk", s("USER#7"), "sk", b("SETTINGS")), false},
+		{"string constant, a value of a type no key has", constant, item("pk", s("USER#7"), "sk", &types.AttributeValueMemberBOOL{Value: true}), false},
 		{"number constant", numbered, item("pk", s("USER#7"), "sk", n("100")), true},
 		{"number constant, other notation", numbered, item("pk", s("USER#7"), "sk", n("1e2")), true},
 		{"number constant, other number", numbered, item("pk", s("USER#7"), "sk", n("101")), false},
