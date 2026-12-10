@@ -159,13 +159,21 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	if secondaryField.IsValid() && secondaryField.Kind() == reflect.Slice && secondaryField.Len() > 0 {
 		for i := 0; i < secondaryField.Len(); i++ {
 			sec := secondaryField.Index(i).Interface().(index.SecondaryIndex)
+			// A key of the GSI that is a key attribute of the table is
+			// built as the PrimaryIndex says.
+			partition, sort := sec.Partition, sec.Sort
+			if idx, ok := entry.Index.(interface {
+				SecondaryKeys(index.SecondaryIndex) (val.ValDef, *val.ValDef)
+			}); ok {
+				partition, sort = idx.SecondaryKeys(sec)
+			}
 			gsis = append(gsis, gsiInfo{
 				Name:      sec.GSI.Name,
 				Index:     i,
 				PKDef:     sec.GSI.KeyDefinitions.PartitionKey.Name,
-				PKPattern: sec.Partition,
+				PKPattern: partition,
 				SKDef:     sec.GSI.KeyDefinitions.SortKey.Name,
-				SKPattern: sec.Sort,
+				SKPattern: sort,
 			})
 		}
 	}

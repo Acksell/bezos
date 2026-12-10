@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/index"
@@ -66,6 +67,37 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 				Discriminator: info.Discriminator,
 				AllowOverlap:  info.AllowAmbiguousKeys,
 			})
+		}
+	}
+
+	// A GSI whose keys are all key attributes of the table holds every item
+	// of the table, also the items of entities that do not declare it.
+	for _, info := range infos {
+		for _, gsi := range info.GSIs {
+			k := keyspace{Table: info.TableName, GSI: gsi.Name}
+			for _, other := range infos {
+				if other.TableName != info.TableName || slices.ContainsFunc(spaces[k], func(u keyUser) bool { return u.Entity == other.EntityType }) {
+					continue
+				}
+				partition, ok := tableKeyPattern(other, gsi.PKDef)
+				if !ok {
+					continue
+				}
+				sort, ok := tableKeyPattern(other, gsi.SKDef)
+				if !ok && gsi.SKDef != "" {
+					continue
+				}
+				user := keyUser{
+					Entity:        other.EntityType,
+					Sort:          sort,
+					Discriminator: other.Discriminator,
+					AllowOverlap:  other.AllowAmbiguousKeys,
+				}
+				if partition != nil {
+					user.Partition = *partition
+				}
+				add(k, user)
+			}
 		}
 	}
 
@@ -133,6 +165,21 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
 		strings.Join(problems, "\n  "))
+}
+
+// tableKeyPattern returns how the entity of info builds the key attribute
+// of its table named attribute. ok is false when the table has no key
+// attribute of that name.
+func tableKeyPattern(info indexInfo, attribute string) (pattern *val.ValDef, ok bool) {
+	switch {
+	case attribute == "":
+		return nil, false
+	case attribute == info.PKDefName:
+		return &info.PartitionKey, true
+	case attribute == info.SKDefName:
+		return info.SortKey, true
+	}
+	return nil, false
 }
 
 // meeting says where the items of a and b can meet.
