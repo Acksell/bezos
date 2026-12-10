@@ -13,12 +13,12 @@ import (
 )
 
 // Matches reports whether item can be an item of this entity. It can when
-// its key attributes fit the key patterns of the index and, if the index
-// has a [Discriminator], the item holds it.
+// its key attributes fit the key patterns of the PrimaryIndex. If the
+// PrimaryIndex has a [Discriminator], the item must also hold it.
 //
 // A field in a key pattern fits any text. So "ORDER#{id}" fits "ORDER#7",
-// and "{id}" fits every key: only a discriminator tells the items of such
-// an index from others.
+// and "{id}" fits every string key. Only a discriminator tells the items of
+// such an entity from the items of others.
 func (pi *PrimaryIndex[E]) Matches(item map[string]types.AttributeValue) bool {
 	keys := pi.Table.KeyDefinitions
 	if !keyFits(&pi.PartitionKey, keys.PartitionKey, item) {
@@ -30,8 +30,8 @@ func (pi *PrimaryIndex[E]) Matches(item map[string]types.AttributeValue) bool {
 	return pi.Discriminator == nil || pi.Discriminator.heldBy(item)
 }
 
-// keyFits reports whether the key attribute def of item fits the pattern
-// vd. Every value fits a missing pattern and a pattern that copies a field.
+// keyFits reports whether item has the key attribute def and its value fits
+// vd. Any value fits when vd is missing or copies a field.
 func keyFits(vd *val.ValDef, def table.KeyDef, item map[string]types.AttributeValue) bool {
 	av, ok := item[def.Name]
 	if !ok {
@@ -47,14 +47,15 @@ func keyFits(vd *val.ValDef, def table.KeyDef, item map[string]types.AttributeVa
 	}
 	s, ok := av.(*types.AttributeValueMemberS)
 	if !ok {
-		// A pattern builds a string.
+		// A pattern with fields builds a string.
 		return false
 	}
 	return patternFits(vd.Format.Parts, s.Value)
 }
 
-// constantFits reports whether av is the constant c of the given kind. A
-// binary constant is bytes, or their base64 text.
+// constantFits reports whether av is the constant c of the given kind.
+// Numbers are equal when their values are, so 1e2 fits 100. A binary
+// constant is bytes, or their base64 text.
 func constantFits(kind val.SpecKind, c any, av types.AttributeValue) bool {
 	switch av := av.(type) {
 	case *types.AttributeValueMemberS:
@@ -65,15 +66,11 @@ func constantFits(kind val.SpecKind, c any, av types.AttributeValue) bool {
 		if kind != val.SpecKindB {
 			return false
 		}
-		want, ok := c.([]byte)
-		if !ok {
-			decoded, err := base64.StdEncoding.DecodeString(fmt.Sprint(c))
-			if err != nil {
-				return false
-			}
-			want = decoded
+		if want, ok := c.([]byte); ok {
+			return bytes.Equal(av.Value, want)
 		}
-		return bytes.Equal(av.Value, want)
+		want, err := base64.StdEncoding.DecodeString(fmt.Sprint(c))
+		return err == nil && bytes.Equal(av.Value, want)
 	}
 	return false
 }
@@ -90,28 +87,29 @@ func sameNumber(a, b string) bool {
 // text in order, with any text, also none, in place of each field.
 func patternFits(parts []val.SpecPart, s string) bool {
 	// The literal text before the first field must begin s.
-	i := 0
-	for ; i < len(parts) && parts[i].IsLiteral; i++ {
-		rest, ok := strings.CutPrefix(s, parts[i].Value)
+	for len(parts) > 0 && parts[0].IsLiteral {
+		rest, ok := strings.CutPrefix(s, parts[0].Value)
 		if !ok {
 			return false
 		}
-		s = rest
+		s, parts = rest, parts[1:]
 	}
-	if i == len(parts) {
+	if len(parts) == 0 {
+		// The pattern has no field, so nothing of s may be left.
 		return s == ""
 	}
 	// The literal text after the last field must end s.
-	j := len(parts)
-	for ; parts[j-1].IsLiteral; j-- {
-		rest, ok := strings.CutSuffix(s, parts[j-1].Value)
+	for parts[len(parts)-1].IsLiteral {
+		rest, ok := strings.CutSuffix(s, parts[len(parts)-1].Value)
 		if !ok {
 			return false
 		}
-		s = rest
+		s, parts = rest, parts[:len(parts)-1]
 	}
 	// The literal text between fields must follow in order in what is left.
-	for _, part := range parts[i:j] {
+	// Taking the first place each one appears leaves the most room for the
+	// rest.
+	for _, part := range parts {
 		if !part.IsLiteral {
 			continue
 		}
