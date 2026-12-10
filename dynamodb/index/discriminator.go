@@ -11,12 +11,10 @@ import (
 // entities whose keys can look the same. It names an attribute of the
 // stored item and the value that attribute has for this entity:
 //
-//	index.PrimaryIndex[Order]{
-//	    Table:         SingleTable,
-//	    PartitionKey:  val.Fmt("TENANT#{tenantID}"),
-//	    SortKey:       val.Fmt("{orderID}").Ptr(),
-//	    Discriminator: &index.Discriminator{Attribute: "type", Equals: "order"},
-//	}
+//	index.Primary[Order](SingleTable,
+//	    val.Fmt("TENANT#{tenantID}"),
+//	    val.Fmt("{orderID}"),
+//	).WithDiscriminator("type", "order")
 //
 // The item of an order is then stored as
 //

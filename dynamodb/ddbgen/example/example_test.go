@@ -33,7 +33,7 @@ func seed(t *testing.T) *ddbsdk.Client {
 		OrderIndex.UnsafePut(&Order{TenantID: "t1", OrderID: "2026-01-01", Amount: 10}),
 		OrderIndex.UnsafePut(&Order{TenantID: "t1", OrderID: "2026-01-02", Amount: 20}),
 		OrderIndex.UnsafePut(&Order{TenantID: "t2", OrderID: "2026-01-03", Amount: 30}),
-		ddbsdk.NewUnsafePut(OrderTable, table.PrimaryKey{
+		ddbsdk.NewUnsafePut(OrderTable.TableDefinition, table.PrimaryKey{
 			Definition: OrderTable.KeyDefinitions,
 			Values:     table.PrimaryKeyValues{PartitionKey: "TENANT#t1", SortKey: "SETTINGS"},
 		}, &stranger{Note: "not an order"}),
@@ -126,7 +126,7 @@ func TestQueryOfAPartitionLeavesOtherEntitiesOut(t *testing.T) {
 	}
 
 	// The same partition read raw holds four items.
-	raw, err := db.NewQuery(ddbsdk.PartitionQuery(OrderTable, "TENANT#t1")).QueryAll(ctx)
+	raw, err := db.NewQuery(ddbsdk.PartitionQuery(OrderTable.TableDefinition, "TENANT#t1")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestPutWritesTheDiscriminator(t *testing.T) {
 	db := seedFeed(t)
 	ctx := context.Background()
 
-	post, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: FeedTable, Key: PostIndex.PrimaryKey("p1")})
+	post, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: FeedTable.TableDefinition, Key: PostIndex.PrimaryKey("p1")})
 	if err != nil {
 		t.Fatalf("GetItem failed: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestNestedDiscriminators(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
-	item, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: NotesTable, Key: ArchivedIndex.PrimaryKey("o", "a1")})
+	item, err := db.GetItem(ctx, ddbsdk.GetItemRequest{Table: NotesTable.TableDefinition, Key: ArchivedIndex.PrimaryKey("o", "a1")})
 	if err != nil {
 		t.Fatalf("GetItem failed: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestQueryReturnsOnlyItsOwnEntity(t *testing.T) {
 		t.Fatalf("filtered query: got %+v, %v, want only p2", again, err)
 	}
 
-	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.PartitionQuery(FeedTable, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
+	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.PartitionQuery(FeedTable.TableDefinition, "AUTHOR#ann").OnIndex("ByAuthor")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}

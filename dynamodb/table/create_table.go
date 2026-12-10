@@ -37,10 +37,10 @@ func (t TableDefinition) CreateTableInput() *dynamodb.CreateTableInput {
 }
 
 // CreateTableInputs converts several table definitions at once.
-func CreateTableInputs(defs ...TableDefinition) []*dynamodb.CreateTableInput {
+func CreateTableInputs(defs ...AnyTable) []*dynamodb.CreateTableInput {
 	inputs := make([]*dynamodb.CreateTableInput, 0, len(defs))
 	for _, def := range defs {
-		inputs = append(inputs, def.CreateTableInput())
+		inputs = append(inputs, def.Definition().CreateTableInput())
 	}
 	return inputs
 }

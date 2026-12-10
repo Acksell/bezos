@@ -141,7 +141,7 @@ To set up code generation:
 
   1. Register your indexes using indices.Add in your indexes file:
 
-       var _ = indices.Add(index.PrimaryIndex[MyEntity]{...})
+       var _ = indices.Add(index.Primary[MyEntity](...))
 
   2. Add this directive to the same file:
 

@@ -17,7 +17,7 @@ import (
 //
 // It panics if the tables cannot be created, which makes it convenient to
 // call from test setup.
-func NewMemoryClient(defs ...table.TableDefinition) *ddbsdk.Client {
+func NewMemoryClient(defs ...table.AnyTable) *ddbsdk.Client {
 	return ddbsdk.NewClient(mustOpen(ddbstore.StoreOptions{InMemory: true}, defs))
 }
 
@@ -29,12 +29,12 @@ func NewMemoryClient(defs ...table.TableDefinition) *ddbsdk.Client {
 // a lock on path: the same path cannot be opened again until it is closed.
 //
 // It panics if the store cannot be opened or the tables cannot be created.
-func NewDiskClient(path string, defs ...table.TableDefinition) (db *ddbsdk.Client, closeStore func() error) {
+func NewDiskClient(path string, defs ...table.AnyTable) (db *ddbsdk.Client, closeStore func() error) {
 	store := mustOpen(ddbstore.StoreOptions{Path: path}, defs)
 	return ddbsdk.NewClient(store), store.Close
 }
 
-func mustOpen(opts ddbstore.StoreOptions, defs []table.TableDefinition) *ddbstore.Store {
+func mustOpen(opts ddbstore.StoreOptions, defs []table.AnyTable) *ddbstore.Store {
 	store, err := ddbstore.New(opts, table.CreateTableInputs(defs...)...)
 	if err != nil {
 		panic(err)

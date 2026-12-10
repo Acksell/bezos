@@ -10,13 +10,13 @@ import (
 // PrimaryIndex represents the main table index with its key formats and associated GSIs.
 // The type parameter E is the entity type, used by code generators for type inference.
 //
-// Example:
+// Declare one with [Primary], which checks that each key value has the type
+// of its key attribute:
 //
-//	var UsersIndex = index.PrimaryIndex[User]{
-//	    Table:        UsersTable,
-//	    PartitionKey: val.Fmt("USER#{id}"),
-//	    SortKey:      val.Fmt("PROFILE").Ptr(),
-//	}
+//	var UsersIndex = index.Primary[User](UsersTable,
+//	    val.Fmt("USER#{id}"),
+//	    val.Fmt("PROFILE"),
+//	)
 type PrimaryIndex[E any] struct {
 	// Table is the underlying table definition (contains key definitions)
 	Table table.TableDefinition

@@ -10,13 +10,10 @@ import (
 // SecondaryIndex represents a Global Secondary Index (GSI) definition with
 // key value patterns for extracting GSI key values from items.
 //
-// Example:
+// Declare one with [Secondary], which checks that each key value has the
+// type of its key attribute:
 //
-//	index.SecondaryIndex{
-//	    GSI:       UserTable.GSIs[0],
-//	    Partition: val.Fmt("EMAIL#{email}"),
-//	    Sort:      val.Fmt("USER#{id}").Ptr(),
-//	}
+//	index.Secondary(UserByEmail, val.Fmt("EMAIL#{email}"), val.Fmt("USER#{id}"))
 type SecondaryIndex struct {
 	// GSI is the GSI definition from the table (contains Name and KeyDefinitions)
 	GSI table.GSIDefinition

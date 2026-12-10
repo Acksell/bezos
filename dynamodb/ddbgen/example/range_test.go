@@ -52,7 +52,7 @@ func seedRanges(t *testing.T) *ddbsdk.Client {
 		t.Fatalf("putting the order of t2 failed: %v", err)
 	}
 	for _, sk := range slices.Concat(sortsBeforeOrders, sortsAfterOrders) {
-		putStranger(t, db, OrderTable, "TENANT#t1", sk)
+		putStranger(t, db, OrderTable.TableDefinition, "TENANT#t1", sk)
 	}
 	return db
 }
@@ -353,7 +353,7 @@ func TestRangesOnATimeSortKey(t *testing.T) {
 		}
 	}
 	for _, sk := range []string{"EVENT", "EVENT!", "EVENT$", "EVENTS#1", "SNAPSHOT"} {
-		putStranger(t, db, EventTable, "EVENT#e1", sk)
+		putStranger(t, db, EventTable.TableDefinition, "EVENT#e1", sk)
 	}
 	days := func(q ddbsdk.QueryDef[Event]) []int {
 		t.Helper()
@@ -413,7 +413,7 @@ func TestRangesOnAGlobalSecondaryIndexReadOnlyTheirEntity(t *testing.T) {
 		}
 	}
 	for i, sk := range []string{"TEAM#b", "USER", "USER!", "USER$", "USERS#b", "ZONE#b"} {
-		err := db.PutItem(ctx, ddbsdk.NewUnsafePut(UserTable, table.PrimaryKey{
+		err := db.PutItem(ctx, ddbsdk.NewUnsafePut(UserTable.TableDefinition, table.PrimaryKey{
 			Definition: UserTable.KeyDefinitions,
 			Values:     table.PrimaryKeyValues{PartitionKey: "OTHER#" + string(rune('a'+i)), SortKey: "X"},
 		}, &gsiStranger{Note: "not a user", GSI1PK: "EMAIL#shared@example.com", GSI1SK: sk}))
@@ -437,7 +437,7 @@ func TestRangesOnAGlobalSecondaryIndexReadOnlyTheirEntity(t *testing.T) {
 		return got
 	}
 
-	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.PartitionQuery(UserTable, "EMAIL#shared@example.com").OnIndex("GSI1")).QueryAll(ctx)
+	raw, err := db.EventuallyConsistent().NewQuery(ddbsdk.PartitionQuery(UserTable.TableDefinition, "EMAIL#shared@example.com").OnIndex("GSI1")).QueryAll(ctx)
 	if err != nil {
 		t.Fatalf("raw query failed: %v", err)
 	}

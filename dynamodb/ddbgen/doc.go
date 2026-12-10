@@ -10,11 +10,12 @@
 //
 //	//go:generate ddb gen
 //
-//	var _ = indices.Add(index.PrimaryIndex[User]{
-//	    Table:        UserTable,
-//	    PartitionKey: val.Fmt("USER#{id}"),
-//	    SortKey:      val.Fmt("PROFILE").Ptr(),
-//	})
+//	var UserTable = table.New("users", table.StringKey("pk"), table.StringKey("sk"))
+//
+//	var _ = indices.Add(index.Primary[User](UserTable,
+//	    val.Fmt("USER#{id}"),
+//	    val.Fmt("PROFILE"),
+//	))
 //
 // Running go generate will:
 //  1. Bootstrap gen/main.go if it doesn't exist
@@ -109,13 +110,22 @@
 //
 // # Number and binary keys
 //
-// The table definition says whether a key attribute holds a string (S), a
-// number (N) or binary data (B). The key of an index must give that type,
-// and ddb gen fails when it does not. val.Fmt builds a string. A number or
-// binary key attribute takes a constant, with val.Number or val.Bytes, or
-// the value of a field of its type, with val.FromField:
+// The table definition says whether a key attribute holds a string, a
+// number or binary data. The key of an index must give that type. val.Fmt
+// builds a string. A number or binary key attribute takes a constant, with
+// val.Number or val.Bytes, or the value of a field of its type, with
+// val.FromField:
 //
-//	SortKey: val.FromField("version").Ptr(), // Version int, in a number sort key
+//	var RevisionTable = table.New("revisions", table.StringKey("pk"), table.NumberKey("sk"))
+//
+//	var _ = indices.Add(index.Primary[Revision](RevisionTable,
+//	    val.Fmt("DOC#{docID}"),
+//	    val.FromField("version"), // Version int
+//	))
+//
+// The compiler rejects a constant or a pattern of another type, such as
+// val.Fmt as the sort key above. ddb gen fails when the field of
+// val.FromField has another type.
 //
 // The queries of a number sort key compare numbers, so VersionGreaterThan(9)
 // returns version 10. A number or binary sort key has no BeginsWith method:

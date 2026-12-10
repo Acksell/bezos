@@ -77,7 +77,7 @@ func seedDeliveries(t *testing.T) (*ddbsdk.Client, []Delivery) {
 		t.Fatalf("putting the order failed: %v", err)
 	}
 	for _, sk := range sortsAroundDeliveries {
-		putStranger(t, db, OrderTable, "TENANT#t1", sk)
+		putStranger(t, db, OrderTable.TableDefinition, "TENANT#t1", sk)
 	}
 	return db, all
 }
@@ -269,7 +269,7 @@ func TestQueriesOnTheFieldsOfAGSISortKey(t *testing.T) {
 	db, all := seedDeliveries(t)
 	ctx := context.Background()
 	for i, sk := range []string{"REGION", "REGION!", "REGION$", "REGIONS#n", "ZONE#n", "region#n"} {
-		err := db.PutItem(ctx, ddbsdk.NewUnsafePut(OrderTable, table.PrimaryKey{
+		err := db.PutItem(ctx, ddbsdk.NewUnsafePut(OrderTable.TableDefinition, table.PrimaryKey{
 			Definition: OrderTable.KeyDefinitions,
 			Values:     table.PrimaryKeyValues{PartitionKey: "OTHER#" + string(rune('a'+i)), SortKey: "X"},
 		}, &gsiStranger{Note: "not a delivery", GSI1PK: "TENANT#t1#DAY#2026-12-08", GSI1SK: sk}))

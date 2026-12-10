@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // SpecKind indicates the DynamoDB attribute type for a key spec.
@@ -72,7 +74,7 @@ func (p SpecPart) HasModifier(mod string) bool {
 // fieldRefRegex matches {fieldName} or {nested.field.path} patterns (including empty braces for validation)
 var fieldRefRegex = regexp.MustCompile(`\{([^}]*)\}`)
 
-// Fmt creates a string key ValDef from a format pattern. Panics if the pattern is invalid.
+// Fmt is a string key value built from a format pattern. Panics if the pattern is invalid.
 //
 // Examples:
 //
@@ -82,12 +84,12 @@ var fieldRefRegex = regexp.MustCompile(`\{([^}]*)\}`)
 //	val.Fmt("{timestamp:unix}")       // time.Time with unix format
 //	val.Fmt("{seq:%08d}")             // integer with padding
 //	val.Fmt("{ts:unixnano:%020d}")    // time with format and padding
-func Fmt(pattern string) ValDef {
+func Fmt(pattern string) Value[table.String] {
 	s, err := ParseFmtWithKind(pattern, SpecKindS)
 	if err != nil {
 		panic(fmt.Sprintf("val.Fmt: %v", err))
 	}
-	return ValDef{Format: &s}
+	return Value[table.String]{ValDef{Format: &s}}
 }
 
 // ParseFmt parses a format pattern string and returns the FmtSpec.
@@ -100,15 +102,15 @@ func ParseFmt(pattern string) (*FmtSpec, error) {
 	return &s, nil
 }
 
-// FromField creates a ValDef that copies the value of a field of the entity
+// FromField is a key value that copies the value of a field of the entity
 // into a key attribute. The value is stored with the type of the key
 // attribute in the table definition. A number (N) key attribute takes a
 // number field, and a binary (B) key attribute takes a []byte field. A
 // string (S) key attribute takes the text of the field.
 //
 // Supports dot notation for nested fields (e.g., "user.id").
-func FromField(fieldPath string) ValDef {
-	return ValDef{FromField: fieldPath}
+func FromField(fieldPath string) Field {
+	return Field{ValDef{FromField: fieldPath}}
 }
 
 // parseFieldRef parses a field reference string like "field", "field:format", "field:format:%spec",

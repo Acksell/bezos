@@ -64,7 +64,7 @@ func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 	}{
 		{
 			name: "literal text, then a field",
-			key:  val.Fmt("ORDER#{id}"),
+			key:  val.Fmt("ORDER#{id}").ValDef,
 			want: stepConditions{
 				equals:     `ddbsdk.Equals("ORDER#" + id)`,
 				beginsWith: `ddbsdk.BeginsWith("ORDER#" + prefix)`,
@@ -77,7 +77,7 @@ func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 		},
 		{
 			name: "literal text before and after the field",
-			key:  val.Fmt("ORDER#{id}#END"),
+			key:  val.Fmt("ORDER#{id}#END").ValDef,
 			want: stepConditions{
 				equals:     `ddbsdk.Equals("ORDER#" + id + "#END")`,
 				beginsWith: `ddbsdk.BeginsWith("ORDER#" + prefix)`,
@@ -90,7 +90,7 @@ func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 		},
 		{
 			name: "a field, then literal text",
-			key:  val.Fmt("{id}#ORDER"),
+			key:  val.Fmt("{id}#ORDER").ValDef,
 			want: stepConditions{
 				equals:     `ddbsdk.Equals(id + "#ORDER")`,
 				beginsWith: `ddbsdk.BeginsWith(prefix)`,
@@ -103,7 +103,7 @@ func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 		},
 		{
 			name: "only a field",
-			key:  val.Fmt("{id}"),
+			key:  val.Fmt("{id}").ValDef,
 			want: stepConditions{
 				equals:     `ddbsdk.Equals(id)`,
 				beginsWith: `ddbsdk.BeginsWith(prefix)`,
@@ -116,7 +116,7 @@ func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 		},
 		{
 			name: "the field itself",
-			key:  val.FromField("id"),
+			key:  val.FromField("id").ValDef,
 			want: stepConditions{
 				equals:     `ddbsdk.Equals(id)`,
 				beginsWith: `ddbsdk.BeginsWith(prefix)`,
@@ -149,7 +149,7 @@ func TestConditionsOfASortKeyWithOneField(t *testing.T) {
 // the fields set before it and leaves the fields after it open: its bounds
 // are the first and the last sort key a value of the field can have.
 func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
-	steps := rangeTestSteps(t, val.Fmt("ORDER#{id}#LINE#{line}#AT#{at:2006-01-02}#END"))
+	steps := rangeTestSteps(t, val.Fmt("ORDER#{id}#LINE#{line}#AT#{at:2006-01-02}#END").ValDef)
 	if len(steps) != 3 {
 		t.Fatalf("got %d steps, want 3", len(steps))
 	}
@@ -218,7 +218,7 @@ func TestConditionsOfASortKeyWithSeveralFields(t *testing.T) {
 // nothing to stay inside, so its ranges are sent as they are. A later field
 // stays inside the fields set before it.
 func TestConditionsOfASortKeyWithSeveralFieldsAndNoLiteralStart(t *testing.T) {
-	steps := rangeTestSteps(t, val.Fmt("{id}#{line}"))
+	steps := rangeTestSteps(t, val.Fmt("{id}#{line}").ValDef)
 	if len(steps) != 2 {
 		t.Fatalf("got %d steps, want 2", len(steps))
 	}
@@ -249,7 +249,7 @@ func TestConditionsOfASortKeyWithSeveralFieldsAndNoLiteralStart(t *testing.T) {
 
 // A constant sort key has no fields to set, so no steps.
 func TestConstantSortKeyHasNoSteps(t *testing.T) {
-	for _, vd := range []val.ValDef{val.Fmt("PROFILE"), val.String("PROFILE")} {
+	for _, vd := range []val.ValDef{val.Fmt("PROFILE").ValDef, val.String("PROFILE").ValDef} {
 		if steps := rangeTestSteps(t, vd); len(steps) != 0 {
 			t.Errorf("the constant sort key has %d steps, want none", len(steps))
 		}
@@ -260,7 +260,7 @@ func TestConstantSortKeyHasNoSteps(t *testing.T) {
 // field named like a method every query has, such as Build, are not that
 // method.
 func TestFieldNamedLikeAQueryMethod(t *testing.T) {
-	code, err := generateCode("example", []indexInfo{rangeTestIndex("Order", val.Fmt("BUILD#{id}#{build}"))})
+	code, err := generateCode("example", []indexInfo{rangeTestIndex("Order", val.Fmt("BUILD#{id}#{build}").ValDef)})
 	if err != nil {
 		t.Fatalf("generateCode: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestFieldNamedLikeAQueryMethod(t *testing.T) {
 // A field whose name begins with a letter outside ASCII gets methods that
 // begin with its capital letter.
 func TestFieldNamedWithALetterOutsideASCII(t *testing.T) {
-	idx := rangeTestIndex("Order", val.Fmt("YEAR#{år}#ID#{id}"))
+	idx := rangeTestIndex("Order", val.Fmt("YEAR#{år}#ID#{id}").ValDef)
 	idx.Fields = append(idx.Fields, fieldInfo{Name: "Year", Tag: "år", Type: "string"})
 	code, err := generateCode("example", []indexInfo{idx})
 	if err != nil {
@@ -304,7 +304,7 @@ func TestFieldNamedWithALetterOutsideASCII(t *testing.T) {
 // key set so far, gets an Equals method whose body declares no local of
 // that name. Such a local would not compile next to the param.
 func TestFieldNamedSkPrefix(t *testing.T) {
-	idx := rangeTestIndex("Order", val.Fmt("BUILD#{skPrefix}#ID#{id}"))
+	idx := rangeTestIndex("Order", val.Fmt("BUILD#{skPrefix}#ID#{id}").ValDef)
 	idx.Fields = append(idx.Fields, fieldInfo{Name: "SKPrefix", Tag: "skPrefix", Type: "string"})
 	code, err := generateCode("example", []indexInfo{idx})
 	if err != nil {
@@ -349,7 +349,7 @@ func rangeTestIndex(entity string, sortKey val.ValDef) indexInfo {
 		TableName:    "t",
 		PKDefName:    "pk",
 		SKDefName:    "sk",
-		PartitionKey: val.Fmt("TENANT#{tenant}"),
+		PartitionKey: val.Fmt("TENANT#{tenant}").ValDef,
 		SortKey:      &sortKey,
 		Fields: []fieldInfo{
 			{Name: "Tenant", Tag: "tenant", Type: "string"},
@@ -363,8 +363,8 @@ func rangeTestIndex(entity string, sortKey val.ValDef) indexInfo {
 // without, and none of a prefixed sort key reads past its prefix.
 func TestRangeMethodsOfTheGeneratedCode(t *testing.T) {
 	code, err := generateCode("example", []indexInfo{
-		rangeTestIndex("Order", val.Fmt("ORDER#{id}")),
-		rangeTestIndex("Plain", val.Fmt("{id}")),
+		rangeTestIndex("Order", val.Fmt("ORDER#{id}").ValDef),
+		rangeTestIndex("Plain", val.Fmt("{id}").ValDef),
 	})
 	if err != nil {
 		t.Fatalf("generateCode: %v", err)

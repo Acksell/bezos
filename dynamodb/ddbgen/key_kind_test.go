@@ -76,7 +76,7 @@ func TestFromFieldFollowsTheKindOfTheKeyAttribute(t *testing.T) {
 		{"version", table.KeyKindS, "strconv.FormatInt(int64(e.Version), 10)", "version int"},
 	} {
 		def := table.KeyDef{Name: "sk", Kind: tc.kind}
-		kd, err := buildKeyData(val.FromField(tc.field), def, keyKindTestFields(), true, "E")
+		kd, err := buildKeyData(val.FromField(tc.field).ValDef, def, keyKindTestFields(), true, "E")
 		if err != nil {
 			t.Errorf("%s in a key attribute of kind %s: %v", tc.field, tc.kind, err)
 			continue
@@ -102,27 +102,27 @@ func TestKeyOfAnotherKindThanTheKeyAttribute(t *testing.T) {
 		kind table.KeyKind
 		want string
 	}{
-		{"a pattern with a field, in a number", val.Fmt("V#{version}"), table.KeyKindN,
+		{"a pattern with a field, in a number", val.Fmt("V#{version}").ValDef, table.KeyKindN,
 			`val.Fmt("V#{version}") gives a string (S), but the key attribute "sk" is a number (N).` + useN},
-		{"a pattern of one field, in a number", val.Fmt("{version}"), table.KeyKindN,
+		{"a pattern of one field, in a number", val.Fmt("{version}").ValDef, table.KeyKindN,
 			`val.Fmt("{version}") gives a string (S), but the key attribute "sk" is a number (N).` + useN},
-		{"a pattern without fields, in binary data", val.Fmt("PROFILE"), table.KeyKindB,
+		{"a pattern without fields, in binary data", val.Fmt("PROFILE").ValDef, table.KeyKindB,
 			`val.Fmt("PROFILE") gives a string (S), but the key attribute "sk" is binary data (B).` + useB},
-		{"a string field, in a number", val.FromField("name"), table.KeyKindN,
+		{"a string field, in a number", val.FromField("name").ValDef, table.KeyKindN,
 			`val.FromField("name") gives a string (S), but the key attribute "sk" is a number (N).` + useN},
-		{"a number field, in binary data", val.FromField("version"), table.KeyKindB,
+		{"a number field, in binary data", val.FromField("version").ValDef, table.KeyKindB,
 			`val.FromField("version") gives a number (N), but the key attribute "sk" is binary data (B).` + useB},
-		{"a []byte field, in a number", val.FromField("digest"), table.KeyKindN,
+		{"a []byte field, in a number", val.FromField("digest").ValDef, table.KeyKindN,
 			`val.FromField("digest") gives binary data (B), but the key attribute "sk" is a number (N).` + useN},
-		{"a time field, in a number", val.FromField("at"), table.KeyKindN,
+		{"a time field, in a number", val.FromField("at").ValDef, table.KeyKindN,
 			`val.FromField("at") gives a value of the Go type time.Time, but the key attribute "sk" is a number (N).` + useN},
-		{"a pointer field, in a number", val.FromField("count"), table.KeyKindN,
+		{"a pointer field, in a number", val.FromField("count").ValDef, table.KeyKindN,
 			`val.FromField("count") gives a value of the Go type *int, but the key attribute "sk" is a number (N).` + useN},
-		{"a string constant, in a number", val.String("X"), table.KeyKindN,
+		{"a string constant, in a number", val.String("X").ValDef, table.KeyKindN,
 			`val.String("X") gives a string (S), but the key attribute "sk" is a number (N).` + useN},
-		{"a number constant, in a string", val.Number(100), table.KeyKindS,
+		{"a number constant, in a string", val.Number(100).ValDef, table.KeyKindS,
 			`val.Number(100) gives a number (N), but the key attribute "sk" is a string (S).` + useS},
-		{"a bytes constant, in a string", val.Bytes("SGVsbG8="), table.KeyKindS,
+		{"a bytes constant, in a string", val.Bytes("SGVsbG8=").ValDef, table.KeyKindS,
 			`val.Bytes("SGVsbG8=") gives binary data (B), but the key attribute "sk" is a string (S).` + useS},
 	} {
 		_, err := buildKeyData(tc.key, table.KeyDef{Name: "sk", Kind: tc.kind}, keyKindTestFields(), true, "E")
@@ -142,10 +142,10 @@ func TestConstantsOfTheKindOfTheKeyAttribute(t *testing.T) {
 		kind table.KeyKind
 		want string
 	}{
-		{val.String("X"), table.KeyKindS, `"X"`},
-		{val.Fmt("PROFILE"), table.KeyKindS, `"PROFILE"`},
-		{val.Number(100), table.KeyKindN, `100`},
-		{val.Bytes("SGk="), table.KeyKindB, `[]byte{0x48, 0x69}`},
+		{val.String("X").ValDef, table.KeyKindS, `"X"`},
+		{val.Fmt("PROFILE").ValDef, table.KeyKindS, `"PROFILE"`},
+		{val.Number(100).ValDef, table.KeyKindN, `100`},
+		{val.Bytes("SGk=").ValDef, table.KeyKindB, `[]byte{0x48, 0x69}`},
 	} {
 		kd, err := buildKeyData(tc.key, table.KeyDef{Name: "sk", Kind: tc.kind}, nil, true, "E")
 		if err != nil {
@@ -161,7 +161,7 @@ func TestConstantsOfTheKindOfTheKeyAttribute(t *testing.T) {
 // DynamoDB has no begins_with for a number, so a number sort key gets no
 // BeginsWith method. Its other methods send the number as it is.
 func TestQueryMethodsOfANumberSortKey(t *testing.T) {
-	idx := rangeTestIndex("Revision", val.FromField("version"))
+	idx := rangeTestIndex("Revision", val.FromField("version").ValDef)
 	idx.Table.KeyDefinitions.SortKey.Kind = table.KeyKindN
 	idx.Fields = append(idx.Fields, fieldInfo{Name: "Version", Tag: "version", Type: "int", Kind: table.KeyKindN})
 	code, err := generateCode("example", []indexInfo{idx})

@@ -12,19 +12,19 @@ import (
 //	// Using a format pattern:
 //	index.KeyValDef{
 //	    KeyDef: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-//	    ValDef: val.Fmt("EMAIL#{email}"),
+//	    ValDef: val.Fmt("EMAIL#{email}").ValDef,
 //	}
 //
 //	// Copying from an existing field:
 //	index.KeyValDef{
 //	    KeyDef: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-//	    ValDef: val.FromField("email"),
+//	    ValDef: val.FromField("email").ValDef,
 //	}
 //
 //	// Using a constant value:
 //	index.KeyValDef{
 //	    KeyDef: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-//	    ValDef: val.String("PROFILE"),
+//	    ValDef: val.String("PROFILE").ValDef,
 //	}
 type KeyValDef struct {
 	KeyDef table.KeyDef

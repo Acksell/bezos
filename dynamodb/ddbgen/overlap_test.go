@@ -30,33 +30,33 @@ func TestPatternsIntersect(t *testing.T) {
 		{"EVENT#{id}", "INVOICE#{id}", false},
 	}
 	for _, tt := range tests {
-		got := patternsIntersect(tokensOf(ptr(val.Fmt(tt.a))), tokensOf(ptr(val.Fmt(tt.b))))
+		got := patternsIntersect(tokensOf(ptr(val.Fmt(tt.a).ValDef)), tokensOf(ptr(val.Fmt(tt.b).ValDef)))
 		if got != tt.want {
 			t.Errorf("patternsIntersect(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
 		}
-		if back := patternsIntersect(tokensOf(ptr(val.Fmt(tt.b))), tokensOf(ptr(val.Fmt(tt.a)))); back != got {
+		if back := patternsIntersect(tokensOf(ptr(val.Fmt(tt.b).ValDef)), tokensOf(ptr(val.Fmt(tt.a).ValDef))); back != got {
 			t.Errorf("patternsIntersect is not symmetric for %q and %q", tt.a, tt.b)
 		}
 	}
 }
 
 func TestPatternsIntersectConstantsAndMissingKeys(t *testing.T) {
-	if !patternsIntersect(tokensOf(ptr(val.String("PROFILE"))), tokensOf(ptr(val.Fmt("PROFILE")))) {
+	if !patternsIntersect(tokensOf(ptr(val.String("PROFILE").ValDef)), tokensOf(ptr(val.Fmt("PROFILE").ValDef))) {
 		t.Error("a constant and the same literal pattern should intersect")
 	}
-	if patternsIntersect(tokensOf(ptr(val.String("PROFILE"))), tokensOf(ptr(val.Fmt("ORDER#{id}")))) {
+	if patternsIntersect(tokensOf(ptr(val.String("PROFILE").ValDef)), tokensOf(ptr(val.Fmt("ORDER#{id}").ValDef))) {
 		t.Error("PROFILE and ORDER#{id} should not intersect")
 	}
-	if !patternsIntersect(tokensOf(ptr(val.Number(1e6))), tokensOf(ptr(val.Number(1000000)))) {
+	if !patternsIntersect(tokensOf(ptr(val.Number(1e6).ValDef)), tokensOf(ptr(val.Number(1000000).ValDef))) {
 		t.Error("1e6 and 1000000 are the same number")
 	}
-	if patternsIntersect(tokensOf(ptr(val.Number(1.5))), tokensOf(ptr(val.Number(15)))) {
+	if patternsIntersect(tokensOf(ptr(val.Number(1.5).ValDef)), tokensOf(ptr(val.Number(15).ValDef))) {
 		t.Error("1.5 and 15 are different numbers")
 	}
-	if !patternsIntersect(tokensOf(nil), tokensOf(ptr(val.Fmt("PROFILE")))) {
+	if !patternsIntersect(tokensOf(nil), tokensOf(ptr(val.Fmt("PROFILE").ValDef))) {
 		t.Error("a missing sort key pattern should intersect anything")
 	}
-	if !patternsIntersect(tokensOf(ptr(val.FromField("id"))), tokensOf(ptr(val.Fmt("X")))) {
+	if !patternsIntersect(tokensOf(ptr(val.FromField("id").ValDef)), tokensOf(ptr(val.Fmt("X").ValDef))) {
 		t.Error("a key copied from a field should intersect anything")
 	}
 }
@@ -70,12 +70,12 @@ func TestCheckKeyOverlaps(t *testing.T) {
 		info := indexInfo{
 			EntityType:         name,
 			TableName:          table,
-			PartitionKey:       val.Fmt(pk),
+			PartitionKey:       val.Fmt(pk).ValDef,
 			Discriminator:      d,
 			AllowAmbiguousKeys: allow,
 		}
 		if sk != "" {
-			info.SortKey = ptr(val.Fmt(sk))
+			info.SortKey = ptr(val.Fmt(sk).ValDef)
 		}
 		return info
 	}
@@ -234,12 +234,12 @@ func TestCheckKeyOverlaps(t *testing.T) {
 			infos: []indexInfo{
 				func() indexInfo {
 					i := entity("Order", "t", "ORDER#{id}", "", nil, false)
-					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: val.Fmt("TENANT#{tenantID}"), SKPattern: ptr(val.Fmt("{id}"))}}
+					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: val.Fmt("TENANT#{tenantID}").ValDef, SKPattern: ptr(val.Fmt("{id}").ValDef)}}
 					return i
 				}(),
 				func() indexInfo {
 					i := entity("Note", "t", "NOTE#{id}", "", nil, false)
-					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: val.Fmt("TENANT#{tenantID}"), SKPattern: ptr(val.Fmt("{id}"))}}
+					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: val.Fmt("TENANT#{tenantID}").ValDef, SKPattern: ptr(val.Fmt("{id}").ValDef)}}
 					return i
 				}(),
 			},
@@ -313,7 +313,7 @@ func TestCheckTableDefinitions(t *testing.T) {
 	plainEmptyGSIs.GSIs = []table.GSIDefinition{}
 
 	entity := func(name string, def table.TableDefinition) indexInfo {
-		return indexInfo{EntityType: name, Table: def, TableName: def.Name, PartitionKey: val.Fmt(name + "#{id}")}
+		return indexInfo{EntityType: name, Table: def, TableName: def.Name, PartitionKey: val.Fmt(name + "#{id}").ValDef}
 	}
 	differ := `table "app": the indexes of User and Order use table definitions of that name that differ`
 

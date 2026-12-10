@@ -14,7 +14,7 @@
 //
 //	//go:generate ddb gen
 //
-//	var _ = indices.Add(index.PrimaryIndex[User]{...})
+//	var _ = indices.Add(index.Primary[User](...))
 //
 // Generate the code:
 //
