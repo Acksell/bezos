@@ -104,9 +104,40 @@ func (pi *PrimaryIndex[E]) Validate() error {
 		if err := gsi.Validate(); err != nil {
 			return fmt.Errorf("GSI %q: %w", gsi.Name(), err)
 		}
+		if err := pi.checkGSIOfTable(gsi.GSI); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// checkGSIOfTable checks that g is one of the GSIs of the table: a secondary
+// index of another GSI would write and query key attributes that the table
+// does not index.
+func (pi *PrimaryIndex[E]) checkGSIOfTable(g table.GSIDefinition) error {
+	for _, of := range pi.Table.GSIs {
+		if of.Name != g.Name {
+			continue
+		}
+		if of.KeyDefinitions != g.KeyDefinitions {
+			return fmt.Errorf("GSI %q: the secondary index has the key attributes %s, but the GSI of that name on table %q has %s",
+				g.Name, keyAttributes(g.KeyDefinitions), pi.Table.Name, keyAttributes(of.KeyDefinitions))
+		}
+		return nil
+	}
+	return fmt.Errorf("GSI %q: table %q has no GSI of that name; a secondary index must use one of the GSIs of its table",
+		g.Name, pi.Table.Name)
+}
+
+// keyAttributes describes the key attributes of d, such as "gsi1pk (S)
+// and gsi1sk (S)".
+func keyAttributes(d table.PrimaryKeyDefinition) string {
+	s := fmt.Sprintf("%s (%s)", d.PartitionKey.Name, d.PartitionKey.Kind)
+	if d.SortKey.Name != "" {
+		s += fmt.Sprintf(" and %s (%s)", d.SortKey.Name, d.SortKey.Kind)
+	}
+	return s
 }
 
 // isKeyAttribute reports whether name is a key attribute of the table or of
@@ -115,9 +146,6 @@ func (pi *PrimaryIndex[E]) isKeyAttribute(name string) bool {
 	defs := []table.PrimaryKeyDefinition{pi.Table.KeyDefinitions}
 	for _, gsi := range pi.Table.GSIs {
 		defs = append(defs, gsi.KeyDefinitions)
-	}
-	for _, si := range pi.Secondary {
-		defs = append(defs, si.GSI.KeyDefinitions)
 	}
 	for _, d := range defs {
 		if d.PartitionKey.Name == name || (d.SortKey.Name != "" && d.SortKey.Name == name) {

@@ -1,6 +1,7 @@
 package index
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/index/val"
@@ -85,6 +86,11 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
 				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
 			},
+		}, {
+			Name: "GSI2",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi2pk", Kind: table.KeyKindS},
+			},
 		}},
 	}
 	tests := []struct {
@@ -104,7 +110,7 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		{"table key", Discriminator{Attribute: "pk", Equals: "order"}, true},
 		{"GSI key", Discriminator{Attribute: "gsi1sk", Equals: "order"}, true},
 		{"GSI partition key", Discriminator{Attribute: "gsi1pk", Equals: "order"}, true},
-		{"key of a GSI not on the table", Discriminator{Attribute: "gsi2pk", Equals: "order"}, true},
+		{"key of the GSI the index declares", Discriminator{Attribute: "gsi2pk", Equals: "order"}, true},
 		{"named string type", Discriminator{Attribute: "type", Equals: testKind("order")}, false},
 		{"named integer type", Discriminator{Attribute: "type", Equals: testLevel(2)}, false},
 		{"TTL attribute", Discriminator{Attribute: "ttl", Equals: "order"}, true},
@@ -121,12 +127,7 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 				PartitionKey:  val.Fmt("{id}"),
 				Discriminator: &tt.d,
 				Secondary: []SecondaryIndex{{
-					GSI: table.GSIDefinition{
-						Name: "GSI2",
-						KeyDefinitions: table.PrimaryKeyDefinition{
-							PartitionKey: table.KeyDef{Name: "gsi2pk", Kind: table.KeyKindS},
-						},
-					},
+					GSI:       tbl.GSIs[1],
 					Partition: val.Fmt("{id}"),
 				}},
 			}
@@ -250,5 +251,73 @@ func TestSecondaryIndex_KeyDefinition(t *testing.T) {
 	}
 	if keyDef.SortKey.Kind != table.KeyKindN {
 		t.Errorf("SortKey.Kind = %q, want %q", keyDef.SortKey.Kind, table.KeyKindN)
+	}
+}
+
+// A secondary index must be one of the GSIs of its table.
+func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
+	gsi := func(name, pk, sk string) table.GSIDefinition {
+		def := table.GSIDefinition{Name: name, KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: pk, Kind: table.KeyKindS},
+		}}
+		if sk != "" {
+			def.KeyDefinitions.SortKey = table.KeyDef{Name: sk, Kind: table.KeyKindS}
+		}
+		return def
+	}
+	tbl := table.TableDefinition{
+		Name: "app",
+		KeyDefinitions: table.PrimaryKeyDefinition{
+			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		},
+		GSIs: []table.GSIDefinition{gsi("GSI1", "gsi1pk", "gsi1sk"), gsi("ByOwner", "owner", "")},
+	}
+	numbered := gsi("GSI1", "gsi1pk", "gsi1sk")
+	numbered.KeyDefinitions.SortKey.Kind = table.KeyKindN
+
+	tests := []struct {
+		name    string
+		gsi     table.GSIDefinition
+		wantErr string // a substring of the error; empty means no error
+	}{
+		{"a GSI of the table", tbl.GSIs[0], ""},
+		{"another GSI of the table", tbl.GSIs[1], ""},
+		{"a copy of a GSI of the table", gsi("GSI1", "gsi1pk", "gsi1sk"), ""},
+		{"a name the table does not have", gsi("GSI9", "gsi1pk", "gsi1sk"), `GSI "GSI9": table "app" has no GSI of that name`},
+		{"a name in other letters", gsi("gsi1", "gsi1pk", "gsi1sk"), `GSI "gsi1": table "app" has no GSI of that name`},
+		{"other key attributes", gsi("GSI1", "gsi2pk", "gsi2sk"),
+			`GSI "GSI1": the secondary index has the key attributes gsi2pk (S) and gsi2sk (S), but the GSI of that name on table "app" has gsi1pk (S) and gsi1sk (S)`},
+		{"no sort key where the table's GSI has one", gsi("GSI1", "gsi1pk", ""),
+			`the secondary index has the key attributes gsi1pk (S), but the GSI of that name on table "app" has gsi1pk (S) and gsi1sk (S)`},
+		{"a sort key where the table's GSI has none", gsi("ByOwner", "owner", "created"),
+			`the secondary index has the key attributes owner (S) and created (S), but the GSI of that name on table "app" has owner (S)`},
+		{"a key attribute of another type", numbered,
+			`the secondary index has the key attributes gsi1pk (S) and gsi1sk (N), but the GSI of that name on table "app" has gsi1pk (S) and gsi1sk (S)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			idx := PrimaryIndex[TestEntity]{
+				Table:        tbl,
+				PartitionKey: val.Fmt("{id}"),
+				Secondary:    []SecondaryIndex{{GSI: tt.gsi, Partition: val.Fmt("{id}")}},
+			}
+			err := idx.Validate()
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("unexpected error: %v", err)
+			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
+				t.Errorf("got %v, want an error with %q", err, tt.wantErr)
+			}
+		})
+	}
+
+	// A table without GSIs has none to declare.
+	idx := PrimaryIndex[TestEntity]{
+		Table:        table.TableDefinition{Name: "plain", KeyDefinitions: tbl.KeyDefinitions},
+		PartitionKey: val.Fmt("{id}"),
+		Secondary:    []SecondaryIndex{{GSI: tbl.GSIs[0], Partition: val.Fmt("{id}")}},
+	}
+	if err := idx.Validate(); err == nil || !strings.Contains(err.Error(), `table "plain" has no GSI of that name`) {
+		t.Errorf("got %v, want an error that table plain has no such GSI", err)
 	}
 }
