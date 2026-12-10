@@ -307,6 +307,20 @@ func TestCheckTableDefinitions(t *testing.T) {
 	// The same definition, written out a second time.
 	again := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: []table.GSIDefinition{gsi}}
 	other := table.TableDefinition{Name: "other", KeyDefinitions: otherKeys.KeyDefinitions}
+	// Definitions that differ only in ways that do not change the table.
+	plain := table.TableDefinition{Name: "app", KeyDefinitions: keys}
+	plainEmptyGSIs := plain
+	plainEmptyGSIs.GSIs = []table.GSIDefinition{}
+	byOwner := table.GSIDefinition{Name: "ByOwner", KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "owner", Kind: table.KeyKindS},
+	}}
+	twoGSIs := app
+	twoGSIs.GSIs = []table.GSIDefinition{gsi, byOwner}
+	twoGSIsReversed := app
+	twoGSIsReversed.GSIs = []table.GSIDefinition{byOwner, gsi}
+	unusedKind := app
+	unusedKind.GSIs = []table.GSIDefinition{gsi}
+	unusedKind.GSIs[0].KeyDefinitions.SortKey.Kind = table.KeyKindN
 
 	entity := func(name string, def table.TableDefinition) indexInfo {
 		return indexInfo{EntityType: name, Table: def, TableName: def.Name, PartitionKey: val.Fmt(name + "#{id}")}
@@ -320,6 +334,9 @@ func TestCheckTableDefinitions(t *testing.T) {
 	}{
 		{"one definition", []indexInfo{entity("User", app), entity("Order", app)}, nil},
 		{"the same definition twice", []indexInfo{entity("User", app), entity("Order", again)}, nil},
+		{"no GSIs, as nil and as an empty list", []indexInfo{entity("User", plain), entity("Order", plainEmptyGSIs)}, nil},
+		{"the GSIs in another order", []indexInfo{entity("User", twoGSIs), entity("Order", twoGSIsReversed)}, nil},
+		{"a type for a sort key the GSI does not have", []indexInfo{entity("User", app), entity("Order", unusedKind)}, nil},
 		{"tables of other names", []indexInfo{entity("User", app), entity("Order", other)}, nil},
 		{"other key attributes", []indexInfo{entity("User", app), entity("Order", otherKeys)}, []string{differ}},
 		{"a key attribute of another type", []indexInfo{entity("User", app), entity("Order", otherKind)}, []string{differ}},
