@@ -23,8 +23,11 @@ type indexInfo struct {
 	PartitionKey val.ValDef
 	SortKey      *val.ValDef
 	GSIs         []gsiInfo
-	IsVersioned  bool
-	Fields       []fieldInfo
+	// UndeclaredGSIs are the GSIs of the table that the entity's items are
+	// in although the index does not declare them; see undeclaredGSI.
+	UndeclaredGSIs []undeclaredGSI
+	IsVersioned    bool
+	Fields         []fieldInfo
 
 	Discriminator *index.Discriminator
 	// DiscriminatorSet is the Go statement that sets the entity's field for
@@ -45,6 +48,21 @@ type gsiInfo struct {
 	PKPattern val.ValDef
 	SKDef     string
 	SKPattern *val.ValDef
+}
+
+// undeclaredGSI is a GSI of an entity's table that the entity's index does
+// not declare in Secondary, while the entity's items have the GSI's key
+// attributes: in fields of the entity's own, or as key attributes of the
+// table. DynamoDB puts every item that has the key attributes of a GSI in
+// that GSI, so the entity's items are in it.
+type undeclaredGSI struct {
+	Name string
+	// Attributes are the key attributes of the GSI: its partition key and,
+	// when it has one, its sort key.
+	Attributes []string
+	// Field is a key attribute of the GSI that the entity stores in a field
+	// of its own.
+	Field string
 }
 
 // fieldInfo holds metadata about an entity struct field.

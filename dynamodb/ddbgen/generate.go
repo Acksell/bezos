@@ -78,6 +78,10 @@ func Generate(opts GenerateOptions) error {
 		return err
 	}
 
+	if err := checkUndeclaredGSIs(indexInfos); err != nil {
+		return err
+	}
+
 	warnings, err := checkKeyOverlaps(indexInfos)
 	for _, w := range warnings {
 		fmt.Fprint(os.Stderr, w)
@@ -219,12 +223,49 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		IsVersioned:  isVersioned,
 		Fields:       fields,
 
+		UndeclaredGSIs: undeclaredGSIs(tbl, gsis, entityType, fieldTag),
+
 		Discriminator:      discriminator,
 		DiscriminatorSet:   discriminatorSet,
 		AllowAmbiguousKeys: allowAmbiguousKeys,
 		TagKey:             tagKey,
 		FieldTag:           fieldTag,
 	}, nil
+}
+
+// undeclaredGSIs returns the GSIs of the table that are not among declared,
+// and whose key attributes the entity's items have, with at least one stored
+// in a field of the entity's own.
+func undeclaredGSIs(tbl table.TableDefinition, declared []gsiInfo, entityType reflect.Type, fieldTag string) []undeclaredGSI {
+	if entityType.Kind() != reflect.Struct {
+		return nil
+	}
+	tableKey := func(attr string) bool {
+		return attr == tbl.KeyDefinitions.PartitionKey.Name || attr == tbl.KeyDefinitions.SortKey.Name
+	}
+	var out []undeclaredGSI
+	for _, gsi := range tbl.GSIs {
+		if slices.ContainsFunc(declared, func(d gsiInfo) bool { return d.Name == gsi.Name }) {
+			continue
+		}
+		attrs := []string{gsi.KeyDefinitions.PartitionKey.Name}
+		if sk := gsi.KeyDefinitions.SortKey.Name; sk != "" {
+			attrs = append(attrs, sk)
+		}
+		// An item is in the GSI only when it has all its key attributes.
+		// The generated puts write the key attributes of the table.
+		stored := !slices.ContainsFunc(attrs, func(attr string) bool {
+			_, ok := lookupAttribute(entityType, attr, fieldTag)
+			return !ok && !tableKey(attr)
+		})
+		// A GSI with only key attributes of the table has every item, whatever
+		// the struct stores.
+		field := slices.IndexFunc(attrs, func(attr string) bool { return !tableKey(attr) })
+		if stored && field >= 0 {
+			out = append(out, undeclaredGSI{Name: gsi.Name, Attributes: attrs, Field: attrs[field]})
+		}
+	}
+	return out
 }
 
 // discriminatorRoot stands for the entity variable in the code that
