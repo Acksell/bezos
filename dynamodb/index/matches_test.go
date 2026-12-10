@@ -261,12 +261,26 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		Discriminator: &Discriminator{Attribute: "kind", Equals: matchVersion(7)},
 	}
 
+	// The literal text of the partition key ends in "é" as one code point,
+	// U+00E9.
+	accented := PrimaryIndex[matchEntity]{
+		Table:        tbl(table.KeyKindS),
+		PartitionKey: val.Fmt("CAF\u00e9#{id}"),
+		SortKey:      val.Fmt("{created}").Ptr(),
+	}
+
 	tests := []struct {
 		name string
 		idx  PrimaryIndex[matchEntity]
 		item map[string]types.AttributeValue
 		want bool
 	}{
+		{"literal text in other letter case", order, item("pk", s("tenant#t1"), "sk", s("ORDER#7")), false},
+		{"literal text with an accent, encoded the same way", accented, item("pk", s("CAF\u00e9#7"), "sk", s("2026")), true},
+		{"literal text with an accent, encoded as a letter and a combining accent", accented, item("pk", s("CAFe\u0301#7"), "sk", s("2026")), false},
+		{"number constant, other in the 37th digit", numbered, item("pk", s("USER#7"), "sk", n("100.0000000000000000000000000000000001")), false},
+		{"number constant, written with 38 digits", numbered, item("pk", s("USER#7"), "sk", n("100.00000000000000000000000000000000000")), true},
+
 		{"both keys fit", order, item("pk", s("TENANT#t1"), "sk", s("ORDER#7")), true},
 		{"other sort key", order, item("pk", s("TENANT#t1"), "sk", s("NOTE#7")), false},
 		{"other partition key", order, item("pk", s("USER#t1"), "sk", s("ORDER#7")), false},
@@ -342,6 +356,7 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		{"nested discriminator, a map where the value should be", archived, item("pk", s("p1"), "sk", s("2026"),
 			"meta", nested("info", map[string]types.AttributeValue{"kind": &types.AttributeValueMemberM{}})), false},
 		{"nested discriminator, at the top instead", archived, item("pk", s("p1"), "sk", s("2026"), "kind", s("archived")), false},
+		{"nested discriminator, an attribute with the path as its name", archived, item("pk", s("p1"), "sk", s("2026"), "meta.info.kind", s("archived")), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -349,5 +364,21 @@ func TestPrimaryIndexMatches(t *testing.T) {
 				t.Errorf("Matches = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// The examples in the comment of patternFits.
+func TestPatternFitsExamplesOfItsComment(t *testing.T) {
+	parts := val.Fmt("ORDER#{id}#LINE#{line}").Format.Parts
+	for key, want := range map[string]bool{
+		"ORDER#7#LINE#2":        true,
+		"ORDER##LINE#":          true,
+		"ORDER#a#LINE#b#LINE#c": true,
+		"ORDER#7":               false,
+		"X#ORDER#7#LINE#2":      false,
+	} {
+		if got := patternFits(parts, key); got != want {
+			t.Errorf("patternFits(%q) = %v, want %v", key, got, want)
+		}
 	}
 }
