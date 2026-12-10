@@ -2486,6 +2486,286 @@ func (q TaggedPrimaryQuery) IdLessThanOrEqual(id string) ddbsdk.QueryDef[Tagged]
 }
 
 // =============================================================================
+// Revision Index Wrapper
+// =============================================================================
+
+// RevisionIndexUtil wraps the PrimaryIndex with strongly-typed methods.
+type RevisionIndexUtil struct {
+	o  sync.Once
+	pi *index.PrimaryIndex[Revision]
+}
+
+// Definition returns the underlying PrimaryIndex, resolving it lazily on first call.
+func (idx *RevisionIndexUtil) Definition() *index.PrimaryIndex[Revision] {
+	idx.o.Do(func() { idx.pi = indices.Get[Revision]() })
+	return idx.pi
+}
+
+// RevisionIndex is the typed wrapper for Revision operations.
+var RevisionIndex RevisionIndexUtil
+
+// PrimaryKey creates a primary key from explicit parameters.
+func (idx *RevisionIndexUtil) PrimaryKey(docID string, version int) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "DOC#" + docID,
+			SortKey:      version,
+		},
+	}
+}
+
+// PrimaryKeyFrom creates the primary key from a Revision entity.
+func (idx *RevisionIndexUtil) PrimaryKeyFrom(e *Revision) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Table.KeyDefinitions,
+		Values: table.PrimaryKeyValues{
+			PartitionKey: "DOC#" + e.DocID,
+			SortKey:      e.Version,
+		},
+	}
+}
+
+// GSIKeysFrom creates all GSI keys from a Revision entity.
+func (idx *RevisionIndexUtil) GSIKeysFrom(e *Revision) []table.PrimaryKey {
+	return []table.PrimaryKey{
+		{
+			Definition: idx.Definition().Secondary[0].KeyDefinition(),
+			Values: table.PrimaryKeyValues{
+				PartitionKey: e.Digest,
+				SortKey:      e.Size,
+			},
+		},
+	}
+}
+
+// UnsafePut creates a Put operation without optimistic locking.
+func (idx *RevisionIndexUtil) UnsafePut(e *Revision) *ddbsdk.Put {
+	return ddbsdk.NewUnsafePut(idx.Definition().Table, idx.PrimaryKeyFrom(e), e).WithGSIKeys(idx.GSIKeysFrom(e)...)
+}
+
+// Get describes the lookup of one Revision by its key. Pass it to
+// [ddbsdk.Client.Get].
+func (idx *RevisionIndexUtil) Get(docID string, version int) ddbsdk.GetDef[Revision] {
+	return ddbsdk.NewGet[Revision](idx.Definition().Table, idx.PrimaryKey(docID, version))
+}
+
+// Decode decodes a raw item into Revision. It decodes any item,
+// whatever entity it holds.
+func (idx *RevisionIndexUtil) Decode(item map[string]types.AttributeValue) (Revision, error) {
+	return ddbsdk.Decode[Revision](item)
+}
+
+// DecodeMany decodes the items of a batch or a transaction into
+// []Revision, in the order of the items. Use it when all the items
+// are of this entity, such as after looking up many of them:
+//
+//	res, err := db.GetItemsBatch(ctx, lookups...)
+//	list, err := RevisionIndex.DecodeMany(res.Items)
+//
+// Like Decode, it decodes every item, whatever entity it holds.
+func (idx *RevisionIndexUtil) DecodeMany(items []ddbsdk.TableItem) ([]Revision, error) {
+	return ddbsdk.DecodeMany[Revision](items)
+}
+
+// Delete creates a Delete operation.
+func (idx *RevisionIndexUtil) Delete(docID string, version int) *ddbsdk.Delete {
+	return ddbsdk.NewDelete(idx.Definition().Table, idx.PrimaryKey(docID, version))
+}
+
+// UnsafeUpdate creates an Update operation without optimistic locking.
+func (idx *RevisionIndexUtil) UnsafeUpdate(docID string, version int) *ddbsdk.UnsafeUpdate {
+	return ddbsdk.NewUnsafeUpdate(idx.Definition().Table, idx.PrimaryKey(docID, version))
+}
+
+// EnsureExists creates a ConditionCheck that asserts an item with this primary key exists.
+// Use this in transactions for referential integrity checks.
+func (idx *RevisionIndexUtil) EnsureExists(docID string, version int) *ddbsdk.ConditionCheck {
+	return ddbsdk.NewConditionCheck(
+		idx.Definition().Table,
+		idx.PrimaryKey(docID, version),
+		expression.AttributeExists(expression.Name(idx.Definition().Table.KeyDefinitions.PartitionKey.Name)),
+	)
+}
+
+// ByDigestKey creates a key for querying the ByDigest GSI.
+func (idx *RevisionIndexUtil) ByDigestKey(digest []byte, size int64) table.PrimaryKey {
+	return table.PrimaryKey{
+		Definition: idx.Definition().Secondary[0].KeyDefinition(),
+		Values: table.PrimaryKeyValues{
+			PartitionKey: digest,
+			SortKey:      size,
+		},
+	}
+}
+
+// -------------------------------------------------------------------------
+// Primary Index Query Builder
+// -------------------------------------------------------------------------
+
+// RevisionPrimaryQuery is a query builder for the primary index.
+type RevisionPrimaryQuery struct {
+	idx *RevisionIndexUtil
+	qd  ddbsdk.QueryDef[Revision]
+}
+
+// Build returns the underlying QueryDef, implementing ddbsdk.QueryBuilder.
+func (q RevisionPrimaryQuery) Build() ddbsdk.QueryDef[Revision] { return q.qd }
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing ddbsdk.EventuallyConsistentQueryBuilder.
+func (q RevisionPrimaryQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Revision] { return q.qd }
+
+var _ ddbsdk.QueryBuilder[Revision] = RevisionPrimaryQuery{}
+
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Revision; see ddbsdk.QueryDef.Projection.
+func (q RevisionPrimaryQuery) Projection[P any]() ddbsdk.QueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
+// Partition creates a query for the given partition key on the primary index.
+//
+// The query returns every item of the partition: the sort key of Revision does
+// not begin with fixed text that would tell its items apart from other entities
+// stored there.
+func (idx *RevisionIndexUtil) Partition(docID string) RevisionPrimaryQuery {
+	return RevisionPrimaryQuery{
+		idx: idx,
+		qd:  ddbsdk.PartitionQueryOf[Revision](idx.Definition().Table, "DOC#"+docID),
+	}
+}
+
+// VersionEquals sets the version of the sort key and returns the final
+// QueryDef.
+//
+// The query reads only the sort key with that version.
+func (q RevisionPrimaryQuery) VersionEquals(version int) ddbsdk.QueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.Equals(version))
+}
+
+// VersionBetween reads the sort keys whose version is from versionStart to
+// versionEnd, both included. It returns the final QueryDef.
+func (q RevisionPrimaryQuery) VersionBetween(versionStart, versionEnd int) ddbsdk.QueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.Between(versionStart, versionEnd))
+}
+
+// VersionGreaterThan reads the sort keys whose version sorts after the given
+// one. It returns the final QueryDef.
+func (q RevisionPrimaryQuery) VersionGreaterThan(version int) ddbsdk.QueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan(version))
+}
+
+// VersionGreaterThanOrEqual reads the sort keys whose version is the given one
+// or sorts after it. It returns the final QueryDef.
+func (q RevisionPrimaryQuery) VersionGreaterThanOrEqual(version int) ddbsdk.QueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual(version))
+}
+
+// VersionLessThan reads the sort keys whose version sorts before the given one.
+// It returns the final QueryDef.
+func (q RevisionPrimaryQuery) VersionLessThan(version int) ddbsdk.QueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan(version))
+}
+
+// VersionLessThanOrEqual reads the sort keys whose version is the given one or
+// sorts before it. It returns the final QueryDef.
+func (q RevisionPrimaryQuery) VersionLessThanOrEqual(version int) ddbsdk.QueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(version))
+}
+
+// -------------------------------------------------------------------------
+// RevisionIndexByDigest - Query-only GSI Wrapper
+// -------------------------------------------------------------------------
+
+// RevisionIndexByDigestUtil is the type of [RevisionIndexByDigest].
+type RevisionIndexByDigestUtil struct {
+	primary *RevisionIndexUtil
+}
+
+// RevisionIndexByDigest queries the ByDigest GSI of Revision.
+//
+// DynamoDB reads a GSI only with eventual consistency, so a query may miss a
+// write made just before it. Its queries therefore run on the eventually
+// consistent reader of a *ddbsdk.Client:
+//
+//	client.EventuallyConsistent().NewQuery(RevisionIndexByDigest.Partition(...))
+//
+// client.NewQuery does not compile with them.
+var RevisionIndexByDigest = RevisionIndexByDigestUtil{primary: &RevisionIndex}
+
+// RevisionByDigestQuery is a query builder for the ByDigest GSI.
+type RevisionByDigestQuery struct {
+	idx *RevisionIndexByDigestUtil
+	qd  ddbsdk.GSIQueryDef[Revision]
+}
+
+// BuildEventuallyConsistent returns the underlying QueryDef, implementing
+// ddbsdk.EventuallyConsistentQueryBuilder. A GSI query has no Build() method,
+// so it does not implement ddbsdk.QueryBuilder: a GSI cannot be read with
+// strong consistency.
+func (q RevisionByDigestQuery) BuildEventuallyConsistent() ddbsdk.QueryDef[Revision] {
+	return q.qd.BuildEventuallyConsistent()
+}
+
+var _ ddbsdk.EventuallyConsistentQueryBuilder[Revision] = RevisionByDigestQuery{}
+
+// Projection reads only the attributes of P, a struct that holds some of
+// the attributes of Revision; see ddbsdk.QueryDef.Projection.
+func (q RevisionByDigestQuery) Projection[P any]() ddbsdk.GSIQueryDef[P] {
+	return q.qd.Projection[P]()
+}
+
+// Partition creates a query for the given partition key on the ByDigest GSI.
+//
+// The query returns every item of the partition: the sort key of Revision does
+// not begin with fixed text that would tell its items apart from other entities
+// stored there.
+func (idx RevisionIndexByDigestUtil) Partition(digest []byte) RevisionByDigestQuery {
+	return RevisionByDigestQuery{
+		idx: &idx,
+		qd: ddbsdk.PartitionQueryOf[Revision](idx.primary.Definition().Table, digest).
+			OnIndex("ByDigest"),
+	}
+}
+
+// SizeEquals sets the size of the sort key and returns the final query.
+//
+// The query reads only the sort key with that size.
+func (q RevisionByDigestQuery) SizeEquals(size int64) ddbsdk.GSIQueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.Equals(size))
+}
+
+// SizeBetween reads the sort keys whose size is from sizeStart to sizeEnd, both
+// included. It returns the final query.
+func (q RevisionByDigestQuery) SizeBetween(sizeStart, sizeEnd int64) ddbsdk.GSIQueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.Between(sizeStart, sizeEnd))
+}
+
+// SizeGreaterThan reads the sort keys whose size sorts after the given one. It
+// returns the final query.
+func (q RevisionByDigestQuery) SizeGreaterThan(size int64) ddbsdk.GSIQueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThan(size))
+}
+
+// SizeGreaterThanOrEqual reads the sort keys whose size is the given one or
+// sorts after it. It returns the final query.
+func (q RevisionByDigestQuery) SizeGreaterThanOrEqual(size int64) ddbsdk.GSIQueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.GreaterThanOrEqual(size))
+}
+
+// SizeLessThan reads the sort keys whose size sorts before the given one. It
+// returns the final query.
+func (q RevisionByDigestQuery) SizeLessThan(size int64) ddbsdk.GSIQueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.LessThan(size))
+}
+
+// SizeLessThanOrEqual reads the sort keys whose size is the given one or sorts
+// before it. It returns the final query.
+func (q RevisionByDigestQuery) SizeLessThanOrEqual(size int64) ddbsdk.GSIQueryDef[Revision] {
+	return q.qd.WithSKCondition(ddbsdk.LessThanOrEqual(size))
+}
+
+// =============================================================================
 // User Index Wrapper
 // =============================================================================
 

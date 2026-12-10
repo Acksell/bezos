@@ -39,11 +39,11 @@ type indexInfo struct {
 
 // gsiInfo holds GSI data extracted from a SecondaryIndex.
 type gsiInfo struct {
-	Name      string
-	Index     int
-	PKDef     string
+	Name  string
+	Index int
+	// Keys are the key attributes of the GSI, as the table defines them.
+	Keys      table.PrimaryKeyDefinition
 	PKPattern val.ValDef
-	SKDef     string
 	SKPattern *val.ValDef
 }
 
@@ -52,6 +52,10 @@ type fieldInfo struct {
 	Name string
 	Tag  string
 	Type string
+	// Kind is the type of key attribute that holds the value of the field
+	// as it is: a string (S), a number (N) or binary data (B). It is empty
+	// for a field of any other type, such as a time or a pointer.
+	Kind table.KeyKind
 }
 
 // =============================================================================
@@ -99,7 +103,11 @@ type keyData struct {
 	LiteralPrefix    string
 	// parts are the pieces the key is built from, in order. It is nil for
 	// a constant key.
-	parts       []keyPart
+	parts []keyPart
+	// asIs is true when the key is the value of its one field as it is, and
+	// not text built from it. The key of a number or binary key attribute
+	// that is copied from a field is.
+	asIs        bool
 	UsesFmt     bool
 	UsesStrconv bool
 	UsesTime    bool

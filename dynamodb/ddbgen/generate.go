@@ -165,9 +165,8 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 			gsis = append(gsis, gsiInfo{
 				Name:      sec.GSI.Name,
 				Index:     i,
-				PKDef:     sec.GSI.KeyDefinitions.PartitionKey.Name,
+				Keys:      sec.GSI.KeyDefinitions,
 				PKPattern: sec.Partition,
-				SKDef:     sec.GSI.KeyDefinitions.SortKey.Name,
 				SKPattern: sec.Sort,
 			})
 		}
@@ -190,6 +189,7 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 				Name: f.Name,
 				Tag:  tag,
 				Type: reflectTypeString(f.Type),
+				Kind: keyKindOf(f.Type),
 			})
 		}
 	}
@@ -444,6 +444,25 @@ func lookupAttributeIn(t reflect.Type, name, fieldTag string, visited map[reflec
 		}
 	}
 	return nil, false
+}
+
+// keyKindOf is the type of key attribute that holds a value of the Go type t
+// as it is: S for a string, N for an integer or a float, B for a []byte. It
+// is empty for any other type.
+func keyKindOf(t reflect.Type) table.KeyKind {
+	switch t.Kind() {
+	case reflect.String:
+		return table.KeyKindS
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return table.KeyKindN
+	case reflect.Slice:
+		if t.Elem().Kind() == reflect.Uint8 {
+			return table.KeyKindB
+		}
+	}
+	return ""
 }
 
 // reflectTypeString returns a string representation of a reflect.Type.

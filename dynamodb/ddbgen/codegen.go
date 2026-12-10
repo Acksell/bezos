@@ -12,6 +12,7 @@ import (
 
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // =============================================================================
@@ -175,7 +176,8 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 		tagMap[f.Tag] = f
 	}
 
-	pkData, err := buildKeyData(idx.PartitionKey, tagMap, false, idx.EntityType)
+	keys := idx.Table.KeyDefinitions
+	pkData, err := buildKeyData(idx.PartitionKey, keys.PartitionKey, tagMap, false, idx.EntityType)
 	if err != nil {
 		return indexData{}, fmt.Errorf("partition key: %w", err)
 	}
@@ -194,7 +196,7 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 	}
 
 	if idx.SortKey != nil && !idx.SortKey.IsZero() {
-		skData, err := buildKeyData(*idx.SortKey, tagMap, true, idx.EntityType)
+		skData, err := buildKeyData(*idx.SortKey, keys.SortKey, tagMap, true, idx.EntityType)
 		if err != nil {
 			return indexData{}, fmt.Errorf("sort key: %w", err)
 		}
@@ -214,7 +216,7 @@ func buildIndexData(idx indexInfo) (indexData, error) {
 }
 
 func buildGSIData(gsi gsiInfo, tagMap map[string]fieldInfo, entityType string) (gsiData, error) {
-	pkData, err := buildKeyData(gsi.PKPattern, tagMap, false, entityType)
+	pkData, err := buildKeyData(gsi.PKPattern, gsi.Keys.PartitionKey, tagMap, false, entityType)
 	if err != nil {
 		return gsiData{}, fmt.Errorf("partition key: %w", err)
 	}
@@ -226,7 +228,7 @@ func buildGSIData(gsi gsiInfo, tagMap map[string]fieldInfo, entityType string) (
 	}
 
 	if gsi.SKPattern != nil && !gsi.SKPattern.IsZero() {
-		skData, err := buildKeyData(*gsi.SKPattern, tagMap, true, entityType)
+		skData, err := buildKeyData(*gsi.SKPattern, gsi.Keys.SortKey, tagMap, true, entityType)
 		if err != nil {
 			return gsiData{}, fmt.Errorf("sort key: %w", err)
 		}
@@ -237,10 +239,56 @@ func buildGSIData(gsi gsiInfo, tagMap map[string]fieldInfo, entityType string) (
 	return data, nil
 }
 
-func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, entityType string) (keyData, error) {
+// kindDoc names a type of key attribute in an error.
+func kindDoc(kind table.KeyKind) string {
+	switch kind {
+	case table.KeyKindS:
+		return "a string (S)"
+	case table.KeyKindN:
+		return "a number (N)"
+	case table.KeyKindB:
+		return "binary data (B)"
+	}
+	return fmt.Sprintf("of the unknown type %q", string(kind))
+}
+
+// kindError is the error of a key value that the key attribute def cannot
+// hold. written is the key value as the index declares it, and gives is
+// what it gives.
+func kindError(written, gives string, def table.KeyDef) error {
+	var use string
+	switch def.Kind {
+	case table.KeyKindS:
+		use = " Use val.Fmt or val.String."
+	case table.KeyKindN:
+		use = " Use val.Number for a constant number, or val.FromField for a number field."
+	case table.KeyKindB:
+		use = " Use val.Bytes for constant bytes, or val.FromField for a []byte field."
+	}
+	return fmt.Errorf("%s gives %s, but the key attribute %q is %s.%s", written, gives, def.Name, kindDoc(def.Kind), use)
+}
+
+// buildKeyData is the template data of the key that vd declares for the key
+// attribute def. The table definition says whether def holds a string, a
+// number or binary data, and the key must give that.
+func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, isSortKey bool, entityType string) (keyData, error) {
 	// Handle constant values
 	if vd.Const != nil {
 		kind := vd.Const.Kind
+		if table.KeyKind(kind) != def.Kind {
+			written := fmt.Sprintf("val.String(%q)", fmt.Sprint(vd.Const.Value))
+			switch kind {
+			case val.SpecKindN:
+				written = fmt.Sprintf("val.Number(%v)", vd.Const.Value)
+			case val.SpecKindB:
+				if b, ok := vd.Const.Value.([]byte); ok {
+					written = fmt.Sprintf("val.Bytes(%q)", base64.StdEncoding.EncodeToString(b))
+				} else {
+					written = fmt.Sprintf("val.Bytes(%q)", fmt.Sprint(vd.Const.Value))
+				}
+			}
+			return keyData{}, kindError(written, kindDoc(table.KeyKind(kind)), def)
+		}
 		var formatExpr string
 		var constVal string
 		switch kind {
@@ -289,6 +337,18 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 			parts:    []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
 			UsesTime: pType == "time.Time",
 		}
+		if def.Kind != table.KeyKindS {
+			// A number or binary key attribute holds the value of the field
+			// as it is, so the field must be of that type.
+			if field.Kind != def.Kind {
+				gives := "a value of the Go type " + field.Type
+				if field.Kind != "" {
+					gives = kindDoc(field.Kind)
+				}
+				return keyData{}, kindError(fmt.Sprintf("val.FromField(%q)", vd.FromField), gives, def)
+			}
+			kd.asIs = true
+		}
 		if err := kd.setExprs(); err != nil {
 			return keyData{}, err
 		}
@@ -300,6 +360,15 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		return keyData{}, fmt.Errorf("ValDef has no value source")
 	}
 	spec := vd.Format
+	// A pattern builds text. Only a pattern without fields can be of
+	// another type.
+	kind := table.KeyKindS
+	if spec.IsConstant() && spec.Kind != "" {
+		kind = table.KeyKind(spec.Kind)
+	}
+	if kind != def.Kind {
+		return keyData{}, kindError(fmt.Sprintf("val.Fmt(%q)", spec.Raw), kindDoc(kind), def)
+	}
 
 	if spec.IsConstant() {
 		formatExpr := fmt.Sprintf("%q", spec.Raw)
@@ -356,6 +425,9 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 // that builds a key of the entity, or a part of one, goes through it: the
 // key functions, the key of an entity, and the sort key conditions.
 func (kd keyData) fieldExpr(part keyPart, value string) (conversionResult, error) {
+	if kd.asIs {
+		return conversionResult{Expr: value}, nil
+	}
 	res, err := generateConversionExpr(*part.spec, value, kd.Params[part.param].FieldType)
 	if err != nil {
 		return conversionResult{}, fmt.Errorf("field %q: %w", part.spec.Value, err)
