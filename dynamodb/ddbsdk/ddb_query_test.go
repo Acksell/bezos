@@ -518,6 +518,18 @@ func TestQuery_OnGSI(t *testing.T) {
 	}
 }
 
+// A query on an index the table does not have fails before it is sent. It
+// used to go out with the key attributes of the table.
+func TestQuery_OnAnIndexTheTableDoesNotHave(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
+
+	q := PartitionQuery(queryTestTable, "user#1").OnIndex("ByEmail")
+	_, err := db.EventuallyConsistent().NewQuery(q).QueryAll(context.Background())
+	if err == nil || err.Error() != `table "query-test-table" has no GSI "ByEmail"` {
+		t.Fatalf("got %v, want an error that the table has no GSI ByEmail", err)
+	}
+}
+
 // A query read with strong consistency can also be read eventually.
 var _ EventuallyConsistentQueryBuilder[map[string]types.AttributeValue] = QueryBuilder[map[string]types.AttributeValue](nil)
 

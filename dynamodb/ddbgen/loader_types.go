@@ -3,6 +3,7 @@ package ddbgen
 import (
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 // =============================================================================
@@ -12,8 +13,10 @@ import (
 // indexInfo holds the data extracted from a PrimaryIndex variable.
 // Used by code generation to build type-safe accessor functions.
 type indexInfo struct {
-	VarName      string
-	EntityType   string
+	VarName    string
+	EntityType string
+	// Table is the table definition of the index; TableName is its name.
+	Table        table.TableDefinition
 	TableName    string
 	PKDefName    string
 	SKDefName    string

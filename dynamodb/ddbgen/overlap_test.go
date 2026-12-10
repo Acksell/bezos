@@ -6,6 +6,7 @@ import (
 
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 func TestPatternsIntersect(t *testing.T) {
@@ -282,3 +283,84 @@ func TestCheckKeyOverlaps(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestCheckTableDefinitions(t *testing.T) {
+	keys := table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	}
+	gsi := table.GSIDefinition{Name: "GSI1", KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+	}}
+	app := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: []table.GSIDefinition{gsi}}
+
+	otherKeys := app
+	otherKeys.KeyDefinitions.SortKey = table.KeyDef{}
+	otherKind := app
+	otherKind.KeyDefinitions.SortKey.Kind = table.KeyKindN
+	noGSI := app
+	noGSI.GSIs = nil
+	otherGSI := app
+	otherGSI.GSIs = []table.GSIDefinition{{Name: "GSI1", KeyDefinitions: keys}}
+	withTTL := app
+	withTTL.TimeToLiveKey = "expires"
+	// The same definition, written out a second time.
+	again := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: []table.GSIDefinition{gsi}}
+	other := table.TableDefinition{Name: "other", KeyDefinitions: otherKeys.KeyDefinitions}
+	// The same table without GSIs, once with no list and once with an empty one.
+	plain := table.TableDefinition{Name: "app", KeyDefinitions: keys}
+	plainEmptyGSIs := plain
+	plainEmptyGSIs.GSIs = []table.GSIDefinition{}
+
+	entity := func(name string, def table.TableDefinition) indexInfo {
+		return indexInfo{EntityType: name, Table: def, TableName: def.Name, PartitionKey: val.Fmt(name + "#{id}")}
+	}
+	differ := `table "app": the indexes of User and Order use table definitions of that name that differ`
+
+	tests := []struct {
+		name    string
+		infos   []indexInfo
+		wantErr []string // substrings of the error; nil means no error
+	}{
+		{"one definition", []indexInfo{entity("User", app), entity("Order", app)}, nil},
+		{"the same definition twice", []indexInfo{entity("User", app), entity("Order", again)}, nil},
+		{"no GSIs, as nil and as an empty list", []indexInfo{entity("User", plain), entity("Order", plainEmptyGSIs)}, nil},
+		{"tables of other names", []indexInfo{entity("User", app), entity("Order", other)}, nil},
+		{"other key attributes", []indexInfo{entity("User", app), entity("Order", otherKeys)}, []string{differ}},
+		{"a key attribute of another type", []indexInfo{entity("User", app), entity("Order", otherKind)}, []string{differ}},
+		{"without the GSI", []indexInfo{entity("User", app), entity("Order", noGSI)}, []string{differ}},
+		{"the GSI with other keys", []indexInfo{entity("User", app), entity("Order", otherGSI)}, []string{differ}},
+		{"another TTL attribute", []indexInfo{entity("User", app), entity("Order", withTTL)}, []string{differ}},
+		{
+			name:  "every entity that differs from the first is reported",
+			infos: []indexInfo{entity("User", app), entity("Order", noGSI), entity("Note", app), entity("Memo", withTTL)},
+			wantErr: []string{
+				differ,
+				`table "app": the indexes of User and Memo use table definitions of that name that differ`,
+				"Use one table definition for all the entities of a table",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkTableDefinitions(tt.infos)
+			if len(tt.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("unexpected error:\n%v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("no error")
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error does not contain %q:\n%v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "Note") {
+				t.Errorf("the error names Note, whose table definition is the first one:\n%v", err)
+			}
+		})
+	}
+}

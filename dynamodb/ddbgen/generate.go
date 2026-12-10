@@ -70,9 +70,12 @@ func Generate(opts GenerateOptions) error {
 	for _, entry := range entries {
 		info, err := entryToindexInfo(entry)
 		if err != nil {
-			return fmt.Errorf("processing %s: %w", entry.EntityType.Name(), err)
+			return fmt.Errorf("PrimaryIndex of %s: %w", entry.EntityType.Name(), err)
 		}
 		indexInfos = append(indexInfos, info)
+	}
+	if err := checkTableDefinitions(indexInfos); err != nil {
+		return err
 	}
 
 	warnings, err := checkKeyOverlaps(indexInfos)
@@ -206,6 +209,7 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	return indexInfo{
 		VarName:      entityName + "Index",
 		EntityType:   entityName,
+		Table:        tbl,
 		TableName:    tbl.Name,
 		PKDefName:    tbl.KeyDefinitions.PartitionKey.Name,
 		SKDefName:    tbl.KeyDefinitions.SortKey.Name,

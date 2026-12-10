@@ -4,11 +4,45 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/table"
 )
+
+// checkTableDefinitions finds the tables that two indexes define in
+// different ways: under one name, with other key attributes, GSIs or TTL
+// attribute. The checks and the generated code go by the name of a table,
+// so they would take the two for one table.
+func checkTableDefinitions(infos []indexInfo) error {
+	first := map[string]indexInfo{}
+	var problems []string
+	for _, info := range infos {
+		other, ok := first[info.TableName]
+		if !ok {
+			first[info.TableName] = info
+			continue
+		}
+		if !sameTable(other.Table, info.Table) {
+			problems = append(problems, fmt.Sprintf("table %q: the indexes of %s and %s use table definitions of that name that differ",
+				info.TableName, other.EntityType, info.EntityType))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("tables that are defined in more than one way:\n  %s\n\n"+
+		"Use one table definition for all the entities of a table: the same key attributes, GSIs and TTL attribute.",
+		strings.Join(problems, "\n  "))
+}
+
+// sameTable reports whether a and b give a table the same key attributes,
+// GSIs and TTL attribute.
+func sameTable(a, b table.TableDefinition) bool {
+	return a.KeyDefinitions == b.KeyDefinitions && a.TimeToLiveKey == b.TimeToLiveKey && slices.Equal(a.GSIs, b.GSIs)
+}
 
 // A keyspace is one set of keys in which items of different entities can
 // meet: the primary key of a table, or the key of one of its GSIs.
