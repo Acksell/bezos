@@ -31,8 +31,8 @@ type PrimaryIndex[E any] struct {
 	// that GSI. The code generator fails on an entity that stores the key
 	// attributes of a GSI in fields of its own without declaring the GSI
 	// here. Declare it with the keys as the entity builds them. The
-	// generated puts then write them, and the entity no longer needs the
-	// fields. [val.FromField] keeps a field as the key.
+	// generated puts then write those keys, so the struct no longer needs
+	// fields for them. [val.FromField] keeps a field as the key.
 	Secondary []SecondaryIndex
 
 	// Discriminator, when set, marks the items of this entity with an
