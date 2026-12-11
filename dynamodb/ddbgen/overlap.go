@@ -123,13 +123,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		spaces[k] = append(spaces[k], u)
 	}
 	for _, info := range infos {
-		add(keyspace{Table: info.TableName}, keyUser{
-			Entity:        info.EntityType,
-			Partition:     info.PartitionKey,
-			Sort:          info.SortKey,
-			Discriminator: info.Discriminator,
-			AllowOverlap:  info.AllowAmbiguousKeys,
-		})
+		add(keyspace{Table: info.TableName}, tableKeyUser(info))
 		for _, gsi := range info.GSIs {
 			add(keyspace{Table: info.TableName, GSI: gsi.Name}, keyUser{
 				Entity:        info.EntityType,
@@ -205,6 +199,17 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
 		strings.Join(problems, "\n  "))
+}
+
+// tableKeyUser is the use an entity makes of the primary key of its table.
+func tableKeyUser(info indexInfo) keyUser {
+	return keyUser{
+		Entity:        info.EntityType,
+		Partition:     info.PartitionKey,
+		Sort:          info.SortKey,
+		Discriminator: info.Discriminator,
+		AllowOverlap:  info.AllowAmbiguousKeys,
+	}
 }
 
 // meeting says where the items of a and b can meet.
