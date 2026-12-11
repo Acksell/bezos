@@ -288,7 +288,7 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 //
 //	e, err := DecodeEntity(it.Table, it.Item)
 //	switch e := e.(type) {
-{{decodeEntityDocCases .DecodeTables}}
+//	...
 //	}
 //
 // It returns the entity as a value, not a pointer. It tells the entities of

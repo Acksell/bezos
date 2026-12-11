@@ -507,21 +507,6 @@ func needsTimeImport(idx indexData) bool {
 // =============================================================================
 
 var tmplFuncs = template.FuncMap{
-	// decodeEntityDocCases is the type switch in the comment of
-	// DecodeEntity, with the entities of the table that stores the most.
-	"decodeEntityDocCases": func(tables []decodeTable) string {
-		var most decodeTable
-		for _, t := range tables {
-			if len(t.Entities) > len(most.Entities) {
-				most = t
-			}
-		}
-		var lines []string
-		for _, e := range most.Entities {
-			lines = append(lines, "//\tcase "+e+":")
-		}
-		return strings.Join(lines, "\n")
-	},
 	"hasAmbiguousEntities": func(tables []decodeTable) bool {
 		return slices.ContainsFunc(tables, func(t decodeTable) bool { return len(t.Ambiguous) > 0 })
 	},

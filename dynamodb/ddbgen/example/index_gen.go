@@ -2888,8 +2888,7 @@ func (q UserGSI2Query) IdLessThanOrEqual(id string) ddbsdk.GSIQueryDef[User] {
 //
 //	e, err := DecodeEntity(it.Table, it.Item)
 //	switch e := e.(type) {
-//	case Order:
-//	case Delivery:
+//	...
 //	}
 //
 // It returns the entity as a value, not a pointer. It tells the entities of
