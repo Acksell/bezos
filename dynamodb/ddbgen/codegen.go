@@ -652,13 +652,13 @@ func buildDecodeTables(indexes []indexInfo) []decodeTable {
 		var plain []indexInfo
 		for _, idx := range byTable[name] {
 			if idx.Discriminator != nil {
-				t.Entities = append(t.Entities, idx.EntityType)
+				t.Discriminated = append(t.Discriminated, idx.EntityType)
 				continue
 			}
 			plain = append(plain, idx)
 		}
 		for i, a := range plain {
-			t.Entities = append(t.Entities, a.EntityType)
+			t.Plain = append(t.Plain, a.EntityType)
 			for _, b := range plain[i+1:] {
 				if keysCanCoincide(tableKeyUser(a), tableKeyUser(b)) {
 					t.Ambiguous = append(t.Ambiguous, [2]string{a.EntityType, b.EntityType})

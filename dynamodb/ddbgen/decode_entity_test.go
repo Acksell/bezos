@@ -46,7 +46,7 @@ func TestBuildDecodeTables(t *testing.T) {
 				decodeTestEntity("Order", "t", "TENANT#{id}", "ORDER#{id}", nil),
 				decodeTestEntity("Note", "t", "TENANT#{id}", "NOTE#{id}", nil),
 			},
-			want: []decodeTable{{Entities: []string{"Order", "Note"}}},
+			want: []decodeTable{{Plain: []string{"Order", "Note"}}},
 		},
 		{
 			name: "tables in the order of their first entity",
@@ -56,8 +56,8 @@ func TestBuildDecodeTables(t *testing.T) {
 				decodeTestEntity("Refund", "orders", "REFUND#{id}", "", nil),
 			},
 			want: []decodeTable{
-				{Entities: []string{"Order", "Refund"}, Ambiguous: [][2]string{{"Order", "Refund"}}},
-				{Entities: []string{"User"}},
+				{Ambiguous: [][2]string{{"Order", "Refund"}}, Plain: []string{"Order", "Refund"}},
+				{Plain: []string{"User"}},
 			},
 		},
 		{
@@ -68,7 +68,7 @@ func TestBuildDecodeTables(t *testing.T) {
 				decodeTestEntity("Draft", "feed", "{id}", "", nil),
 				decodeTestEntity("Post", "feed", "{id}", "", post),
 			},
-			want: []decodeTable{{Entities: []string{"Post", "Draft"}}},
+			want: []decodeTable{{Discriminated: []string{"Post"}, Plain: []string{"Draft"}}},
 		},
 		{
 			name: "keys that can coincide, without discriminators",
@@ -78,8 +78,8 @@ func TestBuildDecodeTables(t *testing.T) {
 				decodeTestEntity("Memo", "feed", "MEMO#{id}", "", nil),
 			},
 			want: []decodeTable{{
-				Entities:  []string{"Draft", "Note", "Memo"},
 				Ambiguous: [][2]string{{"Draft", "Note"}, {"Draft", "Memo"}},
+				Plain:     []string{"Draft", "Note", "Memo"},
 			}},
 		},
 		{
@@ -111,11 +111,13 @@ func TestGeneratedDecodeEntity(t *testing.T) {
 	src := string(code)
 
 	// The order of the cases decides which entity an item is decoded into.
+	// An item that holds the discriminator of Post is a Post, even when its
+	// key fits both Draft and Note.
 	cases := []string{
-		`case tableName == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item) && NoteIndex.Definition().Matches(item):`,
-		`return nil, fmt.Errorf("an item of table %q fits both Draft and Note: their keys can coincide and neither has a discriminator", tableName)`,
 		`case tableName == PostIndex.Definition().Table.Name && PostIndex.Definition().Matches(item):`,
 		`return PostIndex.Decode(item)`,
+		`case tableName == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item) && NoteIndex.Definition().Matches(item):`,
+		`return nil, fmt.Errorf("an item of table %q fits both Draft and Note: their keys can coincide and neither has a discriminator", tableName)`,
 		`case tableName == DraftIndex.Definition().Table.Name && DraftIndex.Definition().Matches(item):`,
 		`return DraftIndex.Decode(item)`,
 		`case tableName == NoteIndex.Definition().Table.Name && NoteIndex.Definition().Matches(item):`,

@@ -298,11 +298,15 @@ func (idx {{$idx.Name}}Index{{$gsi.Name}}Util) Partition({{pkParams $gsi.Partiti
 func DecodeEntity(tableName string, item map[string]types.AttributeValue) (any, error) {
 	switch {
 	{{- range $t := .DecodeTables}}
+	{{- range $e := $t.Discriminated}}
+	case tableName == {{$e}}Index.Definition().Table.Name && {{$e}}Index.Definition().Matches(item):
+		return {{$e}}Index.Decode(item)
+	{{- end}}
 	{{- range $pair := $t.Ambiguous}}
 	case tableName == {{index $pair 0}}Index.Definition().Table.Name && {{index $pair 0}}Index.Definition().Matches(item) && {{index $pair 1}}Index.Definition().Matches(item):
 		return nil, fmt.Errorf("an item of table %q fits both {{index $pair 0}} and {{index $pair 1}}: their keys can coincide and neither has a discriminator", tableName)
 	{{- end}}
-	{{- range $e := $t.Entities}}
+	{{- range $e := $t.Plain}}
 	case tableName == {{$e}}Index.Definition().Table.Name && {{$e}}Index.Definition().Matches(item):
 		return {{$e}}Index.Decode(item)
 	{{- end}}
