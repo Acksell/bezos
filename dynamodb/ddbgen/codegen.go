@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/format"
 	"os"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -506,6 +507,9 @@ func needsTimeImport(idx indexData) bool {
 // =============================================================================
 
 var tmplFuncs = template.FuncMap{
+	"hasAmbiguousEntities": func(tables []decodeTable) bool {
+		return slices.ContainsFunc(tables, func(t decodeTable) bool { return len(t.Ambiguous) > 0 })
+	},
 	// resultType is what a read on the index decodes its items into.
 	"resultType": func(idx indexData) string {
 		if idx.HasEntity() {
@@ -628,6 +632,44 @@ var tmplFuncs = template.FuncMap{
 	"sortKeySteps": sortKeySteps,
 }
 
+// buildDecodeTables groups the entities by their table, for the generated
+// DecodeEntity.
+func buildDecodeTables(indexes []indexInfo) []decodeTable {
+	var names []string
+	byTable := map[string][]indexInfo{}
+	for _, idx := range indexes {
+		if idx.EntityType == "" {
+			continue
+		}
+		if _, ok := byTable[idx.TableName]; !ok {
+			names = append(names, idx.TableName)
+		}
+		byTable[idx.TableName] = append(byTable[idx.TableName], idx)
+	}
+	var tables []decodeTable
+	for _, name := range names {
+		var t decodeTable
+		var plain []indexInfo
+		for _, idx := range byTable[name] {
+			if idx.Discriminator != nil {
+				t.Discriminated = append(t.Discriminated, idx.EntityType)
+				continue
+			}
+			plain = append(plain, idx)
+		}
+		for i, a := range plain {
+			t.Plain = append(t.Plain, a.EntityType)
+			for _, b := range plain[i+1:] {
+				if keysCanCoincide(tableKeyUser(a), tableKeyUser(b)) {
+					t.Ambiguous = append(t.Ambiguous, [2]string{a.EntityType, b.EntityType})
+				}
+			}
+		}
+		tables = append(tables, t)
+	}
+	return tables
+}
+
 // generateCode transforms index info into Go source code using the index template.
 func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 	var idxDataList []indexData
@@ -653,6 +695,9 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 			needsTime = true
 		}
 	}
+
+	decodeTables := buildDecodeTables(indexes)
+	needsFmt = needsFmt || len(decodeTables) > 0
 
 	imports := []string{
 		`"sync"`,
@@ -685,7 +730,8 @@ func generateCode(packageName string, indexes []indexInfo) ([]byte, error) {
 		Imports           []string
 		Indexes           []indexData
 		HasDiscriminators bool
-	}{packageName, imports, idxDataList, hasDiscriminators}
+		DecodeTables      []decodeTable
+	}{packageName, imports, idxDataList, hasDiscriminators, decodeTables}
 
 	tmpl, err := template.New("index.tmpl").Funcs(tmplFuncs).ParseFS(templates, "template/index.tmpl")
 	if err != nil {
