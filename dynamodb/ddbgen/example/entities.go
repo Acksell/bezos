@@ -120,3 +120,14 @@ type Tagged struct {
 
 // IsValid implements ddbsdk.DynamoEntity.
 func (t *Tagged) IsValid() error { return nil }
+
+// Revision is one saved version of a document.
+type Revision struct {
+	DocID   string `dynamodbav:"docID"`
+	Version int    `dynamodbav:"version"`
+	// Digest is the hash of the content, and Size its length in bytes.
+	Digest []byte `dynamodbav:"digest"`
+	Size   int64  `dynamodbav:"size"`
+}
+
+func (r *Revision) IsValid() error { return nil }

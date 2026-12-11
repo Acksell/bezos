@@ -273,3 +273,38 @@ var _ = indices.Add(index.PrimaryIndex[Tagged]{
 	SortKey:       val.Fmt("TAGGED#{id}").Ptr(),
 	Discriminator: &index.Discriminator{Attribute: "labels.kind", Equals: "tagged"},
 })
+
+// RevisionTable has a number sort key, and a GSI with a binary partition
+// key and a number sort key. A key attribute that is not a string takes the
+// value of a field of its type with val.FromField, or a constant with
+// val.Number or val.Bytes. The revisions of a document then sort as
+// numbers: 2 before 10.
+var RevisionTable = table.TableDefinition{
+	Name: "revisions",
+	KeyDefinitions: table.PrimaryKeyDefinition{
+		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindN},
+	},
+	GSIs: []table.GSIDefinition{
+		{
+			Name: "ByDigest",
+			KeyDefinitions: table.PrimaryKeyDefinition{
+				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindB},
+				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindN},
+			},
+		},
+	},
+}
+
+var _ = indices.Add(index.PrimaryIndex[Revision]{
+	Table:        RevisionTable,
+	PartitionKey: val.Fmt("DOC#{docID}"),
+	SortKey:      val.FromField("version").Ptr(),
+	Secondary: []index.SecondaryIndex{
+		{
+			GSI:       RevisionTable.GSIs[0],
+			Partition: val.FromField("digest"),
+			Sort:      val.FromField("size").Ptr(),
+		},
+	},
+})

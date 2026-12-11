@@ -106,4 +106,19 @@
 // "#" sort the space, "!" and the double quote. So in the sort key above,
 // the region "north east" sorts before the region "north", and
 // RegionGreaterThan("north") does not return it.
+//
+// # Number and binary keys
+//
+// The table definition says whether a key attribute holds a string (S), a
+// number (N) or binary data (B). The key of an index must give that type,
+// and ddb gen fails when it does not. val.Fmt builds a string. A number or
+// binary key attribute takes a constant, with val.Number or val.Bytes, or
+// the value of a field of its type, with val.FromField:
+//
+//	SortKey: val.FromField("version").Ptr(), // Version int, in a number sort key
+//
+// The queries of a number sort key compare numbers, so VersionGreaterThan(9)
+// returns version 10. A number or binary sort key has no BeginsWith method:
+// DynamoDB has no begins_with for a number, and [ddbsdk.BeginsWith] takes a
+// string.
 package ddbgen

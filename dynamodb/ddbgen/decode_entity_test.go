@@ -12,11 +12,16 @@ import (
 )
 
 // decodeTestEntity is an index of an entity with the one field id.
-func decodeTestEntity(name, table, pk, sk string, d *index.Discriminator) indexInfo {
+func decodeTestEntity(name, tableName, pk, sk string, d *index.Discriminator) indexInfo {
+	keys := table.PrimaryKeyDefinition{PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS}}
+	if sk != "" {
+		keys.SortKey = table.KeyDef{Name: "sk", Kind: table.KeyKindS}
+	}
 	info := indexInfo{
 		VarName:       name + "Index",
 		EntityType:    name,
-		TableName:     table,
+		Table:         table.TableDefinition{Name: tableName, KeyDefinitions: keys},
+		TableName:     tableName,
 		PKDefName:     "pk",
 		PartitionKey:  val.Fmt(pk),
 		Fields:        []fieldInfo{{Name: "ID", Tag: "id", Type: "string"}},
