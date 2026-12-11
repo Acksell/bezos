@@ -3196,6 +3196,8 @@ func DecodeEntity(tableName string, item map[string]types.AttributeValue) (any, 
 		return ArchivedIndex.Decode(item)
 	case tableName == TaggedIndex.Definition().Table.Name && TaggedIndex.Definition().Matches(item):
 		return TaggedIndex.Decode(item)
+	case tableName == RevisionIndex.Definition().Table.Name && RevisionIndex.Definition().Matches(item):
+		return RevisionIndex.Decode(item)
 	case tableName == UserIndex.Definition().Table.Name && UserIndex.Definition().Matches(item):
 		return UserIndex.Decode(item)
 	}

@@ -58,6 +58,21 @@ func TestNumberAndBinaryKeysAreStoredWithTheirType(t *testing.T) {
 	}
 }
 
+func TestDecodeEntityOfAnItemWithANumberSortKey(t *testing.T) {
+	db := seedRevisions(t)
+	item, err := db.GetItem(context.Background(), RevisionIndex.Get("d1", 10))
+	if err != nil {
+		t.Fatalf("GetItem failed: %v", err)
+	}
+	e, err := DecodeEntity(RevisionTable.Name, item)
+	if err != nil {
+		t.Fatalf("DecodeEntity failed: %v", err)
+	}
+	if r, ok := e.(Revision); !ok || r.DocID != "d1" || r.Version != 10 {
+		t.Errorf("DecodeEntity returned %#v, want revision 10 of d1", e)
+	}
+}
+
 func TestGetByANumberSortKey(t *testing.T) {
 	db := seedRevisions(t)
 	ctx := context.Background()
