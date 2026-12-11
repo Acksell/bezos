@@ -2,6 +2,7 @@ package example
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,8 +36,9 @@ func TestDecodeEntityOfABatchRead(t *testing.T) {
 			t.Fatalf("DecodeEntity returned a %T", e)
 		}
 	}
-	if len(titles) != 2 || len(texts) != 1 || texts[0] != "Nice" {
-		t.Errorf("got the posts %q and the comments %q, want Hello and Again, and Nice", titles, texts)
+	slices.Sort(titles)
+	if !slices.Equal(titles, []string{"Again", "Hello"}) || !slices.Equal(texts, []string{"Nice"}) {
+		t.Errorf("got the posts %q and the comments %q, want Again and Hello, and Nice", titles, texts)
 	}
 }
 
