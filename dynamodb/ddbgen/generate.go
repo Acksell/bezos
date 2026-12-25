@@ -12,7 +12,7 @@ import (
 	"github.com/acksell/bezos/dynamodb/ddbsdk"
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/indices"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -147,16 +147,16 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 		return indexInfo{}, fmt.Errorf("Table field is not table.TableDefinition")
 	}
 
-	pk, ok := pkField.Interface().(val.ValDef)
+	pk, ok := pkField.Interface().(keyfmt.ValDef)
 	if !ok {
-		return indexInfo{}, fmt.Errorf("PartitionKey field is not val.ValDef")
+		return indexInfo{}, fmt.Errorf("PartitionKey field is not keyfmt.ValDef")
 	}
 
-	var sk *val.ValDef
+	var sk *keyfmt.ValDef
 	if !skField.IsNil() {
-		skVal, ok := skField.Interface().(*val.ValDef)
+		skVal, ok := skField.Interface().(*keyfmt.ValDef)
 		if !ok {
-			return indexInfo{}, fmt.Errorf("SortKey field is not *val.ValDef")
+			return indexInfo{}, fmt.Errorf("SortKey field is not *keyfmt.ValDef")
 		}
 		sk = skVal
 	}

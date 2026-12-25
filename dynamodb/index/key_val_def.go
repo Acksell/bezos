@@ -1,7 +1,7 @@
 package index
 
 import (
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -12,21 +12,21 @@ import (
 //	// Using a format pattern:
 //	index.KeyValDef{
 //	    KeyDef: table.String("gsi1pk"),
-//	    ValDef: val.Fmt("EMAIL#{email}"),
+//	    ValDef: keyfmt.String("EMAIL#{email}"),
 //	}
 //
 //	// Copying from an existing field:
 //	index.KeyValDef{
 //	    KeyDef: table.String("gsi1pk"),
-//	    ValDef: val.FromField("email"),
+//	    ValDef: keyfmt.FromField("email"),
 //	}
 //
 //	// Using a constant value:
 //	index.KeyValDef{
 //	    KeyDef: table.String("gsi1pk"),
-//	    ValDef: val.String("PROFILE"),
+//	    ValDef: keyfmt.String("PROFILE"),
 //	}
 type KeyValDef struct {
 	KeyDef table.KeyDef
-	ValDef val.ValDef
+	ValDef keyfmt.ValDef
 }

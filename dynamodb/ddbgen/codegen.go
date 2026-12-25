@@ -12,7 +12,7 @@ import (
 	"text/template"
 
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 )
 
 // =============================================================================
@@ -26,7 +26,7 @@ type conversionResult struct {
 	UsesTime    bool
 }
 
-func generateConversionExpr(p val.SpecPart, fieldExpr string, fieldType string) (conversionResult, error) {
+func generateConversionExpr(p keyfmt.SpecPart, fieldExpr string, fieldType string) (conversionResult, error) {
 	if fieldType == "string" {
 		if p.PrintfSpec != "" {
 			return conversionResult{Expr: fmt.Sprintf("fmt.Sprintf(%q, %s)", p.PrintfSpec, fieldExpr), UsesFmt: true}, nil
@@ -99,7 +99,7 @@ func generateConversionExpr(p val.SpecPart, fieldExpr string, fieldType string) 
 	return conversionResult{Expr: fmt.Sprintf("fmt.Sprintf(\"%%v\", %s)", fieldExpr), UsesFmt: true}, nil
 }
 
-func sortKeyWarning(p val.SpecPart, fieldType string, entityType string) string {
+func sortKeyWarning(p keyfmt.SpecPart, fieldType string, entityType string) string {
 	if isIntegerType(fieldType) && !hasPadding(p.PrintfSpec) {
 		return fmt.Sprintf("warning: %s sort key uses %s without padding format.\n"+
 			"  String comparison treats \"9\" > \"10\". For correct ordering either:\n"+
@@ -238,14 +238,14 @@ func buildGSIData(gsi gsiInfo, tagMap map[string]fieldInfo, entityType string) (
 	return data, nil
 }
 
-func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, entityType string) (keyData, error) {
+func buildKeyData(vd keyfmt.ValDef, tagMap map[string]fieldInfo, isSortKey bool, entityType string) (keyData, error) {
 	// Handle constant values
 	if vd.Const != nil {
 		kind := vd.Const.Kind
 		var formatExpr string
 		var constVal string
 		switch kind {
-		case val.SpecKindB:
+		case keyfmt.SpecKindB:
 			// After JSON round-trip, []byte becomes a base64 string
 			// todo verify this, potential ai slop (well, more than it already is)
 			switch v := vd.Const.Value.(type) {
@@ -262,7 +262,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 			default:
 				return keyData{}, fmt.Errorf("unexpected type %T for bytes constant", vd.Const.Value)
 			}
-		case val.SpecKindN:
+		case keyfmt.SpecKindN:
 			constVal = fmt.Sprintf("%v", vd.Const.Value)
 			formatExpr = constVal // Number constants are just literals
 		default: // SpecKindS
@@ -287,7 +287,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 		pType := goParamType(field.Type)
 		kd := keyData{
 			Params:   []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
-			parts:    []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
+			parts:    []keyPart{{spec: &keyfmt.SpecPart{Value: vd.FromField}}},
 			UsesTime: pType == "time.Time",
 		}
 		if err := kd.setExprs(); err != nil {
@@ -304,7 +304,7 @@ func buildKeyData(vd val.ValDef, tagMap map[string]fieldInfo, isSortKey bool, en
 
 	if spec.IsConstant() {
 		formatExpr := fmt.Sprintf("%q", spec.Raw)
-		if spec.Kind == val.SpecKindB {
+		if spec.Kind == keyfmt.SpecKindB {
 			decoded, err := base64.StdEncoding.DecodeString(spec.Raw)
 			if err != nil {
 				return keyData{}, fmt.Errorf("invalid base64 for bytes key: %w", err)

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/acksell/bezos/dynamodb/index/indices"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -42,18 +42,18 @@ var UserTable = table.TableDefinition{
 func init() {
 	indices.Add[User]({
 		Table:        UserTable,
-		PartitionKey: val.Fmt("USER#{id}"),
-		SortKey:      val.Fmt("PROFILE").Ptr(),
+		PartitionKey: keyfmt.String("USER#{id}"),
+		SortKey:      keyfmt.String("PROFILE").Ptr(),
 		Secondary: {
 			{
 				GSI:       UserTable.GSIs[0],
-				Partition: val.Fmt("EMAIL#{email}"),
-				Sort:      val.Fmt("USER#{id}").Ptr(),
+				Partition: keyfmt.String("EMAIL#{email}"),
+				Sort:      keyfmt.String("USER#{id}").Ptr(),
 			},
 			{
 				GSI:       UserTable.GSIs[1],
-				Partition: val.Fmt("NAME#{name}"),
-				Sort:      val.Fmt("USER#{id}").Ptr(),
+				Partition: keyfmt.String("NAME#{name}"),
+				Sort:      keyfmt.String("USER#{id}").Ptr(),
 			},
 		},
 	})
@@ -78,8 +78,8 @@ var OrderTable = table.TableDefinition{
 
 var _ = indices.Add[Order]({
 	Table:        OrderTable,
-	PartitionKey: val.Fmt("TENANT#{tenantID}"),
-	SortKey:      val.Fmt("ORDER#{orderID}").Ptr(),
+	PartitionKey: keyfmt.String("TENANT#{tenantID}"),
+	SortKey:      keyfmt.String("ORDER#{orderID}").Ptr(),
 })
 
 // A delivery is stored in the partition of its tenant, next to the orders.
@@ -91,13 +91,13 @@ var _ = indices.Add[Order]({
 //	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayEquals(monday).IdEquals("d1")
 var _ = indices.Add[Delivery]({
 	Table:        OrderTable,
-	PartitionKey: val.Fmt("TENANT#{tenantID}"),
-	SortKey:      val.Fmt("DELIVERY#{region}#DAY#{day:2006-01-02}#ID#{id}").Ptr(),
+	PartitionKey: keyfmt.String("TENANT#{tenantID}"),
+	SortKey:      keyfmt.String("DELIVERY#{region}#DAY#{day:2006-01-02}#ID#{id}").Ptr(),
 	Secondary: {
 		{
 			GSI:       OrderTable.GSIs[0],
-			Partition: val.Fmt("TENANT#{tenantID}#DAY#{day:2006-01-02}"),
-			Sort:      val.Fmt("REGION#{region}#ID#{id}").Ptr(),
+			Partition: keyfmt.String("TENANT#{tenantID}#DAY#{day:2006-01-02}"),
+			Sort:      keyfmt.String("REGION#{region}#ID#{id}").Ptr(),
 		},
 	},
 })
@@ -114,8 +114,8 @@ var MessageTable = table.TableDefinition{
 // _ = indices.Add demonstrates int64 in sort key with warning
 var _ = indices.Add[Message]({
 	Table:        MessageTable,
-	PartitionKey: val.Fmt("CHAT#{chatID}"),
-	SortKey:      val.Fmt("MSG#{sequenceNum}").Ptr(), // int64 without padding - should warn
+	PartitionKey: keyfmt.String("CHAT#{chatID}"),
+	SortKey:      keyfmt.String("MSG#{sequenceNum}").Ptr(), // int64 without padding - should warn
 })
 
 // EventTable demonstrates time.Time keys
@@ -139,8 +139,8 @@ func (e *Event) IsValid() error { return nil }
 // _ = indices.Add demonstrates time.Time in sort key with unixnano format (padded)
 var _ = indices.Add[Event]({
 	Table:        EventTable,
-	PartitionKey: val.Fmt("EVENT#{eventID}"),
-	SortKey:      val.Fmt("EVENT#{timestamp:unixnano:%020d}").Ptr(), // padded - no warning
+	PartitionKey: keyfmt.String("EVENT#{eventID}"),
+	SortKey:      keyfmt.String("EVENT#{timestamp:unixnano:%020d}").Ptr(), // padded - no warning
 })
 
 var SingleTable = table.TableDefinition{
@@ -174,13 +174,13 @@ func (e RandomEntity) IsValid() error {
 // TODO support index.PrimaryIndex[User] on SingleTable - i.e. support an entity on different tables, useful for table migrations.
 var _ = indices.Add[RandomEntity]({
 	Table:        SingleTable,
-	PartitionKey: val.Fmt("world"),
-	SortKey:      val.Bytes("SGVsbG8=").Ptr(),
+	PartitionKey: keyfmt.String("world"),
+	SortKey:      keyfmt.Bytes("SGVsbG8=").Ptr(),
 	Secondary: {
 		{
 			GSI:       SingleTable.GSIs[0],
-			Partition: val.Fmt("LOL"),
-			Sort:      val.Fmt("SAME#{id}").Ptr(),
+			Partition: keyfmt.String("LOL"),
+			Sort:      keyfmt.String("SAME#{id}").Ptr(),
 		},
 	},
 })
@@ -207,12 +207,12 @@ var FeedTable = table.TableDefinition{
 
 var _ = indices.Add[Post]({
 	Table:        FeedTable,
-	PartitionKey: val.Fmt("{id}"),
+	PartitionKey: keyfmt.String("{id}"),
 	Secondary: {
 		{
 			GSI:       FeedTable.GSIs[0],
-			Partition: val.Fmt("AUTHOR#{author}"),
-			Sort:      val.Fmt("{id}").Ptr(),
+			Partition: keyfmt.String("AUTHOR#{author}"),
+			Sort:      keyfmt.String("{id}").Ptr(),
 		},
 	},
 	Discriminator: {Attribute: "type", Equals: "post"},
@@ -220,12 +220,12 @@ var _ = indices.Add[Post]({
 
 var _ = indices.Add[Comment]({
 	Table:        FeedTable,
-	PartitionKey: val.Fmt("{id}"),
+	PartitionKey: keyfmt.String("{id}"),
 	Secondary: {
 		{
 			GSI:       FeedTable.GSIs[0],
-			Partition: val.Fmt("AUTHOR#{author}"),
-			Sort:      val.Fmt("{id}").Ptr(),
+			Partition: keyfmt.String("AUTHOR#{author}"),
+			Sort:      keyfmt.String("{id}").Ptr(),
 		},
 	},
 	Discriminator: {Attribute: "type", Equals: "comment"},
@@ -244,8 +244,8 @@ var BookmarkTable = table.TableDefinition{
 
 var _ = indices.Add[Bookmark]({
 	Table:        BookmarkTable,
-	PartitionKey: val.Fmt("USER#{userID}"),
-	SortKey:      val.Fmt("URL#{url}").Ptr(),
+	PartitionKey: keyfmt.String("USER#{userID}"),
+	SortKey:      keyfmt.String("URL#{url}").Ptr(),
 	TagKey:       "json",
 })
 
@@ -261,14 +261,14 @@ var NotesTable = table.TableDefinition{
 
 var _ = indices.Add[Archived]({
 	Table:         NotesTable,
-	PartitionKey:  val.Fmt("{owner}"),
-	SortKey:       val.Fmt("ARCHIVED#{id}").Ptr(),
+	PartitionKey:  keyfmt.String("{owner}"),
+	SortKey:       keyfmt.String("ARCHIVED#{id}").Ptr(),
 	Discriminator: {Attribute: "meta.kind", Equals: "archived"},
 })
 
 var _ = indices.Add[Tagged]({
 	Table:         NotesTable,
-	PartitionKey:  val.Fmt("{owner}"),
-	SortKey:       val.Fmt("TAGGED#{id}").Ptr(),
+	PartitionKey:  keyfmt.String("{owner}"),
+	SortKey:       keyfmt.String("TAGGED#{id}").Ptr(),
 	Discriminator: {Attribute: "labels.kind", Equals: "tagged"},
 })
