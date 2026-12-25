@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/index/keyfmt"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 func rangeTestKey(t *testing.T, vd keyfmt.ValDef) keyData {
@@ -15,7 +16,7 @@ func rangeTestKey(t *testing.T, vd keyfmt.ValDef) keyData {
 		"at":    {Name: "At", Tag: "at", Type: "time.Time"},
 		"build": {Name: "Build", Tag: "build", Type: "string"},
 	}
-	kd, err := buildKeyData(vd, fields, false, "Order")
+	kd, err := buildKeyData(vd, table.KeyDef{Name: "sk", Kind: table.KeyKindS}, fields, false, "Order")
 	if err != nil {
 		t.Fatalf("buildKeyData: %v", err)
 	}
@@ -339,8 +340,12 @@ func TestLastRuneSortsAfterEveryCharacter(t *testing.T) {
 
 func rangeTestIndex(entity string, sortKey keyfmt.ValDef) indexInfo {
 	return indexInfo{
-		VarName:      entity + "Index",
-		EntityType:   entity,
+		VarName:    entity + "Index",
+		EntityType: entity,
+		Table: table.TableDefinition{Name: "t", KeyDefinitions: {
+			PartitionKey: table.String("pk"),
+			SortKey:      table.String("sk"),
+		}},
 		TableName:    "t",
 		PKDefName:    "pk",
 		SKDefName:    "sk",

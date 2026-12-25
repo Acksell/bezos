@@ -100,7 +100,12 @@ func ParseFmt(pattern string) (*FmtSpec, error) {
 	return &s, nil
 }
 
-// FromField creates a ValDef that copies directly from a field on the entity.
+// FromField creates a ValDef that copies the value of a field of the entity
+// into a key attribute. The value is stored with the type of the key
+// attribute in the table definition. A number (N) key attribute takes a
+// number field, and a binary (B) key attribute takes a []byte field. A
+// string (S) key attribute takes the text of the field.
+//
 // Supports dot notation for nested fields (e.g., "user.id").
 func FromField(fieldPath string) ValDef {
 	return ValDef{FromField: fieldPath}

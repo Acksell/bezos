@@ -57,6 +57,8 @@ type sortKeyStep struct {
 	// the last field. It is empty for an earlier one.
 	EqualsCond string
 	// The Go expressions of the sort key condition of each other method.
+	// BeginsWithCond is empty for a number or binary sort key, which has no
+	// BeginsWith method.
 	BeginsWithCond         string
 	BetweenCond            string
 	GreaterThanCond        string
@@ -211,7 +213,9 @@ func sortKeySteps(kd *keyData, typePrefix, entity, gsi string, discriminated, am
 		} else {
 			step.NextPrefix = concat(prefix, v, after)
 		}
-		step.BeginsWithCond = fmt.Sprintf("ddbsdk.BeginsWith(%s)", concat(prefix, code("prefix")))
+		if !kd.asIs {
+			step.BeginsWithCond = fmt.Sprintf("ddbsdk.BeginsWith(%s)", concat(prefix, code("prefix")))
+		}
 		step.BetweenCond = fmt.Sprintf("ddbsdk.Between(%s, %s)", lowIncl(start), highIncl(end))
 		if prefixed {
 			step.GreaterThanCond = fmt.Sprintf("ddbsdk.BetweenExcludingStart(%s, %s)", lowExcl(v), ceil)

@@ -17,7 +17,10 @@ import (
 // DynamoKeyValue constrains the types that can be used as DynamoDB key values.
 // This prevents passing structs or other invalid types as partition keys.
 type DynamoKeyValue interface {
-	~string | ~int | ~int64 | ~float64 | ~[]byte
+	~string | ~[]byte |
+		~int | ~int8 | ~int16 | ~int32 | ~int64 |
+		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 |
+		~float32 | ~float64
 }
 
 // QueryDef itself is a QueryBuilder, so you can:

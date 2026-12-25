@@ -272,3 +272,38 @@ var _ = indices.Add[Tagged]({
 	SortKey:       keyfmt.String("TAGGED#{id}").Ptr(),
 	Discriminator: {Attribute: "labels.kind", Equals: "tagged"},
 })
+
+// RevisionTable has a number sort key, and a GSI with a binary partition
+// key and a number sort key. A key attribute that is not a string takes the
+// value of a field of its type with keyfmt.FromField, or a constant with
+// keyfmt.Number or keyfmt.Bytes. The revisions of a document then sort as
+// numbers: 2 before 10.
+var RevisionTable = table.TableDefinition{
+	Name: "revisions",
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.Number("sk"),
+	},
+	GSIs: {
+		{
+			Name: "ByDigest",
+			KeyDefinitions: {
+				PartitionKey: table.Bytes("gsi1pk"),
+				SortKey:      table.Number("gsi1sk"),
+			},
+		},
+	},
+}
+
+var _ = indices.Add[Revision]({
+	Table:        RevisionTable,
+	PartitionKey: keyfmt.String("DOC#{docID}"),
+	SortKey:      keyfmt.FromField("version").Ptr(),
+	Secondary: {
+		{
+			GSI:       RevisionTable.GSIs[0],
+			Partition: keyfmt.FromField("digest"),
+			Sort:      keyfmt.FromField("size").Ptr(),
+		},
+	},
+})
