@@ -12,8 +12,8 @@
 //
 //	var _ = indices.Add[User]({
 //	    Table:        UserTable,
-//	    PartitionKey: val.Fmt("USER#{id}"),
-//	    SortKey:      val.Fmt("PROFILE").Ptr(),
+//	    PartitionKey: keyfmt.String("USER#{id}"),
+//	    SortKey:      keyfmt.String("PROFILE").Ptr(),
 //	})
 //
 // Running go generate will:

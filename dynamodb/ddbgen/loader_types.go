@@ -2,7 +2,7 @@ package ddbgen
 
 import (
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -20,8 +20,8 @@ type indexInfo struct {
 	TableName    string
 	PKDefName    string
 	SKDefName    string
-	PartitionKey val.ValDef
-	SortKey      *val.ValDef
+	PartitionKey keyfmt.ValDef
+	SortKey      *keyfmt.ValDef
 	GSIs         []gsiInfo
 	// UndeclaredGSIs are the GSIs of the table that the entity's items are
 	// in although the index does not declare them; see undeclaredGSI.
@@ -45,9 +45,9 @@ type gsiInfo struct {
 	Name      string
 	Index     int
 	PKDef     string
-	PKPattern val.ValDef
+	PKPattern keyfmt.ValDef
 	SKDef     string
-	SKPattern *val.ValDef
+	SKPattern *keyfmt.ValDef
 }
 
 // undeclaredGSI is a GSI of an entity's table that the entity's index does
@@ -142,7 +142,7 @@ type keyData struct {
 type keyPart struct {
 	literal string
 	// spec is the field reference of the pattern, nil for literal text.
-	spec *val.SpecPart
+	spec *keyfmt.SpecPart
 	// param is the index of the field's param in keyData.Params.
 	param int
 }

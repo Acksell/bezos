@@ -1,12 +1,12 @@
-package val_test
+package keyfmt_test
 
 import (
 	"testing"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 )
 
-func TestFmt(t *testing.T) {
+func TestString(t *testing.T) {
 	tests := []struct {
 		name    string
 		pattern string
@@ -20,7 +20,7 @@ func TestFmt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := val.Fmt(tt.pattern)
+			v := keyfmt.String(tt.pattern)
 			if v.Format == nil {
 				t.Fatal("Format should not be nil")
 			}
@@ -31,7 +31,7 @@ func TestFmt(t *testing.T) {
 	}
 }
 
-func TestFmt_Panics(t *testing.T) {
+func TestString_Panics(t *testing.T) {
 	tests := []struct {
 		name    string
 		pattern string
@@ -45,10 +45,10 @@ func TestFmt_Panics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			defer func() {
 				if r := recover(); r == nil {
-					t.Errorf("Fmt(%q) did not panic", tt.pattern)
+					t.Errorf("String(%q) did not panic", tt.pattern)
 				}
 			}()
-			val.Fmt(tt.pattern)
+			keyfmt.String(tt.pattern)
 		})
 	}
 }
@@ -66,7 +66,7 @@ func TestFmtSpec_IsConstant(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
-			v := val.Fmt(tt.pattern)
+			v := keyfmt.String(tt.pattern)
 			if got := v.Format.IsConstant(); got != tt.want {
 				t.Errorf("IsConstant() = %v, want %v", got, tt.want)
 			}
@@ -75,12 +75,12 @@ func TestFmtSpec_IsConstant(t *testing.T) {
 }
 
 func TestValDef_IsZero(t *testing.T) {
-	var zero val.ValDef
+	var zero keyfmt.ValDef
 	if !zero.IsZero() {
 		t.Error("zero value should be zero")
 	}
 
-	v := val.Fmt("USER#{id}")
+	v := keyfmt.String("USER#{id}")
 	if v.IsZero() {
 		t.Error("initialized value should not be zero")
 	}
@@ -100,7 +100,7 @@ func TestFmtSpec_FieldRefs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
-			v := val.Fmt(tt.pattern)
+			v := keyfmt.String(tt.pattern)
 			got := v.Format.FieldRefs()
 			if len(got) != len(tt.want) {
 				t.Errorf("FieldRefs() = %v, want %v", got, tt.want)
@@ -128,7 +128,7 @@ func TestFmtSpec_FieldPaths(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
-			v := val.Fmt(tt.pattern)
+			v := keyfmt.String(tt.pattern)
 			got := v.Format.FieldPaths()
 			if len(got) != len(tt.want) {
 				t.Errorf("FieldPaths() len = %d, want %d", len(got), len(tt.want))
@@ -144,7 +144,7 @@ func TestFmtSpec_FieldPaths(t *testing.T) {
 }
 
 func TestValDef_Ptr(t *testing.T) {
-	v := val.Fmt("PROFILE")
+	v := keyfmt.String("PROFILE")
 	ptr := v.Ptr()
 	if ptr == nil {
 		t.Error("Ptr() should not return nil")
@@ -155,18 +155,8 @@ func TestValDef_Ptr(t *testing.T) {
 }
 
 func TestConstantConstructors(t *testing.T) {
-	t.Run("String", func(t *testing.T) {
-		v := val.String("PROFILE")
-		if v.Const == nil {
-			t.Fatal("Const should not be nil")
-		}
-		if v.Const.Value != "PROFILE" {
-			t.Errorf("Value = %v, want %q", v.Const.Value, "PROFILE")
-		}
-	})
-
 	t.Run("Number", func(t *testing.T) {
-		v := val.Number(42)
+		v := keyfmt.Number(42)
 		if v.Const == nil {
 			t.Fatal("Const should not be nil")
 		}
@@ -176,14 +166,14 @@ func TestConstantConstructors(t *testing.T) {
 	})
 
 	t.Run("Bytes", func(t *testing.T) {
-		v := val.Bytes("dGVzdA==")
+		v := keyfmt.Bytes("dGVzdA==")
 		if v.Const == nil {
 			t.Fatal("Const should not be nil")
 		}
 	})
 
 	t.Run("FromField", func(t *testing.T) {
-		v := val.FromField("email")
+		v := keyfmt.FromField("email")
 		if v.FromField != "email" {
 			t.Errorf("FromField = %q, want %q", v.FromField, "email")
 		}
@@ -206,7 +196,7 @@ func TestFmtSpec_ChainedModifiers(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := val.Fmt(tt.pattern)
+			v := keyfmt.String(tt.pattern)
 			refs := v.Format.FieldRefs()
 			if len(refs) != 1 {
 				t.Fatalf("FieldRefs() len = %d, want 1", len(refs))
@@ -233,7 +223,7 @@ func TestFmtSpec_String_Roundtrip(t *testing.T) {
 
 	for _, pattern := range patterns {
 		t.Run(pattern, func(t *testing.T) {
-			v := val.Fmt(pattern)
+			v := keyfmt.String(pattern)
 			if got := v.Format.String(); got != pattern {
 				t.Errorf("String() = %q, want %q", got, pattern)
 			}

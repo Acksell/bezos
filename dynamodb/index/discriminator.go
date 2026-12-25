@@ -13,8 +13,8 @@ import (
 //
 //	index.PrimaryIndex[Order]{
 //	    Table:         SingleTable,
-//	    PartitionKey:  val.Fmt("TENANT#{tenantID}"),
-//	    SortKey:       val.Fmt("{orderID}").Ptr(),
+//	    PartitionKey:  keyfmt.String("TENANT#{tenantID}"),
+//	    SortKey:       keyfmt.String("{orderID}").Ptr(),
 //	    Discriminator: {Attribute: "type", Equals: "order"},
 //	}
 //

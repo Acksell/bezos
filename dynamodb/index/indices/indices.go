@@ -5,7 +5,7 @@
 //
 //	var _ = indices.Add[User]({
 //	    Table:        UserTable,
-//	    PartitionKey: val.Fmt("USER#{id}"),
+//	    PartitionKey: keyfmt.String("USER#{id}"),
 //	})
 //
 // Then retrieve indices in your application:

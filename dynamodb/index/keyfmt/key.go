@@ -1,4 +1,15 @@
-package val
+// Package keyfmt says how the value of a key attribute is built from an
+// entity:
+//
+//	PartitionKey: keyfmt.String("TENANT#{tenantID}"),
+//	SortKey:      keyfmt.String("PROFILE").Ptr(),
+//
+// The key attribute itself, its name and its type, is a [table.KeyDef]:
+//
+//	PartitionKey: table.String("pk"),
+//
+// [table.KeyDef]: https://pkg.go.dev/github.com/acksell/bezos/dynamodb/table#KeyDef
+package keyfmt
 
 import (
 	"encoding/base64"
@@ -10,17 +21,21 @@ import (
 // Exactly one of Format, FromField, or Const should be set.
 type ValDef struct {
 	// Format specifies a format pattern for the key value.
-	// Created via keys.Fmt(), keys.NumFmt(), or keys.ByteFmt().
+	// Created via [String].
 	Format *FmtSpec
 
 	// FromField specifies that the key value should be copied directly
 	// from the named field on the entity. Supports dot notation for
 	// nested fields (e.g., "user.id").
-	// Created via keys.FromField().
+	// Created via [FromField].
 	FromField string
 
 	// Const specifies a constant value for the key.
-	// Created via keys.String(), keys.Number(), or keys.Bytes().
+	// Created via [Number] or [Bytes].
+	//
+	// Use [String] for a constant text. Only a text that contains braces
+	// needs a [ConstValue] of [SpecKindS] here, because String reads
+	// {name} as a field.
 	Const *ConstValue
 }
 
@@ -46,11 +61,6 @@ type ConstValue struct {
 	Value any      // string, numeric, or []byte
 }
 
-// String creates a ValDef with a constant string value.
-func String(v string) ValDef {
-	return ValDef{Const: &ConstValue{Kind: SpecKindS, Value: v}}
-}
-
 // Numeric is a constraint for all numeric types.
 type Numeric interface {
 	constraints.Integer | constraints.Float
@@ -67,7 +77,7 @@ func Number[T Numeric](v T) ValDef {
 func Bytes(b64 string) ValDef {
 	decoded, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
-		panic("val.Bytes: invalid base64 string: " + err.Error())
+		panic("keyfmt.Bytes: invalid base64 string: " + err.Error())
 	}
 	return ValDef{Const: &ConstValue{Kind: SpecKindB, Value: decoded}}
 }
