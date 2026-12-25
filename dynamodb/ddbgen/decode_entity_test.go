@@ -176,8 +176,8 @@ func TestKeysCanCoincideAgreesWithMatches(t *testing.T) {
 	patterns := sequences([]string{"A", "#", "{f}"}, 4)[1:]
 	keys := sequences([]string{"A", "#"}, 8)[1:]
 
-	tbl := table.TableDefinition{Name: "t", KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+	tbl := table.TableDefinition{Name: "t", KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 	}}
 	type entity struct{}
 	users := make([]keyUser, len(patterns))

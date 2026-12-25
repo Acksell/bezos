@@ -3,7 +3,7 @@
 // This package is intentionally minimal with no codegen dependencies.
 // Use it in your application code to register indices:
 //
-//	var _ = indices.Add(index.PrimaryIndex[User]{
+//	var _ = indices.Add[User]({
 //	    Table:        UserTable,
 //	    PartitionKey: val.Fmt("USER#{id}"),
 //	})
@@ -40,7 +40,7 @@ var (
 //
 // Example:
 //
-//	var _ = indices.Add(index.PrimaryIndex[User]{...})
+//	var _ = indices.Add[User]({...})
 func Add[E any](idx index.PrimaryIndex[E]) *index.PrimaryIndex[E] {
 	p := &idx
 	t := reflect.TypeOf((*E)(nil)).Elem()

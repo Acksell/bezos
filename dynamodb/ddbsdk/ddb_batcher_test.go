@@ -18,9 +18,9 @@ import (
 
 var batchTestTable = table.TableDefinition{
 	Name: "batch-test-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 
@@ -403,9 +403,9 @@ func TestBatcher_GetItemsBatch_WithProjection(t *testing.T) {
 
 var batchTestTable2 = table.TableDefinition{
 	Name: "batch-test-table-2",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 

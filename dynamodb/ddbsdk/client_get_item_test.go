@@ -14,9 +14,9 @@ import (
 
 var getterTestTable = table.TableDefinition{
 	Name: "getter-test-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 

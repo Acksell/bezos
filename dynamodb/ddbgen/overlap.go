@@ -195,7 +195,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"  1. Give its keys a beginning of their own, such as the sort keys \"ORDER#{id}\" and \"NOTE#{id}\":\n"+
 		"     its queries then read only its own items.\n"+
 		"  2. Declare a discriminator on its index:\n"+
-		"       Discriminator: &index.Discriminator{Attribute: \"type\", Equals: \"order\"},\n"+
+		"       Discriminator: {Attribute: \"type\", Equals: \"order\"},\n"+
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
 		strings.Join(problems, "\n  "))

@@ -10,7 +10,7 @@
 //
 //	//go:generate ddb gen
 //
-//	var _ = indices.Add(index.PrimaryIndex[User]{
+//	var _ = indices.Add[User]({
 //	    Table:        UserTable,
 //	    PartitionKey: val.Fmt("USER#{id}"),
 //	    SortKey:      val.Fmt("PROFILE").Ptr(),

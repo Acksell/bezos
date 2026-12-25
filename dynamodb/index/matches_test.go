@@ -142,8 +142,8 @@ type matchVersion int
 
 func TestPrimaryIndexMatches(t *testing.T) {
 	tbl := func(skKind table.KeyKind) table.TableDefinition {
-		def := table.TableDefinition{Name: "t", KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		def := table.TableDefinition{Name: "t", KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 		}}
 		if skKind != "" {
 			def.KeyDefinitions.SortKey = table.KeyDef{Name: "sk", Kind: skKind}
@@ -203,19 +203,19 @@ func TestPrimaryIndexMatches(t *testing.T) {
 		Table:         tbl(table.KeyKindS),
 		PartitionKey:  val.Fmt("{id}"),
 		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "type", Equals: "post"},
+		Discriminator: {Attribute: "type", Equals: "post"},
 	}
 	versioned := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
 		PartitionKey:  val.Fmt("{id}"),
 		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "kind", Equals: 7},
+		Discriminator: {Attribute: "kind", Equals: 7},
 	}
 	archived := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
 		PartitionKey:  val.Fmt("{id}"),
 		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "meta.info.kind", Equals: "archived"},
+		Discriminator: {Attribute: "meta.info.kind", Equals: "archived"},
 	}
 
 	settings := PrimaryIndex[matchEntity]{
@@ -246,19 +246,19 @@ func TestPrimaryIndexMatches(t *testing.T) {
 	session := PrimaryIndex[matchEntity]{
 		Table:         tbl(""),
 		PartitionKey:  val.Fmt("{id}"),
-		Discriminator: &Discriminator{Attribute: "type", Equals: "session"},
+		Discriminator: {Attribute: "type", Equals: "session"},
 	}
 	namedKind := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
 		PartitionKey:  val.Fmt("{id}"),
 		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "type", Equals: matchKind("post")},
+		Discriminator: {Attribute: "type", Equals: matchKind("post")},
 	}
 	namedVersion := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
 		PartitionKey:  val.Fmt("{id}"),
 		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "kind", Equals: matchVersion(7)},
+		Discriminator: {Attribute: "kind", Equals: matchVersion(7)},
 	}
 
 	// The literal text of the partition key ends in "é" as one code point,

@@ -286,13 +286,13 @@ func ptr[T any](v T) *T { return &v }
 
 func TestCheckTableDefinitions(t *testing.T) {
 	keys := table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	}
-	gsi := table.GSIDefinition{Name: "GSI1", KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+	gsi := table.GSIDefinition{Name: "GSI1", KeyDefinitions: {
+		PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
 	}}
-	app := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: []table.GSIDefinition{gsi}}
+	app := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: {gsi}}
 
 	otherKeys := app
 	otherKeys.KeyDefinitions.SortKey = table.KeyDef{}
@@ -305,7 +305,7 @@ func TestCheckTableDefinitions(t *testing.T) {
 	withTTL := app
 	withTTL.TimeToLiveKey = "expires"
 	// The same definition, written out a second time.
-	again := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: []table.GSIDefinition{gsi}}
+	again := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: {gsi}}
 	other := table.TableDefinition{Name: "other", KeyDefinitions: otherKeys.KeyDefinitions}
 	// The same table without GSIs, once with no list and once with an empty one.
 	plain := table.TableDefinition{Name: "app", KeyDefinitions: keys}
