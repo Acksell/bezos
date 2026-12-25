@@ -13,9 +13,9 @@ import (
 //
 //	index.PrimaryIndex[Order]{
 //	    Table:         SingleTable,
-//	    PartitionKey:  val.Fmt("TENANT#{tenantID}"),
-//	    SortKey:       val.Fmt("{orderID}").Ptr(),
-//	    Discriminator: &index.Discriminator{Attribute: "type", Equals: "order"},
+//	    PartitionKey:  keyfmt.String("TENANT#{tenantID}"),
+//	    SortKey:       keyfmt.String("{orderID}").Ptr(),
+//	    Discriminator: {Attribute: "type", Equals: "order"},
 //	}
 //
 // The item of an order is then stored as

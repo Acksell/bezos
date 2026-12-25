@@ -25,6 +25,29 @@ const (
 	KeyKindB KeyKind = "B"
 )
 
+// String returns the definition of a key attribute that holds a string:
+//
+//	PartitionKey: table.String("pk")
+//
+// It is short for table.KeyDef{Name: "pk", Kind: table.KeyKindS}. The
+// argument is the name of the attribute, not its value.
+func String(name string) KeyDef {
+	return {Name: name, Kind: KeyKindS}
+}
+
+// Number returns the definition of a key attribute that holds a number. The
+// argument is the name of the attribute, not its value.
+func Number(name string) KeyDef {
+	return {Name: name, Kind: KeyKindN}
+}
+
+// Bytes returns the definition of a key attribute that holds bytes, which
+// DynamoDB calls the Binary type. The argument is the name of the attribute,
+// not its value.
+func Bytes(name string) KeyDef {
+	return {Name: name, Kind: KeyKindB}
+}
+
 // Type safety is ensured by using type constrained constructors generated based on the Table's KeyDefinition.
 type PrimaryKeyValues struct {
 	PartitionKey any

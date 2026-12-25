@@ -12,7 +12,7 @@ import (
 	"text/template"
 
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -27,7 +27,7 @@ type conversionResult struct {
 	UsesTime    bool
 }
 
-func generateConversionExpr(p val.SpecPart, fieldExpr string, fieldType string) (conversionResult, error) {
+func generateConversionExpr(p keyfmt.SpecPart, fieldExpr string, fieldType string) (conversionResult, error) {
 	if fieldType == "string" {
 		if p.PrintfSpec != "" {
 			return conversionResult{Expr: fmt.Sprintf("fmt.Sprintf(%q, %s)", p.PrintfSpec, fieldExpr), UsesFmt: true}, nil
@@ -100,7 +100,7 @@ func generateConversionExpr(p val.SpecPart, fieldExpr string, fieldType string) 
 	return conversionResult{Expr: fmt.Sprintf("fmt.Sprintf(\"%%v\", %s)", fieldExpr), UsesFmt: true}, nil
 }
 
-func sortKeyWarning(p val.SpecPart, fieldType string, entityType string) string {
+func sortKeyWarning(p keyfmt.SpecPart, fieldType string, entityType string) string {
 	if isIntegerType(fieldType) && !hasPadding(p.PrintfSpec) {
 		return fmt.Sprintf("warning: %s sort key uses %s without padding format.\n"+
 			"  String comparison treats \"9\" > \"10\". For correct ordering either:\n"+
@@ -260,11 +260,11 @@ func kindError(written, gives string, def table.KeyDef) error {
 	var use string
 	switch def.Kind {
 	case table.KeyKindS:
-		use = " Use val.Fmt or val.String."
+		use = " Use keyfmt.String."
 	case table.KeyKindN:
-		use = " Use val.Number for a constant number, or val.FromField for a number field."
+		use = " Use keyfmt.Number for a constant number, or keyfmt.FromField for a number field."
 	case table.KeyKindB:
-		use = " Use val.Bytes for constant bytes, or val.FromField for a []byte field."
+		use = " Use keyfmt.Bytes for constant bytes, or keyfmt.FromField for a []byte field."
 	}
 	return fmt.Errorf("%s gives %s, but the key attribute %q is %s.%s", written, gives, def.Name, kindDoc(def.Kind), use)
 }
@@ -272,20 +272,20 @@ func kindError(written, gives string, def table.KeyDef) error {
 // buildKeyData is the template data of the key that vd declares for the key
 // attribute def. The table definition says whether def holds a string, a
 // number or binary data, and the key must give that.
-func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, isSortKey bool, entityType string) (keyData, error) {
+func buildKeyData(vd keyfmt.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, isSortKey bool, entityType string) (keyData, error) {
 	// Handle constant values
 	if vd.Const != nil {
 		kind := vd.Const.Kind
 		if table.KeyKind(kind) != def.Kind {
-			written := fmt.Sprintf("val.String(%q)", fmt.Sprint(vd.Const.Value))
+			written := fmt.Sprintf("keyfmt.String(%q)", fmt.Sprint(vd.Const.Value))
 			switch kind {
-			case val.SpecKindN:
-				written = fmt.Sprintf("val.Number(%v)", vd.Const.Value)
-			case val.SpecKindB:
+			case keyfmt.SpecKindN:
+				written = fmt.Sprintf("keyfmt.Number(%v)", vd.Const.Value)
+			case keyfmt.SpecKindB:
 				if b, ok := vd.Const.Value.([]byte); ok {
-					written = fmt.Sprintf("val.Bytes(%q)", base64.StdEncoding.EncodeToString(b))
+					written = fmt.Sprintf("keyfmt.Bytes(%q)", base64.StdEncoding.EncodeToString(b))
 				} else {
-					written = fmt.Sprintf("val.Bytes(%q)", fmt.Sprint(vd.Const.Value))
+					written = fmt.Sprintf("keyfmt.Bytes(%q)", fmt.Sprint(vd.Const.Value))
 				}
 			}
 			return keyData{}, kindError(written, kindDoc(table.KeyKind(kind)), def)
@@ -293,7 +293,7 @@ func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, 
 		var formatExpr string
 		var constVal string
 		switch kind {
-		case val.SpecKindB:
+		case keyfmt.SpecKindB:
 			// After JSON round-trip, []byte becomes a base64 string
 			// todo verify this, potential ai slop (well, more than it already is)
 			switch v := vd.Const.Value.(type) {
@@ -310,7 +310,7 @@ func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, 
 			default:
 				return keyData{}, fmt.Errorf("unexpected type %T for bytes constant", vd.Const.Value)
 			}
-		case val.SpecKindN:
+		case keyfmt.SpecKindN:
 			constVal = fmt.Sprintf("%v", vd.Const.Value)
 			formatExpr = constVal // Number constants are just literals
 		default: // SpecKindS
@@ -335,7 +335,7 @@ func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, 
 		pType := goParamType(field.Type)
 		kd := keyData{
 			Params:   []paramData{{Name: pName, Type: pType, FieldType: field.Type, Field: field.Name}},
-			parts:    []keyPart{{spec: &val.SpecPart{Value: vd.FromField}}},
+			parts:    []keyPart{{spec: &keyfmt.SpecPart{Value: vd.FromField}}},
 			UsesTime: pType == "time.Time",
 		}
 		if def.Kind != table.KeyKindS {
@@ -346,7 +346,7 @@ func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, 
 				if field.Kind != "" {
 					gives = kindDoc(field.Kind)
 				}
-				return keyData{}, kindError(fmt.Sprintf("val.FromField(%q)", vd.FromField), gives, def)
+				return keyData{}, kindError(fmt.Sprintf("keyfmt.FromField(%q)", vd.FromField), gives, def)
 			}
 			kd.asIs = true
 		}
@@ -368,12 +368,12 @@ func buildKeyData(vd val.ValDef, def table.KeyDef, tagMap map[string]fieldInfo, 
 		kind = table.KeyKind(spec.Kind)
 	}
 	if kind != def.Kind {
-		return keyData{}, kindError(fmt.Sprintf("val.Fmt(%q)", spec.Raw), kindDoc(kind), def)
+		return keyData{}, kindError(fmt.Sprintf("keyfmt.String(%q)", spec.Raw), kindDoc(kind), def)
 	}
 
 	if spec.IsConstant() {
 		formatExpr := fmt.Sprintf("%q", spec.Raw)
-		if spec.Kind == val.SpecKindB {
+		if spec.Kind == keyfmt.SpecKindB {
 			decoded, err := base64.StdEncoding.DecodeString(spec.Raw)
 			if err != nil {
 				return keyData{}, fmt.Errorf("invalid base64 for bytes key: %w", err)

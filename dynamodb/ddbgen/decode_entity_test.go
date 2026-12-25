@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -23,13 +23,13 @@ func decodeTestEntity(name, tableName, pk, sk string, d *index.Discriminator) in
 		Table:         table.TableDefinition{Name: tableName, KeyDefinitions: keys},
 		TableName:     tableName,
 		PKDefName:     "pk",
-		PartitionKey:  val.Fmt(pk),
+		PartitionKey:  keyfmt.String(pk),
 		Fields:        []fieldInfo{{Name: "ID", Tag: "id", Type: "string"}},
 		Discriminator: d,
 	}
 	if sk != "" {
 		info.SKDefName = "sk"
-		info.SortKey = ptr(val.Fmt(sk))
+		info.SortKey = ptr(keyfmt.String(sk))
 	}
 	if d != nil {
 		info.DiscriminatorSet = discriminatorRoot + ".ID = \"x\""
@@ -90,7 +90,7 @@ func TestBuildDecodeTables(t *testing.T) {
 		{
 			name: "an index without an entity",
 			infos: []indexInfo{
-				{VarName: "RawIndex", TableName: "t", PartitionKey: val.Fmt("{id}")},
+				{VarName: "RawIndex", TableName: "t", PartitionKey: keyfmt.String("{id}")},
 			},
 		},
 	}
@@ -181,15 +181,15 @@ func TestKeysCanCoincideAgreesWithMatches(t *testing.T) {
 	patterns := sequences([]string{"A", "#", "{f}"}, 4)[1:]
 	keys := sequences([]string{"A", "#"}, 8)[1:]
 
-	tbl := table.TableDefinition{Name: "t", KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+	tbl := table.TableDefinition{Name: "t", KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 	}}
 	type entity struct{}
 	users := make([]keyUser, len(patterns))
 	fits := make([][]bool, len(patterns))
 	for i, pattern := range patterns {
-		users[i] = keyUser{Partition: val.Fmt(pattern)}
-		idx := index.PrimaryIndex[entity]{Table: tbl, PartitionKey: val.Fmt(pattern)}
+		users[i] = keyUser{Partition: keyfmt.String(pattern)}
+		idx := index.PrimaryIndex[entity]{Table: tbl, PartitionKey: keyfmt.String(pattern)}
 		fits[i] = make([]bool, len(keys))
 		for k, key := range keys {
 			fits[i][k] = idx.Matches(map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: key}})

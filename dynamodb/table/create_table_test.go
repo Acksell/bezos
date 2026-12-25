@@ -11,23 +11,23 @@ import (
 func TestCreateTableInput(t *testing.T) {
 	def := TableDefinition{
 		Name: "orders",
-		KeyDefinitions: PrimaryKeyDefinition{
-			PartitionKey: KeyDef{Name: "pk", Kind: KeyKindS},
-			SortKey:      KeyDef{Name: "sk", Kind: KeyKindN},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: KeyKindS},
+			SortKey:      {Name: "sk", Kind: KeyKindN},
 		},
-		GSIs: []GSIDefinition{
+		GSIs: {
 			{
 				Name: "by-email",
-				KeyDefinitions: PrimaryKeyDefinition{
-					PartitionKey: KeyDef{Name: "email", Kind: KeyKindS},
+				KeyDefinitions: {
+					PartitionKey: {Name: "email", Kind: KeyKindS},
 					// Reuses the table's partition key as the index sort key.
-					SortKey: KeyDef{Name: "pk", Kind: KeyKindS},
+					SortKey: {Name: "pk", Kind: KeyKindS},
 				},
 			},
 			{
 				Name: "by-blob",
-				KeyDefinitions: PrimaryKeyDefinition{
-					PartitionKey: KeyDef{Name: "blob", Kind: KeyKindB},
+				KeyDefinitions: {
+					PartitionKey: {Name: "blob", Kind: KeyKindB},
 				},
 			},
 		},
@@ -65,7 +65,7 @@ func TestCreateTableInput(t *testing.T) {
 func TestCreateTableInput_NoGSIs(t *testing.T) {
 	def := TableDefinition{
 		Name:           "simple",
-		KeyDefinitions: PrimaryKeyDefinition{PartitionKey: KeyDef{Name: "id", Kind: KeyKindS}},
+		KeyDefinitions: {PartitionKey: {Name: "id", Kind: KeyKindS}},
 	}
 	in := def.CreateTableInput()
 	require.Empty(t, in.GlobalSecondaryIndexes)
@@ -79,10 +79,10 @@ func TestCreateTableInput_NoGSIs(t *testing.T) {
 func TestCreateTableInput_ConflictingKeyKindsAreNotHidden(t *testing.T) {
 	def := TableDefinition{
 		Name:           "conflict",
-		KeyDefinitions: PrimaryKeyDefinition{PartitionKey: KeyDef{Name: "pk", Kind: KeyKindS}},
-		GSIs: []GSIDefinition{{
+		KeyDefinitions: {PartitionKey: {Name: "pk", Kind: KeyKindS}},
+		GSIs: {{
 			Name:           "gsi",
-			KeyDefinitions: PrimaryKeyDefinition{PartitionKey: KeyDef{Name: "pk", Kind: KeyKindN}},
+			KeyDefinitions: {PartitionKey: {Name: "pk", Kind: KeyKindN}},
 		}},
 	}
 	require.Equal(t, []types.AttributeDefinition{

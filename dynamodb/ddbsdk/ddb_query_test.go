@@ -15,9 +15,9 @@ import (
 
 var queryTestTable = table.TableDefinition{
 	Name: "query-test-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 
@@ -441,16 +441,16 @@ func TestQuery_OnGSI(t *testing.T) {
 	// Table with a GSI
 	gsiTable := table.TableDefinition{
 		Name: "gsi-test-table",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{
+		GSIs: {
 			{
 				Name: "ByEmail",
-				KeyDefinitions: table.PrimaryKeyDefinition{
-					PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-					SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+				KeyDefinitions: {
+					PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+					SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 				},
 			},
 		},
@@ -670,9 +670,9 @@ func TestQuery_BetweenWithoutAnEnd_AttributeValues(t *testing.T) {
 func TestQuery_BetweenWithoutAnEnd_NumberSortKey(t *testing.T) {
 	numbered := table.TableDefinition{
 		Name: "numbered",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindN},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindN},
 		},
 	}
 	db := NewMemoryClient(numbered)
@@ -716,15 +716,15 @@ func TestQuery_BetweenWithoutAnEnd_NumberSortKey(t *testing.T) {
 func TestQuery_BetweenWithoutAnEnd_OnGSIWithProjection(t *testing.T) {
 	gsiTable := table.TableDefinition{
 		Name: "gsi-range-table",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{{
+		GSIs: {{
 			Name: "ByTeam",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 			},
 		}},
 	}

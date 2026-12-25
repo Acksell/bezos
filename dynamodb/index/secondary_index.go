@@ -3,7 +3,7 @@ package index
 import (
 	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -14,16 +14,16 @@ import (
 //
 //	index.SecondaryIndex{
 //	    GSI:       UserTable.GSIs[0],
-//	    Partition: val.Fmt("EMAIL#{email}"),
-//	    Sort:      val.Fmt("USER#{id}").Ptr(),
+//	    Partition: keyfmt.String("EMAIL#{email}"),
+//	    Sort:      keyfmt.String("USER#{id}").Ptr(),
 //	}
 type SecondaryIndex struct {
 	// GSI is the GSI definition from the table (contains Name and KeyDefinitions)
 	GSI table.GSIDefinition
 	// Partition defines how to derive the GSI partition key value
-	Partition val.ValDef
+	Partition keyfmt.ValDef
 	// Sort defines how to derive the GSI sort key value (optional)
-	Sort *val.ValDef
+	Sort *keyfmt.ValDef
 }
 
 // Name returns the GSI name.
@@ -45,7 +45,7 @@ func (si SecondaryIndex) Validate() error {
 		return fmt.Errorf("partition key name is required for GSI %q", si.GSI.Name)
 	}
 	if !si.Partition.HasValueSource() {
-		return fmt.Errorf("partition key value source (Fmt, FromField, or Const) is required for GSI %q", si.GSI.Name)
+		return fmt.Errorf("partition key value source (String, FromField, Number, or Bytes) is required for GSI %q", si.GSI.Name)
 	}
 	return nil
 }

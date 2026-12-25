@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -76,7 +76,7 @@ func TestPatternFits(t *testing.T) {
 		{"USER#{id}", "USER#{id}", true},
 	}
 	for _, tt := range tests {
-		spec := val.Fmt(tt.pattern).Format
+		spec := keyfmt.String(tt.pattern).Format
 		if got := patternFits(spec.Parts, tt.key); got != tt.want {
 			t.Errorf("patternFits(%q, %q) = %v, want %v", tt.pattern, tt.key, got, tt.want)
 		}
@@ -108,11 +108,11 @@ func TestPatternFitsAgreesWithARegularExpression(t *testing.T) {
 	patterns := sequences([]string{"A", "#", "{f}"}, 5)[1:]
 	keys := sequences([]string{"A", "#", "B"}, 7)
 	for _, pattern := range patterns {
-		parts := val.Fmt(pattern).Format.Parts
+		parts := keyfmt.String(pattern).Format.Parts
 		// patternFits relies on this.
 		for i := 1; i < len(parts); i++ {
 			if parts[i-1].IsLiteral && parts[i].IsLiteral {
-				t.Fatalf("val.Fmt(%q) has two literals next to each other", pattern)
+				t.Fatalf("keyfmt.String(%q) has two literals next to each other", pattern)
 			}
 		}
 		var expr strings.Builder
@@ -142,8 +142,8 @@ type matchVersion int
 
 func TestPrimaryIndexMatches(t *testing.T) {
 	tbl := func(skKind table.KeyKind) table.TableDefinition {
-		def := table.TableDefinition{Name: "t", KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		def := table.TableDefinition{Name: "t", KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 		}}
 		if skKind != "" {
 			def.KeyDefinitions.SortKey = table.KeyDef{Name: "sk", Kind: skKind}
@@ -163,110 +163,110 @@ func TestPrimaryIndexMatches(t *testing.T) {
 
 	order := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindS),
-		PartitionKey: val.Fmt("TENANT#{tenant}"),
-		SortKey:      val.Fmt("ORDER#{id}").Ptr(),
+		PartitionKey: keyfmt.String("TENANT#{tenant}"),
+		SortKey:      keyfmt.String("ORDER#{id}").Ptr(),
 	}
 	profile := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindS),
-		PartitionKey: val.Fmt("USER#{id}"),
-		SortKey:      val.Fmt("PROFILE").Ptr(),
+		PartitionKey: keyfmt.String("USER#{id}"),
+		SortKey:      keyfmt.String("PROFILE").Ptr(),
 	}
 	constant := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindS),
-		PartitionKey: val.Fmt("USER#{id}"),
-		SortKey:      val.String("SETTINGS").Ptr(),
+		PartitionKey: keyfmt.String("USER#{id}"),
+		SortKey:      keyfmt.String("SETTINGS").Ptr(),
 	}
 	numbered := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindN),
-		PartitionKey: val.Fmt("USER#{id}"),
-		SortKey:      val.Number(100).Ptr(),
+		PartitionKey: keyfmt.String("USER#{id}"),
+		SortKey:      keyfmt.Number(100).Ptr(),
 	}
 	binary := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindB),
-		PartitionKey: val.Fmt("world"),
-		SortKey:      val.Bytes("SGVsbG8=").Ptr(), // "Hello"
+		PartitionKey: keyfmt.String("world"),
+		SortKey:      keyfmt.Bytes("SGVsbG8=").Ptr(), // "Hello"
 	}
 	fromField := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindN),
-		PartitionKey: val.FromField("id"),
-		SortKey:      val.FromField("version").Ptr(),
+		PartitionKey: keyfmt.FromField("id"),
+		SortKey:      keyfmt.FromField("version").Ptr(),
 	}
 	noSortPattern := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindS),
-		PartitionKey: val.Fmt("USER#{id}"),
+		PartitionKey: keyfmt.String("USER#{id}"),
 	}
 	noSortKey := PrimaryIndex[matchEntity]{
 		Table:        tbl(""),
-		PartitionKey: val.Fmt("USER#{id}"),
+		PartitionKey: keyfmt.String("USER#{id}"),
 	}
 	post := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
-		PartitionKey:  val.Fmt("{id}"),
-		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "type", Equals: "post"},
+		PartitionKey:  keyfmt.String("{id}"),
+		SortKey:       keyfmt.String("{created}").Ptr(),
+		Discriminator: {Attribute: "type", Equals: "post"},
 	}
 	versioned := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
-		PartitionKey:  val.Fmt("{id}"),
-		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "kind", Equals: 7},
+		PartitionKey:  keyfmt.String("{id}"),
+		SortKey:       keyfmt.String("{created}").Ptr(),
+		Discriminator: {Attribute: "kind", Equals: 7},
 	}
 	archived := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
-		PartitionKey:  val.Fmt("{id}"),
-		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "meta.info.kind", Equals: "archived"},
+		PartitionKey:  keyfmt.String("{id}"),
+		SortKey:       keyfmt.String("{created}").Ptr(),
+		Discriminator: {Attribute: "meta.info.kind", Equals: "archived"},
 	}
 
 	settings := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindS),
-		PartitionKey: val.String("SETTINGS"),
-		SortKey:      val.Fmt("{name}").Ptr(),
+		PartitionKey: keyfmt.String("SETTINGS"),
+		SortKey:      keyfmt.String("{name}").Ptr(),
 	}
 	negative := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindN),
-		PartitionKey: val.Fmt("USER#{id}"),
-		SortKey:      val.Number(-1.5).Ptr(),
+		PartitionKey: keyfmt.String("USER#{id}"),
+		SortKey:      keyfmt.Number(-1.5).Ptr(),
 	}
 	binaryAsText := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindB),
-		PartitionKey: val.Fmt("world"),
-		SortKey:      &val.ValDef{Const: &val.ConstValue{Kind: val.SpecKindB, Value: "SGVsbG8="}}, // "Hello"
+		PartitionKey: keyfmt.String("world"),
+		SortKey:      &keyfmt.ValDef{Const: &keyfmt.ConstValue{Kind: keyfmt.SpecKindB, Value: "SGVsbG8="}}, // "Hello"
 	}
 	binaryNotBase64 := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindB),
-		PartitionKey: val.Fmt("world"),
-		SortKey:      &val.ValDef{Const: &val.ConstValue{Kind: val.SpecKindB, Value: "not base64"}},
+		PartitionKey: keyfmt.String("world"),
+		SortKey:      &keyfmt.ValDef{Const: &keyfmt.ConstValue{Kind: keyfmt.SpecKindB, Value: "not base64"}},
 	}
 	binaryFromField := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindB),
-		PartitionKey: val.Fmt("world"),
-		SortKey:      val.FromField("hash").Ptr(),
+		PartitionKey: keyfmt.String("world"),
+		SortKey:      keyfmt.FromField("hash").Ptr(),
 	}
 	session := PrimaryIndex[matchEntity]{
 		Table:         tbl(""),
-		PartitionKey:  val.Fmt("{id}"),
-		Discriminator: &Discriminator{Attribute: "type", Equals: "session"},
+		PartitionKey:  keyfmt.String("{id}"),
+		Discriminator: {Attribute: "type", Equals: "session"},
 	}
 	namedKind := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
-		PartitionKey:  val.Fmt("{id}"),
-		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "type", Equals: matchKind("post")},
+		PartitionKey:  keyfmt.String("{id}"),
+		SortKey:       keyfmt.String("{created}").Ptr(),
+		Discriminator: {Attribute: "type", Equals: matchKind("post")},
 	}
 	namedVersion := PrimaryIndex[matchEntity]{
 		Table:         tbl(table.KeyKindS),
-		PartitionKey:  val.Fmt("{id}"),
-		SortKey:       val.Fmt("{created}").Ptr(),
-		Discriminator: &Discriminator{Attribute: "kind", Equals: matchVersion(7)},
+		PartitionKey:  keyfmt.String("{id}"),
+		SortKey:       keyfmt.String("{created}").Ptr(),
+		Discriminator: {Attribute: "kind", Equals: matchVersion(7)},
 	}
 
 	// The literal text of the partition key ends in "é" as one code point,
 	// U+00E9.
 	accented := PrimaryIndex[matchEntity]{
 		Table:        tbl(table.KeyKindS),
-		PartitionKey: val.Fmt("CAF\u00e9#{id}"),
-		SortKey:      val.Fmt("{created}").Ptr(),
+		PartitionKey: keyfmt.String("CAF\u00e9#{id}"),
+		SortKey:      keyfmt.String("{created}").Ptr(),
 	}
 
 	tests := []struct {
@@ -369,7 +369,7 @@ func TestPrimaryIndexMatches(t *testing.T) {
 
 // The examples in the comment of patternFits.
 func TestPatternFitsExamplesOfItsComment(t *testing.T) {
-	parts := val.Fmt("ORDER#{id}#LINE#{line}").Format.Parts
+	parts := keyfmt.String("ORDER#{id}#LINE#{line}").Format.Parts
 	for key, want := range map[string]bool{
 		"ORDER#7#LINE#2":        true,
 		"ORDER##LINE#":          true,

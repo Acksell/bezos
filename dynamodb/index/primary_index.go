@@ -3,7 +3,7 @@ package index
 import (
 	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -14,16 +14,16 @@ import (
 //
 //	var UsersIndex = index.PrimaryIndex[User]{
 //	    Table:        UsersTable,
-//	    PartitionKey: val.Fmt("USER#{id}"),
-//	    SortKey:      val.Fmt("PROFILE").Ptr(),
+//	    PartitionKey: keyfmt.String("USER#{id}"),
+//	    SortKey:      keyfmt.String("PROFILE").Ptr(),
 //	}
 type PrimaryIndex[E any] struct {
 	// Table is the underlying table definition (contains key definitions)
 	Table table.TableDefinition
 	// PartitionKey is the value definition for the partition key
-	PartitionKey val.ValDef
+	PartitionKey keyfmt.ValDef
 	// SortKey is the value definition for the sort key (nil if no sort key)
-	SortKey *val.ValDef
+	SortKey *keyfmt.ValDef
 	// Secondary are the Global Secondary Indexes (GSIs) of the table that
 	// the items of this entity are in, with the keys they have there.
 	//
@@ -32,7 +32,7 @@ type PrimaryIndex[E any] struct {
 	// attributes of a GSI in fields of its own without declaring the GSI
 	// here. Declare it with the keys as the entity builds them. The
 	// generated puts then write those keys, so the struct no longer needs
-	// fields for them. [val.FromField] keeps a field as the key.
+	// fields for them. [keyfmt.FromField] keeps a field as the key.
 	Secondary []SecondaryIndex
 
 	// Discriminator, when set, marks the items of this entity with an

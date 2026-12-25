@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -76,9 +76,9 @@ func checkUndeclaredGSIs(infos []indexInfo) error {
 		"DynamoDB puts every item that has the key attributes of a GSI in that GSI, where the queries of other entities can read it.\n"+
 		"Fix each entity in one of these ways:\n"+
 		"  1. If its items belong in the GSI, declare the GSI in Secondary of its PrimaryIndex, and say how its keys there are built, as PartitionKey and SortKey do for the table:\n"+
-		"       index.SecondaryIndex{GSI: ..., Partition: val.Fmt(\"EMAIL#{email}\"), Sort: val.Fmt(\"USER#{id}\").Ptr()}\n"+
+		"       index.SecondaryIndex{GSI: ..., Partition: keyfmt.String(\"EMAIL#{email}\"), Sort: keyfmt.String(\"USER#{id}\").Ptr()}\n"+
 		"     The generated puts then write those keys. Remove the fields from the struct: a put overwrites what they hold.\n"+
-		"     To keep a field as the key, use val.FromField, such as val.FromField(%q).\n"+
+		"     To keep a field as the key, use keyfmt.FromField, such as keyfmt.FromField(%q).\n"+
 		"  2. If its items do not belong in the GSI, remove the fields from the struct, or store them under other attribute names",
 		strings.Join(problems, "\n  "), example)
 }
@@ -100,8 +100,8 @@ func (k keyspace) String() string {
 // keyUser is one entity's use of a keyspace.
 type keyUser struct {
 	Entity        string
-	Partition     val.ValDef
-	Sort          *val.ValDef
+	Partition     keyfmt.ValDef
+	Sort          *keyfmt.ValDef
 	Discriminator *index.Discriminator
 	AllowOverlap  bool
 }
@@ -195,7 +195,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"  1. Give its keys a beginning of their own, such as the sort keys \"ORDER#{id}\" and \"NOTE#{id}\":\n"+
 		"     its queries then read only its own items.\n"+
 		"  2. Declare a discriminator on its index:\n"+
-		"       Discriminator: &index.Discriminator{Attribute: \"type\", Equals: \"order\"},\n"+
+		"       Discriminator: {Attribute: \"type\", Equals: \"order\"},\n"+
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
 		strings.Join(problems, "\n  "))
@@ -257,7 +257,7 @@ func queryReaches(x, other keyUser) bool {
 // queryText is the fixed text a generated partition query limits sort keys
 // to: the whole key when it is constant (exact), else its literal
 // beginning, which is empty when it has none.
-func queryText(vd *val.ValDef) (fixed string, exact bool) {
+func queryText(vd *keyfmt.ValDef) (fixed string, exact bool) {
 	switch {
 	case vd == nil || vd.IsZero():
 		return "", false
@@ -287,7 +287,7 @@ func describeKey(u keyUser) string {
 	return s
 }
 
-func patternText(vd *val.ValDef) string {
+func patternText(vd *keyfmt.ValDef) string {
 	switch {
 	case vd == nil:
 		return "*"
@@ -317,7 +317,7 @@ type token struct {
 	char     rune
 }
 
-func tokensOf(vd *val.ValDef) []token {
+func tokensOf(vd *keyfmt.ValDef) []token {
 	if vd == nil || vd.IsZero() {
 		// No pattern: the key can hold anything.
 		return []token{{wildcard: true}}
@@ -347,11 +347,11 @@ func literalTokens(s string) []token {
 	return toks
 }
 
-func constText(c *val.ConstValue) string {
+func constText(c *keyfmt.ConstValue) string {
 	if b, ok := c.Value.([]byte); ok {
 		return base64.StdEncoding.EncodeToString(b)
 	}
-	if c.Kind == val.SpecKindN {
+	if c.Kind == keyfmt.SpecKindN {
 		// 1e6 and 1000000 are the same number to DynamoDB.
 		if r, ok := new(big.Rat).SetString(fmt.Sprint(c.Value)); ok {
 			return r.RatString()

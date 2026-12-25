@@ -7,54 +7,54 @@ import (
 
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/indices"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
 var (
 	gsiTestByEmail = table.GSIDefinition{
 		Name: "GSI1",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 		},
 	}
 	gsiTestByOwner = table.GSIDefinition{
 		Name: "ByOwner",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "owner", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "owner", Kind: table.KeyKindS},
 		},
 	}
 	// gsiTestByStatus shares its partition key attribute with the table.
 	gsiTestByStatus = table.GSIDefinition{
 		Name: "ByStatus",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "status", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "status", Kind: table.KeyKindS},
 		},
 	}
 	// gsiTestInverted has only key attributes of the table, so it has every
 	// item of the table.
 	gsiTestInverted = table.GSIDefinition{
 		Name: "Inverted",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "sk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "sk", Kind: table.KeyKindS},
+			SortKey:      {Name: "pk", Kind: table.KeyKindS},
 		},
 	}
 	gsiTestTable = table.TableDefinition{
 		Name: "app",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{gsiTestByEmail, gsiTestByOwner, gsiTestByStatus, gsiTestInverted},
+		GSIs: {gsiTestByEmail, gsiTestByOwner, gsiTestByStatus, gsiTestInverted},
 	}
 	gsiTestOtherTable = table.TableDefinition{
 		Name: "other",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
 	}
 )
@@ -73,8 +73,8 @@ func gsiTestInfo[E any](t *testing.T, idx index.PrimaryIndex[E]) indexInfo {
 func gsiTestIndex[E any](tbl table.TableDefinition, prefix string, secondary ...index.SecondaryIndex) index.PrimaryIndex[E] {
 	return index.PrimaryIndex[E]{
 		Table:        tbl,
-		PartitionKey: val.Fmt("TENANT#{id}"),
-		SortKey:      val.Fmt(prefix + "#{id}").Ptr(),
+		PartitionKey: keyfmt.String("TENANT#{id}"),
+		SortKey:      keyfmt.String(prefix + "#{id}").Ptr(),
 		Secondary:    secondary,
 	}
 }
@@ -147,13 +147,13 @@ type gsiTestUntagged struct {
 func TestCheckUndeclaredGSIs(t *testing.T) {
 	userGSI1 := index.SecondaryIndex{
 		GSI:       gsiTestByEmail,
-		Partition: val.Fmt("EMAIL#{email}"),
-		Sort:      val.Fmt("USER#{id}").Ptr(),
+		Partition: keyfmt.String("EMAIL#{email}"),
+		Sort:      keyfmt.String("USER#{id}").Ptr(),
 	}
 	fromFields := index.SecondaryIndex{
 		GSI:       gsiTestByEmail,
-		Partition: val.FromField("gsi1pk"),
-		Sort:      val.FromField("gsi1sk").Ptr(),
+		Partition: keyfmt.FromField("gsi1pk"),
+		Sort:      keyfmt.FromField("gsi1sk").Ptr(),
 	}
 	jsonIndex := gsiTestIndex[gsiTestJSON](gsiTestTable, "JSON")
 	jsonIndex.TagKey = "json"
@@ -177,7 +177,7 @@ func TestCheckUndeclaredGSIs(t *testing.T) {
 			},
 			wantErr: []string{
 				`gsiTestAuditLog stores "gsi1pk" and "gsi1sk", the key attributes of GSI "GSI1" of table "app"`,
-				`To keep a field as the key, use val.FromField, such as val.FromField("gsi1pk").`,
+				`To keep a field as the key, use keyfmt.FromField, such as keyfmt.FromField("gsi1pk").`,
 			},
 		},
 		{
@@ -206,7 +206,7 @@ func TestCheckUndeclaredGSIs(t *testing.T) {
 			},
 			wantErr: []string{
 				`gsiTestDocument stores "owner", the partition key attribute of GSI "ByOwner" of table "app"`,
-				`such as val.FromField("owner")`,
+				`such as keyfmt.FromField("owner")`,
 			},
 		},
 		{
@@ -216,7 +216,7 @@ func TestCheckUndeclaredGSIs(t *testing.T) {
 			},
 			wantErr: []string{
 				`gsiTestTicket stores "pk" and "status", the key attributes of GSI "ByStatus" of table "app"`,
-				`such as val.FromField("status")`,
+				`such as keyfmt.FromField("status")`,
 			},
 		},
 		{
@@ -301,13 +301,13 @@ func TestDeclaringTheGSIBringsItIntoTheOverlapCheck(t *testing.T) {
 	infos := []indexInfo{
 		gsiTestInfo(t, gsiTestIndex[gsiTestUser](gsiTestTable, "USER", index.SecondaryIndex{
 			GSI:       gsiTestByEmail,
-			Partition: val.Fmt("EMAIL#{email}"),
-			Sort:      val.Fmt("USER#{id}").Ptr(),
+			Partition: keyfmt.String("EMAIL#{email}"),
+			Sort:      keyfmt.String("USER#{id}").Ptr(),
 		})),
 		gsiTestInfo(t, gsiTestIndex[gsiTestAuditLog](gsiTestTable, "AUDIT", index.SecondaryIndex{
 			GSI:       gsiTestByEmail,
-			Partition: val.FromField("gsi1pk"),
-			Sort:      val.FromField("gsi1sk").Ptr(),
+			Partition: keyfmt.FromField("gsi1pk"),
+			Sort:      keyfmt.FromField("gsi1sk").Ptr(),
 		})),
 	}
 	if err := checkUndeclaredGSIs(infos); err != nil {

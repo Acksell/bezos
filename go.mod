@@ -1,6 +1,8 @@
 module github.com/acksell/bezos
 
-go 1.27.0
+go 1.28
+
+toolchain go1.28rc1
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.41.4

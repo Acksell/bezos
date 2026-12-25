@@ -10,10 +10,10 @@
 //
 //	//go:generate ddb gen
 //
-//	var _ = indices.Add(index.PrimaryIndex[User]{
+//	var _ = indices.Add[User]({
 //	    Table:        UserTable,
-//	    PartitionKey: val.Fmt("USER#{id}"),
-//	    SortKey:      val.Fmt("PROFILE").Ptr(),
+//	    PartitionKey: keyfmt.String("USER#{id}"),
+//	    SortKey:      keyfmt.String("PROFILE").Ptr(),
 //	})
 //
 // Running go generate will:
@@ -111,11 +111,11 @@
 //
 // The table definition says whether a key attribute holds a string (S), a
 // number (N) or binary data (B). The key of an index must give that type,
-// and ddb gen fails when it does not. val.Fmt builds a string. A number or
-// binary key attribute takes a constant, with val.Number or val.Bytes, or
-// the value of a field of its type, with val.FromField:
+// and ddb gen fails when it does not. keyfmt.String builds a string. A
+// number or binary key attribute takes a constant, with keyfmt.Number or
+// keyfmt.Bytes, or the value of a field of its type, with keyfmt.FromField:
 //
-//	SortKey: val.FromField("version").Ptr(), // Version int, in a number sort key
+//	SortKey: keyfmt.FromField("version").Ptr(), // Version int, in a number sort key
 //
 // The queries of a number sort key compare numbers, so VersionGreaterThan(9)
 // returns version 10. A number or binary sort key has no BeginsWith method:

@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -38,7 +38,7 @@ func (pi *PrimaryIndex[E]) Matches(item map[string]types.AttributeValue) bool {
 
 // keyFits reports whether item has the key attribute def and its value fits
 // vd. Any value fits when vd is missing or copies a field.
-func keyFits(vd *val.ValDef, def table.KeyDef, item map[string]types.AttributeValue) bool {
+func keyFits(vd *keyfmt.ValDef, def table.KeyDef, item map[string]types.AttributeValue) bool {
 	av, ok := item[def.Name]
 	if !ok {
 		return false
@@ -62,14 +62,14 @@ func keyFits(vd *val.ValDef, def table.KeyDef, item map[string]types.AttributeVa
 // constantFits reports whether av is the constant c of the given kind.
 // Numbers are equal when their values are, so 1e2 fits 100. A binary
 // constant is bytes, or their base64 text.
-func constantFits(kind val.SpecKind, c any, av types.AttributeValue) bool {
+func constantFits(kind keyfmt.SpecKind, c any, av types.AttributeValue) bool {
 	switch av := av.(type) {
 	case *types.AttributeValueMemberS:
-		return kind == val.SpecKindS && av.Value == fmt.Sprint(c)
+		return kind == keyfmt.SpecKindS && av.Value == fmt.Sprint(c)
 	case *types.AttributeValueMemberN:
-		return kind == val.SpecKindN && sameNumber(av.Value, fmt.Sprint(c))
+		return kind == keyfmt.SpecKindN && sameNumber(av.Value, fmt.Sprint(c))
 	case *types.AttributeValueMemberB:
-		if kind != val.SpecKindB {
+		if kind != keyfmt.SpecKindB {
 			return false
 		}
 		if want, ok := c.([]byte); ok {
@@ -104,7 +104,7 @@ func sameNumber(a, b string) bool {
 //
 // No two literals in parts may be next to each other. The parser of key
 // patterns never builds such parts.
-func patternFits(parts []val.SpecPart, s string) bool {
+func patternFits(parts []keyfmt.SpecPart, s string) bool {
 	// The literal text before the first field must begin s.
 	for len(parts) > 0 && parts[0].IsLiteral {
 		rest, ok := strings.CutPrefix(s, parts[0].Value)

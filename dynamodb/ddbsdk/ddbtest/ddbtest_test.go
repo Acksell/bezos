@@ -21,9 +21,9 @@ func (u *user) IsValid() error { return nil }
 
 var usersTable = table.TableDefinition{
 	Name: "users",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 
@@ -83,7 +83,7 @@ func TestNewMemoryClient_InvalidTablePanics(t *testing.T) {
 	duplicateGSIs := usersTable
 	gsi := table.GSIDefinition{
 		Name:           "by-name",
-		KeyDefinitions: table.PrimaryKeyDefinition{PartitionKey: table.KeyDef{Name: "name", Kind: table.KeyKindS}},
+		KeyDefinitions: {PartitionKey: {Name: "name", Kind: table.KeyKindS}},
 	}
 	duplicateGSIs.GSIs = []table.GSIDefinition{gsi, gsi}
 

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -24,13 +24,13 @@ func TestPrimaryIndex_Validate(t *testing.T) {
 			idx: PrimaryIndex[TestEntity]{
 				Table: table.TableDefinition{
 					Name: "TestTable",
-					KeyDefinitions: table.PrimaryKeyDefinition{
-						PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-						SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+					KeyDefinitions: {
+						PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+						SortKey:      {Name: "sk", Kind: table.KeyKindS},
 					},
 				},
-				PartitionKey: val.Fmt("USER#{id}"),
-				SortKey:      val.Fmt("PROFILE").Ptr(),
+				PartitionKey: keyfmt.String("USER#{id}"),
+				SortKey:      keyfmt.String("PROFILE").Ptr(),
 			},
 			wantErr: false,
 		},
@@ -39,18 +39,18 @@ func TestPrimaryIndex_Validate(t *testing.T) {
 			idx: PrimaryIndex[TestEntity]{
 				Table: table.TableDefinition{
 					Name: "TestTable",
-					KeyDefinitions: table.PrimaryKeyDefinition{
-						PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+					KeyDefinitions: {
+						PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 					},
 				},
-				PartitionKey: val.Fmt("USER#{id}"),
+				PartitionKey: keyfmt.String("USER#{id}"),
 			},
 			wantErr: false,
 		},
 		{
 			name: "missing table name",
 			idx: PrimaryIndex[TestEntity]{
-				PartitionKey: val.Fmt("USER#{id}"),
+				PartitionKey: keyfmt.String("USER#{id}"),
 			},
 			wantErr: true,
 		},
@@ -76,20 +76,20 @@ func TestPrimaryIndex_Validate(t *testing.T) {
 func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 	tbl := table.TableDefinition{
 		Name: "TestTable",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 		},
 		TimeToLiveKey: "ttl",
-		GSIs: []table.GSIDefinition{{
+		GSIs: {{
 			Name: "GSI1",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 			},
 		}, {
 			Name: "GSI2",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi2pk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: {Name: "gsi2pk", Kind: table.KeyKindS},
 			},
 		}},
 	}
@@ -124,11 +124,11 @@ func TestPrimaryIndex_ValidateDiscriminator(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			idx := PrimaryIndex[TestEntity]{
 				Table:         tbl,
-				PartitionKey:  val.Fmt("{id}"),
+				PartitionKey:  keyfmt.String("{id}"),
 				Discriminator: &tt.d,
-				Secondary: []SecondaryIndex{{
+				Secondary: {{
 					GSI:       tbl.GSIs[1],
-					Partition: val.Fmt("{id}"),
+					Partition: keyfmt.String("{id}"),
 				}},
 			}
 			err := idx.Validate()
@@ -177,28 +177,28 @@ func TestSecondaryIndex_Validate(t *testing.T) {
 		{
 			name: "valid GSI",
 			gsi: SecondaryIndex{
-				GSI: table.GSIDefinition{
+				GSI: {
 					Name: "ByEmail",
-					KeyDefinitions: table.PrimaryKeyDefinition{
-						PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
+					KeyDefinitions: {
+						PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
 					},
 				},
-				Partition: val.Fmt("EMAIL#{email}"),
+				Partition: keyfmt.String("EMAIL#{email}"),
 			},
 			wantErr: false,
 		},
 		{
 			name: "valid GSI with sort key",
 			gsi: SecondaryIndex{
-				GSI: table.GSIDefinition{
+				GSI: {
 					Name: "ByEmail",
-					KeyDefinitions: table.PrimaryKeyDefinition{
-						PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-						SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+					KeyDefinitions: {
+						PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+						SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 					},
 				},
-				Partition: val.Fmt("EMAIL#{email}"),
-				Sort:      val.Fmt("USER#{id}").Ptr(),
+				Partition: keyfmt.String("EMAIL#{email}"),
+				Sort:      keyfmt.String("USER#{id}").Ptr(),
 			},
 			wantErr: false,
 		},
@@ -210,10 +210,10 @@ func TestSecondaryIndex_Validate(t *testing.T) {
 		{
 			name: "missing partition key def name",
 			gsi: SecondaryIndex{
-				GSI: table.GSIDefinition{
+				GSI: {
 					Name: "ByEmail",
 				},
-				Partition: val.Fmt("EMAIL#{email}"),
+				Partition: keyfmt.String("EMAIL#{email}"),
 			},
 			wantErr: true,
 		},
@@ -231,15 +231,15 @@ func TestSecondaryIndex_Validate(t *testing.T) {
 
 func TestSecondaryIndex_KeyDefinition(t *testing.T) {
 	gsi := SecondaryIndex{
-		GSI: table.GSIDefinition{
+		GSI: {
 			Name: "ByEmail",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindN},
+			KeyDefinitions: {
+				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindN},
 			},
 		},
-		Partition: val.Fmt("EMAIL#{email}"),
-		Sort:      val.FromField("timestamp").Ptr(),
+		Partition: keyfmt.String("EMAIL#{email}"),
+		Sort:      keyfmt.FromField("timestamp").Ptr(),
 	}
 
 	keyDef := gsi.KeyDefinition()
@@ -257,8 +257,8 @@ func TestSecondaryIndex_KeyDefinition(t *testing.T) {
 // A secondary index must be one of the GSIs of its table.
 func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 	gsi := func(name, pk, sk string) table.GSIDefinition {
-		def := table.GSIDefinition{Name: name, KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: pk, Kind: table.KeyKindS},
+		def := table.GSIDefinition{Name: name, KeyDefinitions: {
+			PartitionKey: {Name: pk, Kind: table.KeyKindS},
 		}}
 		if sk != "" {
 			def.KeyDefinitions.SortKey = table.KeyDef{Name: sk, Kind: table.KeyKindS}
@@ -267,10 +267,10 @@ func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 	}
 	tbl := table.TableDefinition{
 		Name: "app",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{gsi("GSI1", "gsi1pk", "gsi1sk"), gsi("ByOwner", "owner", "")},
+		GSIs: {gsi("GSI1", "gsi1pk", "gsi1sk"), gsi("ByOwner", "owner", "")},
 	}
 	numbered := gsi("GSI1", "gsi1pk", "gsi1sk")
 	numbered.KeyDefinitions.SortKey.Kind = table.KeyKindN
@@ -298,8 +298,8 @@ func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			idx := PrimaryIndex[TestEntity]{
 				Table:        tbl,
-				PartitionKey: val.Fmt("{id}"),
-				Secondary:    []SecondaryIndex{{GSI: tt.gsi, Partition: val.Fmt("{id}")}},
+				PartitionKey: keyfmt.String("{id}"),
+				Secondary:    {{GSI: tt.gsi, Partition: keyfmt.String("{id}")}},
 			}
 			err := idx.Validate()
 			switch {
@@ -314,8 +314,8 @@ func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 	// A table without GSIs has none to declare.
 	idx := PrimaryIndex[TestEntity]{
 		Table:        table.TableDefinition{Name: "plain", KeyDefinitions: tbl.KeyDefinitions},
-		PartitionKey: val.Fmt("{id}"),
-		Secondary:    []SecondaryIndex{{GSI: tbl.GSIs[0], Partition: val.Fmt("{id}")}},
+		PartitionKey: keyfmt.String("{id}"),
+		Secondary:    {{GSI: tbl.GSIs[0], Partition: keyfmt.String("{id}")}},
 	}
 	if err := idx.Validate(); err == nil || !strings.Contains(err.Error(), `table "plain" has no GSI of that name`) {
 		t.Errorf("got %v, want an error that table plain has no such GSI", err)
