@@ -30,9 +30,12 @@ type ValDef struct {
 	// Created via [FromField].
 	FromField string
 
-	// Const specifies a constant value for the key. A constant string is
-	// a Format without fields.
+	// Const specifies a constant value for the key.
 	// Created via [Number] or [Bytes].
+	//
+	// Use [String] for a constant text. Only a text that contains braces
+	// needs a [ConstValue] of [SpecKindS] here, because String reads
+	// {name} as a field.
 	Const *ConstValue
 }
 
