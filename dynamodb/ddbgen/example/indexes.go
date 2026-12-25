@@ -18,22 +18,22 @@ import (
 var UserTable = table.TableDefinition{
 	Name: "users",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 	GSIs: {
 		{
 			Name: "GSI1",
 			KeyDefinitions: {
-				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 		{
 			Name: "GSI2",
 			KeyDefinitions: {
-				PartitionKey: {Name: "gsi2pk", Kind: table.KeyKindS},
-				SortKey:      {Name: "gsi2sk", Kind: table.KeyKindS},
+				PartitionKey: table.String("gsi2pk"),
+				SortKey:      table.String("gsi2sk"),
 			},
 		},
 	},
@@ -62,15 +62,15 @@ func init() {
 var OrderTable = table.TableDefinition{
 	Name: "orders",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 	GSIs: {
 		{
 			Name: "ByDay",
 			KeyDefinitions: {
-				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 	},
@@ -106,8 +106,8 @@ var _ = indices.Add[Delivery]({
 var MessageTable = table.TableDefinition{
 	Name: "messages",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
@@ -122,8 +122,8 @@ var _ = indices.Add[Message]({
 var EventTable = table.TableDefinition{
 	Name: "events",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
@@ -146,15 +146,15 @@ var _ = indices.Add[Event]({
 var SingleTable = table.TableDefinition{
 	Name: "single-table",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindB},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.Bytes("sk"),
 	},
 	GSIs: {
 		{
 			Name: "GSI1",
 			KeyDefinitions: {
-				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 	},
@@ -192,14 +192,14 @@ var _ = indices.Add[RandomEntity]({
 var FeedTable = table.TableDefinition{
 	Name: "feed",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
 	},
 	GSIs: {
 		{
 			Name: "ByAuthor",
 			KeyDefinitions: {
-				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 	},
@@ -237,8 +237,8 @@ var _ = indices.Add[Comment]({
 var BookmarkTable = table.TableDefinition{
 	Name: "bookmarks",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
@@ -254,8 +254,8 @@ var _ = indices.Add[Bookmark]({
 var NotesTable = table.TableDefinition{
 	Name: "notes",
 	KeyDefinitions: {
-		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
-		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
