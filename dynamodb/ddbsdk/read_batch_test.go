@@ -332,9 +332,9 @@ func TestComparableKeyValueOf(t *testing.T) {
 
 var numberTable = table.TableDefinition{
 	Name: "number-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindN},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindB},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindN},
+		SortKey:      {Name: "sk", Kind: table.KeyKindB},
 	},
 }
 

@@ -61,7 +61,7 @@ func Generate(opts GenerateOptions) error {
 		fmt.Fprintf(os.Stderr, "\n")
 		fmt.Fprintf(os.Stderr, "Register indexes in your package using indices.Add:\n")
 		fmt.Fprintf(os.Stderr, "\n")
-		fmt.Fprintf(os.Stderr, "  var _ = indices.Add(index.PrimaryIndex[MyEntity]{...})\n")
+		fmt.Fprintf(os.Stderr, "  var _ = indices.Add[MyEntity]({...})\n")
 		return nil
 	}
 

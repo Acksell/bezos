@@ -14,47 +14,47 @@ import (
 var (
 	gsiTestByEmail = table.GSIDefinition{
 		Name: "GSI1",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 		},
 	}
 	gsiTestByOwner = table.GSIDefinition{
 		Name: "ByOwner",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "owner", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "owner", Kind: table.KeyKindS},
 		},
 	}
 	// gsiTestByStatus shares its partition key attribute with the table.
 	gsiTestByStatus = table.GSIDefinition{
 		Name: "ByStatus",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "status", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "status", Kind: table.KeyKindS},
 		},
 	}
 	// gsiTestInverted has only key attributes of the table, so it has every
 	// item of the table.
 	gsiTestInverted = table.GSIDefinition{
 		Name: "Inverted",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "sk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "sk", Kind: table.KeyKindS},
+			SortKey:      {Name: "pk", Kind: table.KeyKindS},
 		},
 	}
 	gsiTestTable = table.TableDefinition{
 		Name: "app",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{gsiTestByEmail, gsiTestByOwner, gsiTestByStatus, gsiTestInverted},
+		GSIs: {gsiTestByEmail, gsiTestByOwner, gsiTestByStatus, gsiTestInverted},
 	}
 	gsiTestOtherTable = table.TableDefinition{
 		Name: "other",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
 	}
 )

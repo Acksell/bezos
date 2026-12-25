@@ -26,17 +26,17 @@ func (e *testEntity) VersionField() (string, any) {
 // clientTestTable is a shared table definition used across client operation tests
 var clientTestTable = table.TableDefinition{
 	Name: "test-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 	TimeToLiveKey: "ttl",
-	GSIs: []table.GSIDefinition{
+	GSIs: {
 		{
 			Name: "email-index",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 			},
 		},
 	},
