@@ -131,3 +131,15 @@ type Revision struct {
 }
 
 func (r *Revision) IsValid() error { return nil }
+
+// Membership is the membership of a user in a group.
+type Membership struct {
+	UserID  string `dynamodbav:"userID"`
+	GroupID string `dynamodbav:"groupID"`
+	Role    string `dynamodbav:"role"`
+}
+
+// IsValid implements ddbsdk.DynamoEntity.
+func (m *Membership) IsValid() error {
+	return nil
+}

@@ -16,6 +16,11 @@ type keyKindSeq int
 
 type keyKindName string
 
+type keyKindOctet uint8
+
+// Time is a number, unlike time.Time.
+type Time int64
+
 type keyKindFields struct {
 	Name    string         `dynamodbav:"name"`
 	Alias   keyKindName    `dynamodbav:"alias"`
@@ -29,6 +34,8 @@ type keyKindFields struct {
 	Tags    []string       `dynamodbav:"tags"`
 	Hash    [4]byte        `dynamodbav:"hash"`
 	Extra   map[string]int `dynamodbav:"extra"`
+	Octets  []keyKindOctet `dynamodbav:"octets"`
+	Unix    Time           `dynamodbav:"unix"`
 }
 
 // keyKindTestFields are the fields of keyKindFields as the generator reads
@@ -49,7 +56,8 @@ func TestKeyKindOfAField(t *testing.T) {
 		"name": table.KeyKindS, "alias": table.KeyKindS,
 		"version": table.KeyKindN, "seq": table.KeyKindN, "small": table.KeyKindN, "score": table.KeyKindN,
 		"digest": table.KeyKindB,
-		"at":     "", "count": "", "tags": "", "hash": "", "extra": "",
+		"at":     "", "count": "", "tags": "", "hash": "", "extra": "", "octets": "",
+		"unix": table.KeyKindN,
 	}
 	for tag, f := range keyKindTestFields() {
 		if f.Kind != want[tag] {
@@ -71,6 +79,7 @@ func TestFromFieldFollowsTheKindOfTheKeyAttribute(t *testing.T) {
 	}{
 		{"version", table.KeyKindN, "e.Version", "version int"},
 		{"seq", table.KeyKindN, "e.Seq", "seq keyKindSeq"},
+		{"unix", table.KeyKindN, "e.Unix", "unix Time"},
 		{"small", table.KeyKindN, "e.Small", "small uint8"},
 		{"score", table.KeyKindN, "e.Score", "score float64"},
 		{"digest", table.KeyKindB, "e.Digest", "digest []byte"},

@@ -30,7 +30,7 @@ func isFloatType(t string) bool {
 }
 
 func isTimeType(t string) bool {
-	return t == "time.Time" || t == "Time"
+	return t == "time.Time"
 }
 
 func hasPadding(spec string) bool {

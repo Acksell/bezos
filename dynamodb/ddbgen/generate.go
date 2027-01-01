@@ -166,12 +166,20 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 	if secondaryField.IsValid() && secondaryField.Kind() == reflect.Slice && secondaryField.Len() > 0 {
 		for i := 0; i < secondaryField.Len(); i++ {
 			sec := secondaryField.Index(i).Interface().(index.SecondaryIndex)
+			// A key of the GSI that is a key attribute of the table is
+			// built as the PrimaryIndex says.
+			partition, sort := sec.Partition, sec.Sort
+			if idx, ok := entry.Index.(interface {
+				SecondaryKeys(index.SecondaryIndex) (keyfmt.ValDef, *keyfmt.ValDef)
+			}); ok {
+				partition, sort = idx.SecondaryKeys(sec)
+			}
 			gsis = append(gsis, gsiInfo{
 				Name:      sec.GSI.Name,
 				Index:     i,
 				Keys:      sec.GSI.KeyDefinitions,
-				PKPattern: sec.Partition,
-				SKPattern: sec.Sort,
+				PKPattern: partition,
+				SKPattern: sort,
 			})
 		}
 	}
@@ -499,7 +507,7 @@ func keyKindOf(t reflect.Type) table.KeyKind {
 		reflect.Float32, reflect.Float64:
 		return table.KeyKindN
 	case reflect.Slice:
-		if t.Elem().Kind() == reflect.Uint8 {
+		if t.Elem() == reflect.TypeFor[byte]() {
 			return table.KeyKindB
 		}
 	}
