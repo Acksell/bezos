@@ -22,9 +22,9 @@ func (e *versionedEntity) VersionField() (string, any) {
 
 var testTable = table.TableDefinition{
 	Name: "test-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 

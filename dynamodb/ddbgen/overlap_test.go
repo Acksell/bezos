@@ -5,7 +5,8 @@ import (
 	"testing"
 
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
+	"github.com/acksell/bezos/dynamodb/table"
 )
 
 func TestPatternsIntersect(t *testing.T) {
@@ -29,33 +30,33 @@ func TestPatternsIntersect(t *testing.T) {
 		{"EVENT#{id}", "INVOICE#{id}", false},
 	}
 	for _, tt := range tests {
-		got := patternsIntersect(tokensOf(ptr(val.Fmt(tt.a))), tokensOf(ptr(val.Fmt(tt.b))))
+		got := patternsIntersect(tokensOf(ptr(keyfmt.String(tt.a))), tokensOf(ptr(keyfmt.String(tt.b))))
 		if got != tt.want {
 			t.Errorf("patternsIntersect(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
 		}
-		if back := patternsIntersect(tokensOf(ptr(val.Fmt(tt.b))), tokensOf(ptr(val.Fmt(tt.a)))); back != got {
+		if back := patternsIntersect(tokensOf(ptr(keyfmt.String(tt.b))), tokensOf(ptr(keyfmt.String(tt.a)))); back != got {
 			t.Errorf("patternsIntersect is not symmetric for %q and %q", tt.a, tt.b)
 		}
 	}
 }
 
 func TestPatternsIntersectConstantsAndMissingKeys(t *testing.T) {
-	if !patternsIntersect(tokensOf(ptr(val.String("PROFILE"))), tokensOf(ptr(val.Fmt("PROFILE")))) {
+	if !patternsIntersect(tokensOf(ptr(keyfmt.ValDef{Const: {Kind: keyfmt.SpecKindS, Value: "PROFILE"}})), tokensOf(ptr(keyfmt.String("PROFILE")))) {
 		t.Error("a constant and the same literal pattern should intersect")
 	}
-	if patternsIntersect(tokensOf(ptr(val.String("PROFILE"))), tokensOf(ptr(val.Fmt("ORDER#{id}")))) {
+	if patternsIntersect(tokensOf(ptr(keyfmt.ValDef{Const: {Kind: keyfmt.SpecKindS, Value: "PROFILE"}})), tokensOf(ptr(keyfmt.String("ORDER#{id}")))) {
 		t.Error("PROFILE and ORDER#{id} should not intersect")
 	}
-	if !patternsIntersect(tokensOf(ptr(val.Number(1e6))), tokensOf(ptr(val.Number(1000000)))) {
+	if !patternsIntersect(tokensOf(ptr(keyfmt.Number(1e6))), tokensOf(ptr(keyfmt.Number(1000000)))) {
 		t.Error("1e6 and 1000000 are the same number")
 	}
-	if patternsIntersect(tokensOf(ptr(val.Number(1.5))), tokensOf(ptr(val.Number(15)))) {
+	if patternsIntersect(tokensOf(ptr(keyfmt.Number(1.5))), tokensOf(ptr(keyfmt.Number(15)))) {
 		t.Error("1.5 and 15 are different numbers")
 	}
-	if !patternsIntersect(tokensOf(nil), tokensOf(ptr(val.Fmt("PROFILE")))) {
+	if !patternsIntersect(tokensOf(nil), tokensOf(ptr(keyfmt.String("PROFILE")))) {
 		t.Error("a missing sort key pattern should intersect anything")
 	}
-	if !patternsIntersect(tokensOf(ptr(val.FromField("id"))), tokensOf(ptr(val.Fmt("X")))) {
+	if !patternsIntersect(tokensOf(ptr(keyfmt.FromField("id"))), tokensOf(ptr(keyfmt.String("X")))) {
 		t.Error("a key copied from a field should intersect anything")
 	}
 }
@@ -69,12 +70,12 @@ func TestCheckKeyOverlaps(t *testing.T) {
 		info := indexInfo{
 			EntityType:         name,
 			TableName:          table,
-			PartitionKey:       val.Fmt(pk),
+			PartitionKey:       keyfmt.String(pk),
 			Discriminator:      d,
 			AllowAmbiguousKeys: allow,
 		}
 		if sk != "" {
-			info.SortKey = ptr(val.Fmt(sk))
+			info.SortKey = ptr(keyfmt.String(sk))
 		}
 		return info
 	}
@@ -233,12 +234,12 @@ func TestCheckKeyOverlaps(t *testing.T) {
 			infos: []indexInfo{
 				func() indexInfo {
 					i := entity("Order", "t", "ORDER#{id}", "", nil, false)
-					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: val.Fmt("TENANT#{tenantID}"), SKPattern: ptr(val.Fmt("{id}"))}}
+					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: keyfmt.String("TENANT#{tenantID}"), SKPattern: ptr(keyfmt.String("{id}"))}}
 					return i
 				}(),
 				func() indexInfo {
 					i := entity("Note", "t", "NOTE#{id}", "", nil, false)
-					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: val.Fmt("TENANT#{tenantID}"), SKPattern: ptr(val.Fmt("{id}"))}}
+					i.GSIs = []gsiInfo{{Name: "GSI1", PKPattern: keyfmt.String("TENANT#{tenantID}"), SKPattern: ptr(keyfmt.String("{id}"))}}
 					return i
 				}(),
 			},
@@ -282,3 +283,84 @@ func TestCheckKeyOverlaps(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestCheckTableDefinitions(t *testing.T) {
+	keys := table.PrimaryKeyDefinition{
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
+	}
+	gsi := table.GSIDefinition{Name: "GSI1", KeyDefinitions: {
+		PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+	}}
+	app := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: {gsi}}
+
+	otherKeys := app
+	otherKeys.KeyDefinitions.SortKey = table.KeyDef{}
+	otherKind := app
+	otherKind.KeyDefinitions.SortKey.Kind = table.KeyKindN
+	noGSI := app
+	noGSI.GSIs = nil
+	otherGSI := app
+	otherGSI.GSIs = []table.GSIDefinition{{Name: "GSI1", KeyDefinitions: keys}}
+	withTTL := app
+	withTTL.TimeToLiveKey = "expires"
+	// The same definition, written out a second time.
+	again := table.TableDefinition{Name: "app", KeyDefinitions: keys, GSIs: {gsi}}
+	other := table.TableDefinition{Name: "other", KeyDefinitions: otherKeys.KeyDefinitions}
+	// The same table without GSIs, once with no list and once with an empty one.
+	plain := table.TableDefinition{Name: "app", KeyDefinitions: keys}
+	plainEmptyGSIs := plain
+	plainEmptyGSIs.GSIs = []table.GSIDefinition{}
+
+	entity := func(name string, def table.TableDefinition) indexInfo {
+		return indexInfo{EntityType: name, Table: def, TableName: def.Name, PartitionKey: keyfmt.String(name + "#{id}")}
+	}
+	differ := `table "app": the indexes of User and Order use table definitions of that name that differ`
+
+	tests := []struct {
+		name    string
+		infos   []indexInfo
+		wantErr []string // substrings of the error; nil means no error
+	}{
+		{"one definition", []indexInfo{entity("User", app), entity("Order", app)}, nil},
+		{"the same definition twice", []indexInfo{entity("User", app), entity("Order", again)}, nil},
+		{"no GSIs, as nil and as an empty list", []indexInfo{entity("User", plain), entity("Order", plainEmptyGSIs)}, nil},
+		{"tables of other names", []indexInfo{entity("User", app), entity("Order", other)}, nil},
+		{"other key attributes", []indexInfo{entity("User", app), entity("Order", otherKeys)}, []string{differ}},
+		{"a key attribute of another type", []indexInfo{entity("User", app), entity("Order", otherKind)}, []string{differ}},
+		{"without the GSI", []indexInfo{entity("User", app), entity("Order", noGSI)}, []string{differ}},
+		{"the GSI with other keys", []indexInfo{entity("User", app), entity("Order", otherGSI)}, []string{differ}},
+		{"another TTL attribute", []indexInfo{entity("User", app), entity("Order", withTTL)}, []string{differ}},
+		{
+			name:  "every entity that differs from the first is reported",
+			infos: []indexInfo{entity("User", app), entity("Order", noGSI), entity("Note", app), entity("Memo", withTTL)},
+			wantErr: []string{
+				differ,
+				`table "app": the indexes of User and Memo use table definitions of that name that differ`,
+				"Use one table definition for all the entities of a table",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkTableDefinitions(tt.infos)
+			if len(tt.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("unexpected error:\n%v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("no error")
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error does not contain %q:\n%v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "Note") {
+				t.Errorf("the error names Note, whose table definition is the first one:\n%v", err)
+			}
+		})
+	}
+}

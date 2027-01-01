@@ -1,4 +1,4 @@
-package val
+package keyfmt
 
 import (
 	"fmt"
@@ -72,26 +72,26 @@ func (p SpecPart) HasModifier(mod string) bool {
 // fieldRefRegex matches {fieldName} or {nested.field.path} patterns (including empty braces for validation)
 var fieldRefRegex = regexp.MustCompile(`\{([^}]*)\}`)
 
-// Fmt creates a string key ValDef from a format pattern. Panics if the pattern is invalid.
+// String creates a string key ValDef from a format pattern. Panics if the pattern is invalid.
 //
 // Examples:
 //
-//	val.Fmt("USER#{id}")              // composite string
-//	val.Fmt("PROFILE")                // constant
-//	val.Fmt("{createdAt}")            // single field reference
-//	val.Fmt("{timestamp:unix}")       // time.Time with unix format
-//	val.Fmt("{seq:%08d}")             // integer with padding
-//	val.Fmt("{ts:unixnano:%020d}")    // time with format and padding
-func Fmt(pattern string) ValDef {
+//	keyfmt.String("USER#{id}")              // composite string
+//	keyfmt.String("PROFILE")                // constant
+//	keyfmt.String("{createdAt}")            // single field reference
+//	keyfmt.String("{timestamp:unix}")       // time.Time with unix format
+//	keyfmt.String("{seq:%08d}")             // integer with padding
+//	keyfmt.String("{ts:unixnano:%020d}")    // time with format and padding
+func String(pattern string) ValDef {
 	s, err := ParseFmtWithKind(pattern, SpecKindS)
 	if err != nil {
-		panic(fmt.Sprintf("val.Fmt: %v", err))
+		panic(fmt.Sprintf("keyfmt.String: %v", err))
 	}
 	return ValDef{Format: &s}
 }
 
 // ParseFmt parses a format pattern string and returns the FmtSpec.
-// Unlike Fmt, this returns an error instead of panicking. Assumes string type.
+// Unlike String, this returns an error instead of panicking. Assumes string type.
 func ParseFmt(pattern string) (*FmtSpec, error) {
 	s, err := ParseFmtWithKind(pattern, SpecKindS)
 	if err != nil {

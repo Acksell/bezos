@@ -7,7 +7,7 @@ import (
 
 	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/indices"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -40,8 +40,8 @@ func sharedKeyEntry(secondary ...index.SecondaryIndex) indices.Entry {
 		EntityType: reflect.TypeFor[sharedKeyMembership](),
 		Index: &index.PrimaryIndex[sharedKeyMembership]{
 			Table:        sharedKeyTable,
-			PartitionKey: val.Fmt("USER#{userID}"),
-			SortKey:      val.Fmt("GROUP#{groupID}").Ptr(),
+			PartitionKey: keyfmt.String("USER#{userID}"),
+			SortKey:      keyfmt.String("GROUP#{groupID}").Ptr(),
 			Secondary:    secondary,
 		},
 	}
@@ -52,7 +52,7 @@ func sharedKeyEntry(secondary ...index.SecondaryIndex) indices.Entry {
 func TestGSIKeysOfTheTableUseThePatternsOfThePrimaryIndex(t *testing.T) {
 	info, err := entryToindexInfo(sharedKeyEntry(
 		index.SecondaryIndex{GSI: sharedKeyTable.GSIs[0]},
-		index.SecondaryIndex{GSI: sharedKeyTable.GSIs[1], Partition: val.Fmt("ROLE#{role}")},
+		index.SecondaryIndex{GSI: sharedKeyTable.GSIs[1], Partition: keyfmt.String("ROLE#{role}")},
 	))
 	if err != nil {
 		t.Fatalf("entryToindexInfo: %v", err)
@@ -94,7 +94,7 @@ func TestGSIKeysOfTheTableUseThePatternsOfThePrimaryIndex(t *testing.T) {
 // of the table.
 func TestGSIKeyOfTheTableWithAPatternFails(t *testing.T) {
 	_, err := entryToindexInfo(sharedKeyEntry(
-		index.SecondaryIndex{GSI: sharedKeyTable.GSIs[1], Partition: val.Fmt("ROLE#{role}"), Sort: val.Fmt("GROUP#{groupID}").Ptr()},
+		index.SecondaryIndex{GSI: sharedKeyTable.GSIs[1], Partition: keyfmt.String("ROLE#{role}"), Sort: keyfmt.String("GROUP#{groupID}").Ptr()},
 	))
 	want := `GSI "ByRole" uses the table's sort key "sk" as its sort key.` + "\n" +
 		`The PrimaryIndex already says how "sk" is built, in SortKey. Remove Sort from the GSI.`
@@ -114,8 +114,8 @@ func TestOverlapInAnInvertedIndexWithAnEntityThatDoesNotDeclareIt(t *testing.T) 
 			TableName:    "members",
 			PKDefName:    "pk",
 			SKDefName:    "sk",
-			PartitionKey: val.Fmt(pk),
-			SortKey:      ptr(val.Fmt("GROUP#{groupID}")),
+			PartitionKey: keyfmt.String(pk),
+			SortKey:      ptr(keyfmt.String("GROUP#{groupID}")),
 		}
 		if declares {
 			info.GSIs = []gsiInfo{{Name: "Inverted", PKDef: "sk", SKDef: "pk", PKPattern: *info.SortKey, SKPattern: &info.PartitionKey}}
@@ -142,7 +142,7 @@ func TestOverlapInAnInvertedIndexWithAnEntityThatDoesNotDeclareIt(t *testing.T) 
 
 	// A GSI with a key of its own holds only the items that have it.
 	byRole := entity("Membership", "U#{userID}#M", false)
-	byRole.GSIs = []gsiInfo{{Name: "ByRole", PKDef: "gsi1pk", SKDef: "pk", PKPattern: val.Fmt("ROLE#{role}"), SKPattern: &byRole.PartitionKey}}
+	byRole.GSIs = []gsiInfo{{Name: "ByRole", PKDef: "gsi1pk", SKDef: "pk", PKPattern: keyfmt.String("ROLE#{role}"), SKPattern: &byRole.PartitionKey}}
 	if _, err := checkKeyOverlaps([]indexInfo{byRole, entity("Invite", "U#{userID}#I", false)}); err != nil {
 		t.Fatalf("checkKeyOverlaps: unexpected error: %v", err)
 	}

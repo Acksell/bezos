@@ -15,9 +15,9 @@ import (
 
 var queryTestTable = table.TableDefinition{
 	Name: "query-test-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+		SortKey:      {Name: "sk", Kind: table.KeyKindS},
 	},
 }
 
@@ -441,16 +441,16 @@ func TestQuery_OnGSI(t *testing.T) {
 	// Table with a GSI
 	gsiTable := table.TableDefinition{
 		Name: "gsi-test-table",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{
+		GSIs: {
 			{
 				Name: "ByEmail",
-				KeyDefinitions: table.PrimaryKeyDefinition{
-					PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-					SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+				KeyDefinitions: {
+					PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+					SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 				},
 			},
 		},
@@ -515,6 +515,18 @@ func TestQuery_OnGSI(t *testing.T) {
 		if retrieved.Name != "Alice" && retrieved.Name != "Alice2" {
 			t.Errorf("expected Name='Alice' or 'Alice2', got %q", retrieved.Name)
 		}
+	}
+}
+
+// A query on an index the table does not have fails before it is sent. It
+// used to go out with the key attributes of the table.
+func TestQuery_OnAnIndexTheTableDoesNotHave(t *testing.T) {
+	db := NewMemoryClient(queryTestTable)
+
+	q := PartitionQuery(queryTestTable, "user#1").OnIndex("ByEmail")
+	_, err := db.EventuallyConsistent().NewQuery(q).QueryAll(context.Background())
+	if err == nil || err.Error() != `table "query-test-table" has no GSI "ByEmail"` {
+		t.Fatalf("got %v, want an error that the table has no GSI ByEmail", err)
 	}
 }
 
@@ -658,9 +670,9 @@ func TestQuery_BetweenWithoutAnEnd_AttributeValues(t *testing.T) {
 func TestQuery_BetweenWithoutAnEnd_NumberSortKey(t *testing.T) {
 	numbered := table.TableDefinition{
 		Name: "numbered",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindN},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindN},
 		},
 	}
 	db := NewMemoryClient(numbered)
@@ -704,15 +716,15 @@ func TestQuery_BetweenWithoutAnEnd_NumberSortKey(t *testing.T) {
 func TestQuery_BetweenWithoutAnEnd_OnGSIWithProjection(t *testing.T) {
 	gsiTable := table.TableDefinition{
 		Name: "gsi-range-table",
-		KeyDefinitions: table.PrimaryKeyDefinition{
-			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+		KeyDefinitions: {
+			PartitionKey: {Name: "pk", Kind: table.KeyKindS},
+			SortKey:      {Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{{
+		GSIs: {{
 			Name: "ByTeam",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: {Name: "gsi1pk", Kind: table.KeyKindS},
+				SortKey:      {Name: "gsi1sk", Kind: table.KeyKindS},
 			},
 		}},
 	}

@@ -10,51 +10,50 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/acksell/bezos/dynamodb/index"
 	"github.com/acksell/bezos/dynamodb/index/indices"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
 var UserTable = table.TableDefinition{
 	Name: "users",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
-	GSIs: []table.GSIDefinition{
+	GSIs: {
 		{
 			Name: "GSI1",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 		{
 			Name: "GSI2",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi2pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi2sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("gsi2pk"),
+				SortKey:      table.String("gsi2sk"),
 			},
 		},
 	},
 }
 
 func init() {
-	indices.Add(index.PrimaryIndex[User]{
+	indices.Add[User]({
 		Table:        UserTable,
-		PartitionKey: val.Fmt("USER#{id}"),
-		SortKey:      val.Fmt("PROFILE").Ptr(),
-		Secondary: []index.SecondaryIndex{
+		PartitionKey: keyfmt.String("USER#{id}"),
+		SortKey:      keyfmt.String("PROFILE").Ptr(),
+		Secondary: {
 			{
 				GSI:       UserTable.GSIs[0],
-				Partition: val.Fmt("EMAIL#{email}"),
-				Sort:      val.Fmt("USER#{id}").Ptr(),
+				Partition: keyfmt.String("EMAIL#{email}"),
+				Sort:      keyfmt.String("USER#{id}").Ptr(),
 			},
 			{
 				GSI:       UserTable.GSIs[1],
-				Partition: val.Fmt("NAME#{name}"),
-				Sort:      val.Fmt("USER#{id}").Ptr(),
+				Partition: keyfmt.String("NAME#{name}"),
+				Sort:      keyfmt.String("USER#{id}").Ptr(),
 			},
 		},
 	})
@@ -62,25 +61,25 @@ func init() {
 
 var OrderTable = table.TableDefinition{
 	Name: "orders",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
-	GSIs: []table.GSIDefinition{
+	GSIs: {
 		{
 			Name: "ByDay",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 	},
 }
 
-var _ = indices.Add(index.PrimaryIndex[Order]{
+var _ = indices.Add[Order]({
 	Table:        OrderTable,
-	PartitionKey: val.Fmt("TENANT#{tenantID}"),
-	SortKey:      val.Fmt("ORDER#{orderID}").Ptr(),
+	PartitionKey: keyfmt.String("TENANT#{tenantID}"),
+	SortKey:      keyfmt.String("ORDER#{orderID}").Ptr(),
 })
 
 // A delivery is stored in the partition of its tenant, next to the orders.
@@ -90,15 +89,15 @@ var _ = indices.Add(index.PrimaryIndex[Order]{
 //	DeliveryIndex.Partition(tenantID).RegionEquals("north")
 //	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayBetween(monday, friday)
 //	DeliveryIndex.Partition(tenantID).RegionEquals("north").DayEquals(monday).IdEquals("d1")
-var _ = indices.Add(index.PrimaryIndex[Delivery]{
+var _ = indices.Add[Delivery]({
 	Table:        OrderTable,
-	PartitionKey: val.Fmt("TENANT#{tenantID}"),
-	SortKey:      val.Fmt("DELIVERY#{region}#DAY#{day:2006-01-02}#ID#{id}").Ptr(),
-	Secondary: []index.SecondaryIndex{
+	PartitionKey: keyfmt.String("TENANT#{tenantID}"),
+	SortKey:      keyfmt.String("DELIVERY#{region}#DAY#{day:2006-01-02}#ID#{id}").Ptr(),
+	Secondary: {
 		{
 			GSI:       OrderTable.GSIs[0],
-			Partition: val.Fmt("TENANT#{tenantID}#DAY#{day:2006-01-02}"),
-			Sort:      val.Fmt("REGION#{region}#ID#{id}").Ptr(),
+			Partition: keyfmt.String("TENANT#{tenantID}#DAY#{day:2006-01-02}"),
+			Sort:      keyfmt.String("REGION#{region}#ID#{id}").Ptr(),
 		},
 	},
 })
@@ -106,25 +105,25 @@ var _ = indices.Add(index.PrimaryIndex[Delivery]{
 // MessageTable demonstrates using int64 fields in keys
 var MessageTable = table.TableDefinition{
 	Name: "messages",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
 // _ = indices.Add demonstrates int64 in sort key with warning
-var _ = indices.Add(index.PrimaryIndex[Message]{
+var _ = indices.Add[Message]({
 	Table:        MessageTable,
-	PartitionKey: val.Fmt("CHAT#{chatID}"),
-	SortKey:      val.Fmt("MSG#{sequenceNum}").Ptr(), // int64 without padding - should warn
+	PartitionKey: keyfmt.String("CHAT#{chatID}"),
+	SortKey:      keyfmt.String("MSG#{sequenceNum}").Ptr(), // int64 without padding - should warn
 })
 
 // EventTable demonstrates time.Time keys
 var EventTable = table.TableDefinition{
 	Name: "events",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
@@ -138,24 +137,24 @@ type Event struct {
 func (e *Event) IsValid() error { return nil }
 
 // _ = indices.Add demonstrates time.Time in sort key with unixnano format (padded)
-var _ = indices.Add(index.PrimaryIndex[Event]{
+var _ = indices.Add[Event]({
 	Table:        EventTable,
-	PartitionKey: val.Fmt("EVENT#{eventID}"),
-	SortKey:      val.Fmt("EVENT#{timestamp:unixnano:%020d}").Ptr(), // padded - no warning
+	PartitionKey: keyfmt.String("EVENT#{eventID}"),
+	SortKey:      keyfmt.String("EVENT#{timestamp:unixnano:%020d}").Ptr(), // padded - no warning
 })
 
 var SingleTable = table.TableDefinition{
 	Name: "single-table",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindB},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.Bytes("sk"),
 	},
-	GSIs: []table.GSIDefinition{
+	GSIs: {
 		{
 			Name: "GSI1",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 	},
@@ -173,15 +172,15 @@ func (e RandomEntity) IsValid() error {
 }
 
 // TODO support index.PrimaryIndex[User] on SingleTable - i.e. support an entity on different tables, useful for table migrations.
-var _ = indices.Add(index.PrimaryIndex[RandomEntity]{
+var _ = indices.Add[RandomEntity]({
 	Table:        SingleTable,
-	PartitionKey: val.Fmt("world"),
-	SortKey:      val.Bytes("SGVsbG8=").Ptr(),
-	Secondary: []index.SecondaryIndex{
+	PartitionKey: keyfmt.String("world"),
+	SortKey:      keyfmt.Bytes("SGVsbG8=").Ptr(),
+	Secondary: {
 		{
 			GSI:       SingleTable.GSIs[0],
-			Partition: val.Fmt("LOL"),
-			Sort:      val.Fmt("SAME#{id}").Ptr(),
+			Partition: keyfmt.String("LOL"),
+			Sort:      keyfmt.String("SAME#{id}").Ptr(),
 		},
 	},
 })
@@ -192,44 +191,44 @@ var _ = indices.Add(index.PrimaryIndex[RandomEntity]{
 // generated puts set it, and the generated queries filter on it.
 var FeedTable = table.TableDefinition{
 	Name: "feed",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
 	},
-	GSIs: []table.GSIDefinition{
+	GSIs: {
 		{
 			Name: "ByAuthor",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "gsi1sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("gsi1sk"),
 			},
 		},
 	},
 }
 
-var _ = indices.Add(index.PrimaryIndex[Post]{
+var _ = indices.Add[Post]({
 	Table:        FeedTable,
-	PartitionKey: val.Fmt("{id}"),
-	Secondary: []index.SecondaryIndex{
+	PartitionKey: keyfmt.String("{id}"),
+	Secondary: {
 		{
 			GSI:       FeedTable.GSIs[0],
-			Partition: val.Fmt("AUTHOR#{author}"),
-			Sort:      val.Fmt("{id}").Ptr(),
+			Partition: keyfmt.String("AUTHOR#{author}"),
+			Sort:      keyfmt.String("{id}").Ptr(),
 		},
 	},
-	Discriminator: &index.Discriminator{Attribute: "type", Equals: "post"},
+	Discriminator: {Attribute: "type", Equals: "post"},
 })
 
-var _ = indices.Add(index.PrimaryIndex[Comment]{
+var _ = indices.Add[Comment]({
 	Table:        FeedTable,
-	PartitionKey: val.Fmt("{id}"),
-	Secondary: []index.SecondaryIndex{
+	PartitionKey: keyfmt.String("{id}"),
+	Secondary: {
 		{
 			GSI:       FeedTable.GSIs[0],
-			Partition: val.Fmt("AUTHOR#{author}"),
-			Sort:      val.Fmt("{id}").Ptr(),
+			Partition: keyfmt.String("AUTHOR#{author}"),
+			Sort:      keyfmt.String("{id}").Ptr(),
 		},
 	},
-	Discriminator: &index.Discriminator{Attribute: "type", Equals: "comment"},
+	Discriminator: {Attribute: "type", Equals: "comment"},
 })
 
 // BookmarkTable demonstrates an entity whose struct uses json tags instead
@@ -237,16 +236,16 @@ var _ = indices.Add(index.PrimaryIndex[Comment]{
 // read json tags for it.
 var BookmarkTable = table.TableDefinition{
 	Name: "bookmarks",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
-var _ = indices.Add(index.PrimaryIndex[Bookmark]{
+var _ = indices.Add[Bookmark]({
 	Table:        BookmarkTable,
-	PartitionKey: val.Fmt("USER#{userID}"),
-	SortKey:      val.Fmt("URL#{url}").Ptr(),
+	PartitionKey: keyfmt.String("USER#{userID}"),
+	SortKey:      keyfmt.String("URL#{url}").Ptr(),
 	TagKey:       "json",
 })
 
@@ -254,24 +253,24 @@ var _ = indices.Add(index.PrimaryIndex[Bookmark]{
 // struct behind a pointer and in a map.
 var NotesTable = table.TableDefinition{
 	Name: "notes",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
 }
 
-var _ = indices.Add(index.PrimaryIndex[Archived]{
+var _ = indices.Add[Archived]({
 	Table:         NotesTable,
-	PartitionKey:  val.Fmt("{owner}"),
-	SortKey:       val.Fmt("ARCHIVED#{id}").Ptr(),
-	Discriminator: &index.Discriminator{Attribute: "meta.kind", Equals: "archived"},
+	PartitionKey:  keyfmt.String("{owner}"),
+	SortKey:       keyfmt.String("ARCHIVED#{id}").Ptr(),
+	Discriminator: {Attribute: "meta.kind", Equals: "archived"},
 })
 
-var _ = indices.Add(index.PrimaryIndex[Tagged]{
+var _ = indices.Add[Tagged]({
 	Table:         NotesTable,
-	PartitionKey:  val.Fmt("{owner}"),
-	SortKey:       val.Fmt("TAGGED#{id}").Ptr(),
-	Discriminator: &index.Discriminator{Attribute: "labels.kind", Equals: "tagged"},
+	PartitionKey:  keyfmt.String("{owner}"),
+	SortKey:       keyfmt.String("TAGGED#{id}").Ptr(),
+	Discriminator: {Attribute: "labels.kind", Equals: "tagged"},
 })
 
 // MemberTable holds the memberships of users in groups. Its GSIs use key
@@ -286,23 +285,23 @@ var _ = indices.Add(index.PrimaryIndex[Tagged]{
 // groups.
 var MemberTable = table.TableDefinition{
 	Name: "members",
-	KeyDefinitions: table.PrimaryKeyDefinition{
-		PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
-		SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+	KeyDefinitions: {
+		PartitionKey: table.String("pk"),
+		SortKey:      table.String("sk"),
 	},
-	GSIs: []table.GSIDefinition{
+	GSIs: {
 		{
 			Name: "Inverted",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "sk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "pk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("sk"),
+				SortKey:      table.String("pk"),
 			},
 		},
 		{
 			Name: "ByRole",
-			KeyDefinitions: table.PrimaryKeyDefinition{
-				PartitionKey: table.KeyDef{Name: "gsi1pk", Kind: table.KeyKindS},
-				SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
+			KeyDefinitions: {
+				PartitionKey: table.String("gsi1pk"),
+				SortKey:      table.String("sk"),
 			},
 		},
 	},
@@ -310,12 +309,12 @@ var MemberTable = table.TableDefinition{
 
 // The PrimaryIndex says how "pk" and "sk" are built. So Inverted, which has
 // no other key, gives no pattern, and ByRole gives one for "gsi1pk" only.
-var _ = indices.Add(index.PrimaryIndex[Membership]{
+var _ = indices.Add[Membership]({
 	Table:        MemberTable,
-	PartitionKey: val.Fmt("USER#{userID}"),
-	SortKey:      val.Fmt("GROUP#{groupID}").Ptr(),
-	Secondary: []index.SecondaryIndex{
+	PartitionKey: keyfmt.String("USER#{userID}"),
+	SortKey:      keyfmt.String("GROUP#{groupID}").Ptr(),
+	Secondary: {
 		{GSI: MemberTable.GSIs[0]},
-		{GSI: MemberTable.GSIs[1], Partition: val.Fmt("ROLE#{role}")},
+		{GSI: MemberTable.GSIs[1], Partition: keyfmt.String("ROLE#{role}")},
 	},
 })

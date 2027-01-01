@@ -8,8 +8,80 @@ import (
 	"strings"
 
 	"github.com/acksell/bezos/dynamodb/index"
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
+	"github.com/acksell/bezos/dynamodb/table"
 )
+
+// checkTableDefinitions finds the tables that two indexes define in
+// different ways: under one name, with other key attributes, GSIs or TTL
+// attribute. The checks and the generated code go by the name of a table,
+// so they would take the two for one table.
+func checkTableDefinitions(infos []indexInfo) error {
+	first := map[string]indexInfo{}
+	var problems []string
+	for _, info := range infos {
+		other, ok := first[info.TableName]
+		if !ok {
+			first[info.TableName] = info
+			continue
+		}
+		if !sameTable(other.Table, info.Table) {
+			problems = append(problems, fmt.Sprintf("table %q: the indexes of %s and %s use table definitions of that name that differ",
+				info.TableName, other.EntityType, info.EntityType))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("tables that are defined in more than one way:\n  %s\n\n"+
+		"Use one table definition for all the entities of a table: the same key attributes, GSIs and TTL attribute.",
+		strings.Join(problems, "\n  "))
+}
+
+// sameTable reports whether a and b give a table the same key attributes,
+// GSIs and TTL attribute.
+func sameTable(a, b table.TableDefinition) bool {
+	return a.KeyDefinitions == b.KeyDefinitions && a.TimeToLiveKey == b.TimeToLiveKey && slices.Equal(a.GSIs, b.GSIs)
+}
+
+// checkUndeclaredGSIs finds the entities whose items are in a GSI that their
+// index does not declare: they store the key attributes of the GSI in fields
+// of their own. checkKeyOverlaps knows the keys of an entity in a GSI only
+// from its declaration, so it cannot tell whether the queries of other
+// entities on that GSI read those items.
+func checkUndeclaredGSIs(infos []indexInfo) error {
+	var problems []string
+	var example string
+	for _, info := range infos {
+		for _, gsi := range info.UndeclaredGSIs {
+			quoted := make([]string, len(gsi.Attributes))
+			for i, attr := range gsi.Attributes {
+				quoted[i] = fmt.Sprintf("%q", attr)
+			}
+			what := "the partition key attribute"
+			if len(gsi.Attributes) > 1 {
+				what = "the key attributes"
+			}
+			problems = append(problems, fmt.Sprintf("%s stores %s, %s of %s",
+				info.EntityType, strings.Join(quoted, " and "), what, keyspace{Table: info.TableName, GSI: gsi.Name}))
+			if example == "" {
+				example = gsi.Field
+			}
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("entities whose items are in a GSI that their PrimaryIndex does not declare:\n  %s\n\n"+
+		"DynamoDB puts every item that has the key attributes of a GSI in that GSI, where the queries of other entities can read it.\n"+
+		"Fix each entity in one of these ways:\n"+
+		"  1. If its items belong in the GSI, declare the GSI in Secondary of its PrimaryIndex, and say how its keys there are built, as PartitionKey and SortKey do for the table:\n"+
+		"       index.SecondaryIndex{GSI: ..., Partition: keyfmt.String(\"EMAIL#{email}\"), Sort: keyfmt.String(\"USER#{id}\").Ptr()}\n"+
+		"     The generated puts then write those keys. Remove the fields from the struct: a put overwrites what they hold.\n"+
+		"     To keep a field as the key, use keyfmt.FromField, such as keyfmt.FromField(%q).\n"+
+		"  2. If its items do not belong in the GSI, remove the fields from the struct, or store them under other attribute names",
+		strings.Join(problems, "\n  "), example)
+}
 
 // A keyspace is one set of keys in which items of different entities can
 // meet: the primary key of a table, or the key of one of its GSIs.
@@ -28,8 +100,8 @@ func (k keyspace) String() string {
 // keyUser is one entity's use of a keyspace.
 type keyUser struct {
 	Entity        string
-	Partition     val.ValDef
-	Sort          *val.ValDef
+	Partition     keyfmt.ValDef
+	Sort          *keyfmt.ValDef
 	Discriminator *index.Discriminator
 	AllowOverlap  bool
 }
@@ -51,14 +123,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		spaces[k] = append(spaces[k], u)
 	}
 	for _, info := range infos {
-		add(keyspace{Table: info.TableName}, keyUser{
-			Entity:        info.EntityType,
-			Partition:     info.PartitionKey,
-			Sort:          info.SortKey,
-			Discriminator: info.Discriminator,
-			AllowOverlap:  info.AllowAmbiguousKeys,
-		})
-		// TODO(ai-review): count entities that write a GSI's key attributes as plain fields, without Secondary. https://github.com/Acksell/bezos/pull/15#discussion_r4818175311
+		add(keyspace{Table: info.TableName}, tableKeyUser(info))
 		for _, gsi := range info.GSIs {
 			add(keyspace{Table: info.TableName, GSI: gsi.Name}, keyUser{
 				Entity:        info.EntityType,
@@ -161,7 +226,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		"  1. Give its keys a beginning of their own, such as the sort keys \"ORDER#{id}\" and \"NOTE#{id}\":\n"+
 		"     its queries then read only its own items.\n"+
 		"  2. Declare a discriminator on its index:\n"+
-		"       Discriminator: &index.Discriminator{Attribute: \"type\", Equals: \"order\"},\n"+
+		"       Discriminator: {Attribute: \"type\", Equals: \"order\"},\n"+
 		"     Its queries then filter out the other items, which still consume read capacity.\n"+
 		"  3. Set AllowAmbiguousKeys: true on its index to accept that its typed reads may decode the other items",
 		strings.Join(problems, "\n  "))
@@ -170,7 +235,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 // tableKeyPattern returns how the entity of info builds the key attribute
 // of its table named attribute. ok is false when the table has no key
 // attribute of that name.
-func tableKeyPattern(info indexInfo, attribute string) (pattern *val.ValDef, ok bool) {
+func tableKeyPattern(info indexInfo, attribute string) (pattern *keyfmt.ValDef, ok bool) {
 	switch {
 	case attribute == "":
 		return nil, false
@@ -180,6 +245,17 @@ func tableKeyPattern(info indexInfo, attribute string) (pattern *val.ValDef, ok 
 		return info.SortKey, true
 	}
 	return nil, false
+}
+
+// tableKeyUser is the use an entity makes of the primary key of its table.
+func tableKeyUser(info indexInfo) keyUser {
+	return keyUser{
+		Entity:        info.EntityType,
+		Partition:     info.PartitionKey,
+		Sort:          info.SortKey,
+		Discriminator: info.Discriminator,
+		AllowOverlap:  info.AllowAmbiguousKeys,
+	}
 }
 
 // meeting says where the items of a and b can meet.
@@ -227,7 +303,7 @@ func queryReaches(x, other keyUser) bool {
 // queryText is the fixed text a generated partition query limits sort keys
 // to: the whole key when it is constant (exact), else its literal
 // beginning, which is empty when it has none.
-func queryText(vd *val.ValDef) (fixed string, exact bool) {
+func queryText(vd *keyfmt.ValDef) (fixed string, exact bool) {
 	switch {
 	case vd == nil || vd.IsZero():
 		return "", false
@@ -257,7 +333,7 @@ func describeKey(u keyUser) string {
 	return s
 }
 
-func patternText(vd *val.ValDef) string {
+func patternText(vd *keyfmt.ValDef) string {
 	switch {
 	case vd == nil:
 		return "*"
@@ -287,7 +363,7 @@ type token struct {
 	char     rune
 }
 
-func tokensOf(vd *val.ValDef) []token {
+func tokensOf(vd *keyfmt.ValDef) []token {
 	if vd == nil || vd.IsZero() {
 		// No pattern: the key can hold anything.
 		return []token{{wildcard: true}}
@@ -317,11 +393,11 @@ func literalTokens(s string) []token {
 	return toks
 }
 
-func constText(c *val.ConstValue) string {
+func constText(c *keyfmt.ConstValue) string {
 	if b, ok := c.Value.([]byte); ok {
 		return base64.StdEncoding.EncodeToString(b)
 	}
-	if c.Kind == val.SpecKindN {
+	if c.Kind == keyfmt.SpecKindN {
 		// 1e6 and 1000000 are the same number to DynamoDB.
 		if r, ok := new(big.Rat).SetString(fmt.Sprint(c.Value)); ok {
 			return r.RatString()

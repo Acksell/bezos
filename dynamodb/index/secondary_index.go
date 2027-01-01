@@ -3,7 +3,7 @@ package index
 import (
 	"fmt"
 
-	"github.com/acksell/bezos/dynamodb/index/val"
+	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
 
@@ -14,8 +14,8 @@ import (
 //
 //	index.SecondaryIndex{
 //	    GSI:       UserTable.GSIs[0],
-//	    Partition: val.Fmt("EMAIL#{email}"),
-//	    Sort:      val.Fmt("USER#{id}").Ptr(),
+//	    Partition: keyfmt.String("EMAIL#{email}"),
+//	    Sort:      keyfmt.String("USER#{id}").Ptr(),
 //	}
 //
 // A GSI can use a key attribute of the table as one of its own keys. The
@@ -25,7 +25,7 @@ import (
 //
 //	index.SecondaryIndex{
 //	    GSI:       OrderTable.GSIs[1], // partition key "status", sort key "sk"
-//	    Partition: val.Fmt("STATUS#{status}"),
+//	    Partition: keyfmt.String("STATUS#{status}"),
 //	}
 //
 // An inverted index has the table's sort key as its partition key and the
@@ -40,10 +40,10 @@ type SecondaryIndex struct {
 	// Partition defines how to derive the GSI partition key value. Leave
 	// it out when the partition key of the GSI is a key attribute of the
 	// table.
-	Partition val.ValDef
+	Partition keyfmt.ValDef
 	// Sort defines how to derive the GSI sort key value (optional). Leave
 	// it out when the sort key of the GSI is a key attribute of the table.
-	Sort *val.ValDef
+	Sort *keyfmt.ValDef
 }
 
 // Name returns the GSI name.
