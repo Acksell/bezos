@@ -74,6 +74,9 @@ type fieldInfo struct {
 	// as it is: a string (S), a number (N) or binary data (B). It is empty
 	// for a field of any other type, such as a time or a pointer.
 	Kind table.KeyKind
+	// AsString is set for a field that is tagged ",string": the SDK stores
+	// its number as a string.
+	AsString bool
 }
 
 // =============================================================================

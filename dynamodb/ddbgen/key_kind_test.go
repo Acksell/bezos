@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/acksell/bezos/dynamodb/index"
+	"github.com/acksell/bezos/dynamodb/index/indices"
 	"github.com/acksell/bezos/dynamodb/index/keyfmt"
 	"github.com/acksell/bezos/dynamodb/table"
 )
@@ -133,6 +135,32 @@ func TestKeyOfAnotherKindThanTheKeyAttribute(t *testing.T) {
 		if err.Error() != tc.want {
 			t.Errorf("%s:\n got: %s\nwant: %s", tc.name, err, tc.want)
 		}
+	}
+}
+
+// A field tagged ",string" is stored as a string. It can be the source of a
+// number key, but not the number key attribute itself.
+func TestNumberKeyFromAFieldStoredAsAString(t *testing.T) {
+	type entity struct {
+		ID      string `dynamodbav:"id"`
+		Version int    `dynamodbav:"version,string"`
+	}
+	infoWithSortKey := func(name string) indexInfo {
+		tbl := table.TableDefinition{Name: "t", KeyDefinitions: {PartitionKey: table.String("pk"), SortKey: table.Number(name)}}
+		info, err := entryToindexInfo(indices.Entry{EntityType: reflect.TypeFor[entity](), Index: &index.PrimaryIndex[entity]{
+			Table: tbl, PartitionKey: keyfmt.String("{id}"), SortKey: keyfmt.FromField("version").Ptr(),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	if _, err := generateCode("example", []indexInfo{infoWithSortKey("sk")}); err != nil {
+		t.Errorf("a key attribute of another name: %v", err)
+	}
+	want := `the field Version is tagged ",string", so it is stored as a string (S), but it is the key attribute "version", which is a number (N). Remove ",string" from the tag.`
+	if _, err := generateCode("example", []indexInfo{infoWithSortKey("version")}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("the key attribute itself: got %v, want %s", err, want)
 	}
 }
 

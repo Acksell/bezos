@@ -186,14 +186,14 @@ func entryToindexInfo(entry indices.Entry) (indexInfo, error) {
 			if tag == "" || tag == "-" {
 				continue
 			}
-			if commaIdx := strings.IndexByte(tag, ','); commaIdx != -1 {
-				tag = tag[:commaIdx]
-			}
+			tag, options, _ := strings.Cut(tag, ",")
 			fields = append(fields, fieldInfo{
 				Name: f.Name,
 				Tag:  tag,
 				Type: reflectTypeString(f.Type),
 				Kind: keyKindOf(f.Type),
+
+				AsString: slices.Contains(strings.Split(options, ","), "string"),
 			})
 		}
 	}

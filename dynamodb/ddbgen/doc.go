@@ -115,7 +115,7 @@
 // number or binary key attribute takes a constant, with keyfmt.Number or
 // keyfmt.Bytes, or the value of a field of its type, with keyfmt.FromField:
 //
-//	SortKey: keyfmt.FromField("version").Ptr(), // Version int, in a number sort key
+//	SortKey: keyfmt.FromField("version").Ptr(), // the field Version int `dynamodbav:"version"`
 //
 // The queries of a number sort key compare numbers, so VersionGreaterThan(9)
 // returns version 10. A number or binary sort key has no BeginsWith method:

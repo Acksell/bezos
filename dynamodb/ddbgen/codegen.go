@@ -348,6 +348,12 @@ func buildKeyData(vd keyfmt.ValDef, def table.KeyDef, tagMap map[string]fieldInf
 				}
 				return keyData{}, kindError(fmt.Sprintf("keyfmt.FromField(%q)", vd.FromField), gives, def)
 			}
+			// The field and the key are one attribute here, which cannot be
+			// both a string and a number.
+			if field.AsString && field.Tag == def.Name && def.Kind == table.KeyKindN {
+				return keyData{}, fmt.Errorf("the field %s is tagged \",string\", so it is stored as a string (S), but it is the key attribute %q, which is a number (N). Remove \",string\" from the tag.",
+					field.Name, def.Name)
+			}
 			kd.asIs = true
 		}
 		if err := kd.setExprs(); err != nil {

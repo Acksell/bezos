@@ -104,7 +104,9 @@ func ParseFmt(pattern string) (*FmtSpec, error) {
 // into a key attribute. The value is stored with the type of the key
 // attribute in the table definition. A number (N) key attribute takes a
 // number field, and a binary (B) key attribute takes a []byte field. A
-// string (S) key attribute takes the text of the field.
+// string (S) key attribute takes the text of the field. A float or a
+// time.Time has more than one text form, so the code generator fails on it
+// there: use [String] with a format, such as "{created:rfc3339}".
 //
 // Supports dot notation for nested fields (e.g., "user.id").
 func FromField(fieldPath string) ValDef {
