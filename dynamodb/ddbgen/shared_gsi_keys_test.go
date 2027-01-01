@@ -118,7 +118,7 @@ func TestOverlapInAnInvertedIndexWithAnEntityThatDoesNotDeclareIt(t *testing.T) 
 			SortKey:      ptr(keyfmt.String("GROUP#{groupID}")),
 		}
 		if declares {
-			info.GSIs = []gsiInfo{{Name: "Inverted", PKDef: "sk", SKDef: "pk", PKPattern: *info.SortKey, SKPattern: &info.PartitionKey}}
+			info.GSIs = []gsiInfo{{Name: "Inverted", Keys: {PartitionKey: table.String("sk"), SortKey: table.String("pk")}, PKPattern: *info.SortKey, SKPattern: &info.PartitionKey}}
 		}
 		return info
 	}
@@ -154,7 +154,7 @@ func TestOverlapInAnInvertedIndexWithAnEntityThatDoesNotDeclareIt(t *testing.T) 
 
 	// A GSI with a key of its own holds only the items that have it.
 	byRole := entity("Membership", "U#{userID}#M", false)
-	byRole.GSIs = []gsiInfo{{Name: "ByRole", PKDef: "gsi1pk", SKDef: "pk", PKPattern: keyfmt.String("ROLE#{role}"), SKPattern: &byRole.PartitionKey}}
+	byRole.GSIs = []gsiInfo{{Name: "ByRole", Keys: {PartitionKey: table.String("gsi1pk"), SortKey: table.String("pk")}, PKPattern: keyfmt.String("ROLE#{role}"), SKPattern: &byRole.PartitionKey}}
 	if _, err := checkKeyOverlaps([]indexInfo{byRole, entity("Invite", "U#{userID}#I", false)}); err != nil {
 		t.Fatalf("checkKeyOverlaps: unexpected error: %v", err)
 	}

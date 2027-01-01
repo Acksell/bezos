@@ -382,11 +382,12 @@ func (q {{.Type}}) {{.Name}}Equals({{$p.Name}} {{$p.Type}}) {{.Next}} {
 }
 {{- end}}
 
+{{- if .BeginsWithCond}}
 {{.Doc "BeginsWith"}}
 func (q {{.Type}}) {{.Name}}BeginsWith(prefix string) {{$final}} {
 	return q.qd.WithSKCondition({{.BeginsWithCond}})
 }
-
+{{end}}
 {{.Doc "Between"}}
 func (q {{.Type}}) {{.Name}}Between({{$p.Name}}Start, {{$p.Name}}End {{$p.Type}}) {{$final}} {
 	return q.qd.WithSKCondition({{.BetweenCond}})

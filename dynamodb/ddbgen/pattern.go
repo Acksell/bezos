@@ -30,7 +30,7 @@ func isFloatType(t string) bool {
 }
 
 func isTimeType(t string) bool {
-	return t == "time.Time" || t == "Time"
+	return t == "time.Time"
 }
 
 func hasPadding(spec string) bool {
@@ -43,6 +43,10 @@ func goParamType(fieldType string) string {
 	}
 	if isTimeType(fieldType) {
 		return "time.Time"
+	}
+	if fieldType == "[]uint8" {
+		// reflect names a []byte by its element type.
+		return "[]byte"
 	}
 	return fieldType
 }

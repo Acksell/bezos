@@ -147,12 +147,12 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 				if other.TableName != info.TableName || slices.ContainsFunc(spaces[k], func(u keyUser) bool { return u.Entity == other.EntityType }) {
 					continue
 				}
-				partition, ok := tableKeyPattern(other, gsi.PKDef)
+				partition, ok := tableKeyPattern(other, gsi.Keys.PartitionKey.Name)
 				if !ok {
 					continue
 				}
-				sort, ok := tableKeyPattern(other, gsi.SKDef)
-				if !ok && gsi.SKDef != "" {
+				sort, ok := tableKeyPattern(other, gsi.Keys.SortKey.Name)
+				if !ok && gsi.Keys.SortKey.Name != "" {
 					continue
 				}
 				user := keyUser{
