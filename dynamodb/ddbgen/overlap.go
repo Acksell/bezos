@@ -104,6 +104,9 @@ type keyUser struct {
 	Sort          *keyfmt.ValDef
 	Discriminator *index.Discriminator
 	AllowOverlap  bool
+	// NoQueries is set for an entity whose items are in a GSI that it does
+	// not declare. It has no typed queries of that GSI.
+	NoQueries bool
 }
 
 // checkKeyOverlaps finds the entities whose typed reads can come across the
@@ -135,12 +138,47 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		}
 	}
 
+	// A GSI whose keys are all key attributes of the table holds every item
+	// of the table, also the items of entities that do not declare it.
+	for _, info := range infos {
+		for _, gsi := range info.GSIs {
+			k := keyspace{Table: info.TableName, GSI: gsi.Name}
+			for _, other := range infos {
+				if other.TableName != info.TableName || slices.ContainsFunc(spaces[k], func(u keyUser) bool { return u.Entity == other.EntityType }) {
+					continue
+				}
+				partition, ok := tableKeyPattern(other, gsi.PKDef)
+				if !ok {
+					continue
+				}
+				sort, ok := tableKeyPattern(other, gsi.SKDef)
+				if !ok && gsi.SKDef != "" {
+					continue
+				}
+				user := keyUser{
+					Entity:        other.EntityType,
+					Sort:          sort,
+					Discriminator: other.Discriminator,
+					AllowOverlap:  other.AllowAmbiguousKeys,
+					NoQueries:     true,
+				}
+				if partition != nil {
+					user.Partition = *partition
+				}
+				add(k, user)
+			}
+		}
+	}
+
 	var problems []string
 	for _, k := range order {
 		users := spaces[k]
 		for i := 0; i < len(users); i++ {
 			for j := i + 1; j < len(users); j++ {
 				a, b := users[i], users[j]
+				if a.NoQueries && b.NoQueries {
+					continue
+				}
 				coincide := keysCanCoincide(a, b)
 				reachAB, reachBA := queryReaches(a, b), queryReaches(b, a)
 				if !coincide && !reachAB && !reachBA {
@@ -156,7 +194,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 					var unsafe []string
 					for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
 						x, other := pair[0], pair[1]
-						if !x.AllowOverlap && !distinguished(x, other) {
+						if !x.NoQueries && !x.AllowOverlap && !distinguished(x, other) {
 							unsafe = append(unsafe, x.Entity)
 						}
 					}
@@ -201,6 +239,21 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		strings.Join(problems, "\n  "))
 }
 
+// tableKeyPattern returns how the entity of info builds the key attribute
+// of its table named attribute. ok is false when the table has no key
+// attribute of that name.
+func tableKeyPattern(info indexInfo, attribute string) (pattern *keyfmt.ValDef, ok bool) {
+	switch {
+	case attribute == "":
+		return nil, false
+	case attribute == info.PKDefName:
+		return &info.PartitionKey, true
+	case attribute == info.SKDefName:
+		return info.SortKey, true
+	}
+	return nil, false
+}
+
 // tableKeyUser is the use an entity makes of the primary key of its table.
 func tableKeyUser(info indexInfo) keyUser {
 	return keyUser{
@@ -243,7 +296,7 @@ func describeReach(other keyUser) string {
 // keys can coincide, and other's sort key can match the query's sort key
 // condition.
 func queryReaches(x, other keyUser) bool {
-	if !patternsIntersect(tokensOf(&x.Partition), tokensOf(&other.Partition)) {
+	if x.NoQueries || !patternsIntersect(tokensOf(&x.Partition), tokensOf(&other.Partition)) {
 		return false
 	}
 	fixed, exact := queryText(x.Sort)
