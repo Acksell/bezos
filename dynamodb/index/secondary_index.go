@@ -41,8 +41,9 @@ type SecondaryIndex struct {
 	// it out when the partition key of the GSI is a key attribute of the
 	// table.
 	Partition keyfmt.ValDef
-	// Sort defines how to derive the GSI sort key value (optional). Leave
-	// it out when the sort key of the GSI is a key attribute of the table.
+	// Sort defines how to derive the GSI sort key value. Leave it out when
+	// the GSI has no sort key, or when its sort key is a key attribute of
+	// the table.
 	Sort *keyfmt.ValDef
 }
 

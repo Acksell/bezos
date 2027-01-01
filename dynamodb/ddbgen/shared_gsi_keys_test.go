@@ -132,6 +132,18 @@ func TestOverlapInAnInvertedIndexWithAnEntityThatDoesNotDeclareIt(t *testing.T) 
 		t.Fatalf("checkKeyOverlaps: %v, want an error about Invite in %s", err, want)
 	}
 
+	// Only Membership has queries of the index, so its discriminator is
+	// enough. Invite needs none.
+	marked := entity("Membership", "U#{userID}#M", true)
+	marked.Discriminator = &index.Discriminator{Attribute: "type", Equals: "membership"}
+	warnings, err := checkKeyOverlaps([]indexInfo{marked, entity("Invite", "U#{userID}#I", false)})
+	if err != nil {
+		t.Fatalf("checkKeyOverlaps: unexpected error: %v", err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "query of Membership") {
+		t.Fatalf("checkKeyOverlaps: got the warnings %q, want one about the queries of Membership", warnings)
+	}
+
 	// With keys that begin differently, nothing meets.
 	if _, err := checkKeyOverlaps([]indexInfo{
 		entity("Membership", "USER#{userID}", true),

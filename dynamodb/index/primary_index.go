@@ -160,12 +160,22 @@ func (pi *PrimaryIndex[E]) checkSecondaryKeys(si SecondaryIndex) error {
 	if err := pi.checkSharedKey(si, keys.SortKey.Name, "sort key", "Sort", si.Sort != nil && si.Sort.HasValueSource()); err != nil {
 		return err
 	}
-	if partition, _ := pi.SecondaryKeys(si); !partition.HasValueSource() {
+	partition, sort := pi.SecondaryKeys(si)
+	if !partition.HasValueSource() {
 		if _, field, ok := pi.tableKey(keys.PartitionKey.Name); ok {
 			return fmt.Errorf("GSI %q uses the table's sort key %q as its partition key, and the PrimaryIndex does not say how %q is built. Set %s on the PrimaryIndex.",
 				si.Name(), keys.PartitionKey.Name, keys.PartitionKey.Name, field)
 		}
 		return fmt.Errorf("GSI %q: partition key value source (String, FromField, Number, or Bytes) is required for GSI %q", si.Name(), si.Name())
+	}
+	// A put writes every key of the GSI, so it needs the sort key too.
+	if keys.SortKey.Name != "" && (sort == nil || !sort.HasValueSource()) {
+		if _, field, ok := pi.tableKey(keys.SortKey.Name); ok {
+			return fmt.Errorf("GSI %q uses the table's sort key %q as its sort key, and the PrimaryIndex does not say how %q is built. Set %s on the PrimaryIndex.",
+				si.Name(), keys.SortKey.Name, keys.SortKey.Name, field)
+		}
+		return fmt.Errorf("GSI %q has the sort key %q, and its SecondaryIndex does not say how %q is built. Set Sort on the SecondaryIndex.",
+			si.Name(), keys.SortKey.Name, keys.SortKey.Name)
 	}
 	return nil
 }

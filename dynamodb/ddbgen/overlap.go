@@ -104,6 +104,9 @@ type keyUser struct {
 	Sort          *keyfmt.ValDef
 	Discriminator *index.Discriminator
 	AllowOverlap  bool
+	// NoQueries is set for an entity whose items are in a GSI that it does
+	// not declare. It has no typed queries of that GSI.
+	NoQueries bool
 }
 
 // checkKeyOverlaps finds the entities whose typed reads can come across the
@@ -157,6 +160,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 					Sort:          sort,
 					Discriminator: other.Discriminator,
 					AllowOverlap:  other.AllowAmbiguousKeys,
+					NoQueries:     true,
 				}
 				if partition != nil {
 					user.Partition = *partition
@@ -172,6 +176,9 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 		for i := 0; i < len(users); i++ {
 			for j := i + 1; j < len(users); j++ {
 				a, b := users[i], users[j]
+				if a.NoQueries && b.NoQueries {
+					continue
+				}
 				coincide := keysCanCoincide(a, b)
 				reachAB, reachBA := queryReaches(a, b), queryReaches(b, a)
 				if !coincide && !reachAB && !reachBA {
@@ -187,7 +194,7 @@ func checkKeyOverlaps(infos []indexInfo) (warnings []string, err error) {
 					var unsafe []string
 					for _, pair := range [][2]keyUser{{a, b}, {b, a}} {
 						x, other := pair[0], pair[1]
-						if !x.AllowOverlap && !distinguished(x, other) {
+						if !x.NoQueries && !x.AllowOverlap && !distinguished(x, other) {
 							unsafe = append(unsafe, x.Entity)
 						}
 					}
@@ -289,7 +296,7 @@ func describeReach(other keyUser) string {
 // keys can coincide, and other's sort key can match the query's sort key
 // condition.
 func queryReaches(x, other keyUser) bool {
-	if !patternsIntersect(tokensOf(&x.Partition), tokensOf(&other.Partition)) {
+	if x.NoQueries || !patternsIntersect(tokensOf(&x.Partition), tokensOf(&other.Partition)) {
 		return false
 	}
 	fixed, exact := queryText(x.Sort)

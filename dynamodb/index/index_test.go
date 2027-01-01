@@ -301,6 +301,9 @@ func TestPrimaryIndex_ValidateSecondaryIsAGSIOfTheTable(t *testing.T) {
 				PartitionKey: keyfmt.String("{id}"),
 				Secondary:    {{GSI: tt.gsi, Partition: keyfmt.String("{id}")}},
 			}
+			if tt.gsi.KeyDefinitions.SortKey.Name != "" {
+				idx.Secondary[0].Sort = keyfmt.String("{id}").Ptr()
+			}
 			err := idx.Validate()
 			switch {
 			case tt.wantErr == "" && err != nil:
@@ -339,13 +342,14 @@ func TestSecondaryIndexOnAKeyAttributeOfTheTable(t *testing.T) {
 	byStatus := gsi("ByStatus", "status", "sk")
 	byDay := gsi("ByDay", "pk", "day")
 	plain := gsi("ByEmail", "gsi1pk", "gsi1sk")
+	unsorted := gsi("ByOwner", "owner", "")
 	tbl := table.TableDefinition{
 		Name: "orders",
 		KeyDefinitions: table.PrimaryKeyDefinition{
 			PartitionKey: table.KeyDef{Name: "pk", Kind: table.KeyKindS},
 			SortKey:      table.KeyDef{Name: "sk", Kind: table.KeyKindS},
 		},
-		GSIs: []table.GSIDefinition{inverted, byStatus, byDay, plain},
+		GSIs: []table.GSIDefinition{inverted, byStatus, byDay, plain, unsorted},
 	}
 	tenant, order := keyfmt.String("TENANT#{tenant}"), keyfmt.String("ORDER#{id}")
 	status, day := keyfmt.String("STATUS#{status}"), keyfmt.String("DAY#{day}")
@@ -385,6 +389,8 @@ func TestSecondaryIndexOnAKeyAttributeOfTheTable(t *testing.T) {
 		{name: "keys of its own", si: SecondaryIndex{GSI: plain, Partition: status, Sort: day.Ptr()},
 			wantPartition: "STATUS#{status}", wantSort: "DAY#{day}"},
 		{name: "keys of its own, without a Sort", si: SecondaryIndex{GSI: plain, Partition: status},
+			wantErr: `GSI "ByEmail" has the sort key "gsi1sk", and its SecondaryIndex does not say how "gsi1sk" is built. Set Sort on the SecondaryIndex.`},
+		{name: "no sort key", si: SecondaryIndex{GSI: unsorted, Partition: status},
 			wantPartition: "STATUS#{status}"},
 		{name: "keys of its own, without a Partition", si: SecondaryIndex{GSI: plain, Sort: day.Ptr()},
 			wantErr: `GSI "ByEmail": partition key value source (String, FromField, Number, or Bytes) is required for GSI "ByEmail"`},
@@ -415,6 +421,14 @@ func TestSecondaryIndexOnAKeyAttributeOfTheTable(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("sort key of the table as the sort key, PrimaryIndex without a SortKey", func(t *testing.T) {
+		idx := PrimaryIndex[TestEntity]{Table: tbl, PartitionKey: tenant, Secondary: []SecondaryIndex{{GSI: byStatus, Partition: status}}}
+		want := `GSI "ByStatus" uses the table's sort key "sk" as its sort key, and the PrimaryIndex does not say how "sk" is built. Set SortKey on the PrimaryIndex.`
+		if err := idx.Validate(); err == nil || err.Error() != want {
+			t.Fatalf("Validate() = %v, want the error:\n%s", err, want)
+		}
+	})
 
 	t.Run("sort key of the table as the partition key, PrimaryIndex without a SortKey", func(t *testing.T) {
 		idx := PrimaryIndex[TestEntity]{Table: tbl, PartitionKey: tenant, Secondary: []SecondaryIndex{{GSI: inverted}}}
